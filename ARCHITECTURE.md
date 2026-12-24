@@ -61,6 +61,8 @@ R = {
   d, u, altitude,       // course position; altitude in metres above sea level for display (y + 1480)
   groundY, height,      // snow height below, metres above it
   edge,                 // -1..1 smoothed lean: + toe edge / right turn, - heel edge / left turn
+  toe,                  // the same for the board itself: + = on the toe edge, whichever way it travels
+  wobble,               // 1 -> 0 shaken by a sketchy landing or a brush with a tree
   carve, slip,          // 0..1 how hard the edge bites; how sideways the board is moving (skid)
   crouch, absorb,       // 0..1 loading a jump; -1..1 legs, + compressed by terrain or a landing
   tuck, brake,          // 0..1
@@ -178,4 +180,5 @@ The rest drive headless Chromium (Playwright). Its graphics are done in software
   (`film=run:400,1200`), times (`film=time:12`), or events (`film=event:takeoff+0.8`). `&stats` counts draws and triangles per module. See `dev/film.js`.
 - `dev/stage.js` gives a dev page the real mountain, light and sky in a few seconds (the region bake is cached), and `sheet()` renders many cameras
   into one contact sheet. `dev/scene.html?views=d,u,h,yaw,pitch,fov|...` is the simplest use of it.
+- `node tools/record.mjs out.mp4 from=1900 length=8` films the autopilot frame by frame, so the clip is smooth however slowly the machine draws.
 - `node tools/serve.mjs` serves the game at http://localhost:8080.
