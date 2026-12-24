@@ -109,24 +109,51 @@ export class Cinema {
   reset() { this.t = 99; this.kind = null; this.jump = null; }
 
   open(x, z, room) { let ok = true; this.world.treesNear(x, z, room, () => { ok = false; }); return ok; }
-  // Is there snow or a tree trunk between the lens and the rider?
+  // Nothing between the lens and the rider: no snow, no tree.
   clear(ax, ay, az, P) {
-    for (let i = 1; i < 8; i++) { const k = i / 8; if (this.world.heightAt(lerp(ax, P[0], k), lerp(az, P[2], k)) > lerp(ay, P[1] + CHEST, k) - 0.25) return false; }
-    return true;
+    const { world } = this, D = world.trees.data, h = P[1] + CHEST, n = clamp(Math.ceil(Math.hypot(P[0] - ax, P[2] - az) / 2.5), 8, 30);
+    let ok = true;
+    for (let i = 1; i < n && ok; i++) {
+      const k = i / n, x = lerp(ax, P[0], k), y = lerp(ay, h, k), z = lerp(az, P[2], k);
+      if (world.heightAt(x, z) > y - 0.25) return false;
+      world.treesNear(x, z, 2.5, (t, q) => { const o = t * 8, top = D[o + 1] + D[o + 3] - y, crown = 0.3 + top * 0.2; if (top > 0 && q < crown * crown) ok = false; });
+    }
+    return ok;
+  }
+  // Somebody with a long lens beside the jump. Of many places on the snow, take the one that sees most of the flight from a
+  // little below with the valley behind it, and wait with the lens where the rider first comes into view.
+  stand() {
+    const { r, world, jump } = this, path = [];
+    for (let i = 0; i < 12; i++) path.push(jump.flight(i * 0.11 - 0.2).pos);
+    const A = path[6], B = path[7], l = Math.hypot(B[0] - A[0], B[2] - A[2]) || 1, fx = (B[0] - A[0]) / l, fz = (B[2] - A[2]) / l;
+    let best = 4;
+    for (let i = 0; i < 48; i++) {
+      const on = r.range(-45, 45), off = r.range(8, 30) * (i % 2 ? -1 : 1), x = A[0] + fx * on - fz * off, z = A[2] + fz * on + fx * off, y = world.heightAt(x, z) + 1.5;
+      if (!this.open(x, z, 3)) continue;
+      let score = 0, first = null;
+      for (const p of path) {
+        if (!this.clear(x, y, z, p)) { if (first) score -= 0.7; continue; }
+        const dz = p[2] - z, far = Math.hypot(p[0] - x, dz), up = (p[1] + CHEST - y) / far;
+        first ||= p;
+        score += (1 - smooth(0.4, 1.1, up)) * (1 - 0.7 * smooth(-0.1, -0.6, up)) * (0.65 - 0.35 * dz / far) * (1 - 0.85 * smooth(25, 85, far));
+      }
+      if (score > best) { best = score; this.spot = [x, y, z]; this.hold = first; }
+    }
+    return best > 4;
   }
 
   pick(R) {
     const { r, world, world: { plan } } = this, d = R.d, v = Math.max(R.speed, 6), side = r() < 0.6 ? 1 : -1;
     let kind;
     if (R.mode === 'ready') kind = 'gate';
-    else if (this.jump) kind = ['under', 'side', 'quarter'][(this.turn = (this.turn ?? -1) + 1) % 3];
+    else if (this.jump) kind = ['side', 'stand', 'quarter'][this.turn++ % 3];
     else {
       // Look down the valley wherever there is a view; look back up the hill only where trees or walls fill the frame.
       const deep = d > plan.marks.chute && d < plan.marks.gladeEnd;
       const kinds = R.mode === 'crash' || R.mode === 'finish' ? ['side'] : deep ? ['lead', 'quarter', 'behind', 'side'] : ['quarter', 'fixed', 'drone', 'quarter', 'side', 'fixed', 'behind'];
       kind = r.pick(kinds); if (kind === this.kind) kind = r.pick(kinds);
     }
-    this.kind = kind; this.t = 0; this.life = kind === 'gate' ? 1e9 : this.jump ? 1e9 : r.range(4.5, 7); this.sgn = side;
+    this.kind = kind; this.hold = null; this.t = 0; this.life = kind === 'gate' ? 1e9 : this.jump ? 1e9 : r.range(4.5, 7); this.sgn = side;
     this.a = r.range(0.35, 0.8) * side; this.zoom = r.range(0.85, 1.15);
     if (kind === 'fixed') {
       // Stand beside the line some way down the hill and let them ride past.
@@ -136,15 +163,7 @@ export class Cinema {
         this.spot = [x, world.heightAt(x, z) + r.range(0.7, 2.2), z]; this.life = 8; return;
       }
       this.kind = 'quarter';
-    } else if (kind === 'under') {
-      // On the snow below the top of the jump, off to one side, looking up.
-      const A = this.jump.flight(0.62).pos, V = this.jump.flight(0.62).vel, l = Math.hypot(V[0], V[2]) || 1;
-      for (let i = 0; i < 10; i++) {
-        const s = i % 2 ? -1 : 1, off = 6 + i * 0.7, x = A[0] - (V[2] / l) * off * s, z = A[2] + (V[0] / l) * off * s, y = world.heightAt(x, z) + 1.1;
-        if (this.open(x, z, 2.5) && this.clear(x, y, z, A)) { this.spot = [x, y, z]; return; }
-      }
-      this.kind = 'side';
-    }
+    } else if (kind === 'stand' && !this.stand()) this.kind = 'side';
   }
 
   update(R, dt) {
@@ -164,9 +183,11 @@ export class Cinema {
     else if (this.kind === 'behind') { a = this.a * 0.4; back = 4.6 * this.zoom; h = 1.5; fov = 52; }
     else if (this.kind === 'drone') { a = this.a * 0.5 + this.t * 0.05 * this.sgn; back = 15 * this.zoom; h = 7.5; fov = 40; }
     else if (this.kind === 'orbit') { a = this.a0 + this.t * 0.11; back = 5.4; h = 0.95 + 0.25 * Math.sin(this.t * 0.2); fov = 38; }
-    const still = this.kind === 'fixed' || this.kind === 'under';
+    const still = this.kind === 'fixed' || this.kind === 'stand';
     // Keep the aim a touch behind the rider, as a person panning a camera would.
-    for (let i = 0; i < 3; i++) this.at[i] = cut ? P[i] : damp(this.at[i], P[i], 45, dt);
+    if (this.hold && P[2] <= this.hold[2]) this.hold = null;
+    const A = this.hold || P;
+    for (let i = 0; i < 3; i++) this.at[i] = cut ? A[i] : damp(this.at[i], A[i], 45, dt);
     if (still) { cam.pos[0] = this.spot[0]; cam.pos[1] = this.spot[1]; cam.pos[2] = this.spot[2]; }
     else {
       const y = this.yaw + a, x = P[0] - Math.sin(y) * back, z = P[2] + Math.cos(y) * back;
@@ -175,7 +196,7 @@ export class Cinema {
       cam.pos[0] = x; cam.pos[1] = Math.max(this.py, world.heightAt(x, z) + 0.6); cam.pos[2] = z;
     }
     const dx = this.at[0] - cam.pos[0], dy = this.at[1] + 0.92 - cam.pos[1], dz = this.at[2] - cam.pos[2], dist = Math.hypot(dx, dy, dz);
-    if (still) fov = clamp(2 * Math.atan(2.9 / dist) / DEG, 11, 52);
+    if (still) fov = clamp(2 * Math.atan(2.9 / dist) / DEG, 4.5, 52);
     this.fov = cut ? fov : damp(this.fov, fov, 5, dt);
     const half = this.fov * DEG * 0.5, asp = this.aspect || 1.78, [fx, fy] = this.frame;
     const drift = 0.004 * (this.fov / 40);
@@ -185,7 +206,10 @@ export class Cinema {
   }
   orbit() { this.kind = 'orbit'; this.jump = null; this.t = 0; this.life = 1e9; this.a0 = Math.PI * 0.86 * (this.r() < 0.5 ? 1 : -1); this.yaw = null; }
   // Cover a recorded jump, from a new place each time round.
-  cover(replay) { this.jump = replay; this.kind = null; this.t = 99; this.yaw = null; }
+  cover(replay) {
+    if (this.clip !== replay.best) { this.clip = replay.best; this.turn = 0; }
+    this.jump = replay; this.kind = null; this.t = 99; this.yaw = null;
+  }
 
   // One still of the rider mid-flight: close, a little below, looking down the valley with the light coming across.
   still(R, sun) {

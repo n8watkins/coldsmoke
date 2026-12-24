@@ -5,6 +5,7 @@ import { buildWorld } from '../js/world.js';
 import { Physics } from '../js/physics.js';
 import { Autopilot } from '../js/autopilot.js';
 import { Replay } from '../js/replay.js';
+import { Cinema } from '../js/camera.js';
 import { Bus } from '../js/bus.js';
 import assert from 'node:assert/strict';
 
@@ -41,4 +42,17 @@ assert(jump < 0.6, `largest step ${jump.toFixed(2)} m`); assert(off < 0.5, `${of
 assert(names.includes('takeoff') && names.includes('land') && names.indexOf('takeoff') < names.lastIndexOf('land'), names.join());
 assert(replay.flight(0.5).mode === 'air', 'the middle of the flight is in the air');
 replay.rewind(); assert.equal(replay.R.pos[0], best.frames[0].R.pos[0]);
-console.log(`seed ${seed}: ${t.toFixed(0)} s run, score ${end.score}, ${airs.length} landings, clip cut ${cuts}×, kept ${best.air.toFixed(2)} s air (${(air / 180).toFixed(1)} s of it plays), worst update ${worst.toFixed(2)} ms`);
+
+// Every camera that covers the jump has to see it: no snow or trees in the way, and not pointed straight up.
+const cinema = new Cinema(), shots = []; cinema.setWorld(world);
+for (let round = 0; round < 3; round++) {
+  let R = replay.rewind(), on = true, n = 0, seen = 0, steep = 0; cinema.cover(replay);
+  for (; on; R = replay.R) {
+    const { pos, dir } = cinema.update(R, 1 / 60);
+    if (!cinema.hold) { n++; if (cinema.clear(...pos, R.pos)) seen++; }
+    steep = Math.max(steep, Math.asin(dir[1]) * 180 / Math.PI); on = replay.play(1 / 60);
+  }
+  shots.push(`${cinema.kind} ${Math.round(100 * seen / n)}%`);
+  assert(n > 60, `the ${cinema.kind} camera hardly shows the rider`); assert(seen / n > 0.85, `the ${cinema.kind} camera sees ${seen} of ${n} frames`); assert(steep < 60, `the ${cinema.kind} camera looks up ${steep.toFixed(0)} degrees`);
+}
+console.log(`seed ${seed}: seen by ${shots.join(', ')}; ${t.toFixed(0)} s run, score ${end.score}, ${airs.length} landings, clip cut ${cuts}×, kept ${best.air.toFixed(2)} s air (${(air / 180).toFixed(1)} s of it plays), worst update ${worst.toFixed(2)} ms`);
