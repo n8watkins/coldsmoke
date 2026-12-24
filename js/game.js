@@ -121,7 +121,8 @@ export class Game {
   async boot() {
     const { ui } = this, say = async (p, label) => { ui.loading(p, label); await breathe(); };
     await say(0.02, 'Waking the mountain');
-    if (!initGL(this.canvas)) throw new Error('This game needs WebGL 2, and this browser did not offer it. A current Chrome, Edge, Firefox or Safari will do, with hardware acceleration on.');
+    this.loaded = false;
+    if (!initGL(this.canvas)) throw Object.assign(new Error('This game needs WebGL 2, and this browser did not offer it. A current Chrome, Edge, Firefox or Safari will do, with hardware acceleration on.'), { plain: true });
     this.lost = new AbortController();
     this.canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); this.dead = true; ui.error('The graphics driver stopped responding, so the run is closed for now. Reload to try again.'); }, { signal: this.lost.signal });
     this.gov = new Governor(/low/.test(this.query.get('q') || this.settings.auto) ? 0.4 : 0.5);
@@ -139,7 +140,7 @@ export class Game {
     for (const off of this.taps) off(); this.taps.length = 0;
     for (const b of [this.bus, this.demoBus]) this.particles.connect({ on: (name, fn) => this.taps.push(b.on(name, fn)) });
     await this.climb(this.seed, 0.55);
-    this.title();
+    this.title(); this.loaded = true;
     this.last = performance.now();
     const loop = this.loop = (this.loop || 0) + 1, step = (t) => { if (loop === this.loop && !this.dead) { requestAnimationFrame(step); this.frame(t); } };
     requestAnimationFrame(step);
@@ -247,7 +248,14 @@ export class Game {
     old.replaceWith(fresh); this.canvas = fresh; this.sized = false; this.recolour = null;
     try { await this.boot(); } catch (e) { this.fail(e); }
   }
-  fail(e) { console.error(e); this.dead = true; this.ui.error(e.message || String(e)); }
+  fail(e) {
+    console.error(e); this.dead = true;
+    if (e.plain) return this.ui.error(e.message);
+    // A device that cannot even load the game gets the lightest graphics on its next try.
+    const lighter = !this.loaded && this.tier !== 'low';
+    if (lighter) { Object.assign(this.settings, { quality: 'auto', auto: 'low' }); this.save(); }
+    this.ui.error(lighter ? 'This device could not run the game with these graphics. Reload to try again with lighter ones.' : 'Something broke and the game had to stop. Reload to start again.', `${e.message || e}\n\n${e.stack || ''}`);
+  }
 
   // ---- Frame --------------------------------------------------------------------------------------
   fit() {

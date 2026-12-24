@@ -179,7 +179,7 @@ try {
   if (!screen) {
     const link = (s) => `<li><a href="?${s}">${s.replace(/screen=|state=/g, '').replace(/&/g, ', ')}</a></li>`;
     const list = (name, items) => `<h2>${name}</h2><ul>${items.map(link).join('')}</ul>`;
-    document.body.insertAdjacentHTML('beforeend', `<nav>${list('Screens', ['loading', 'title', 'settings', 'pause', 'results', 'error', 'error&long'].map((s) => `screen=${s}`))}${list('By night', ['title', 'ride&state=busy', 'results'].map((s) => `screen=${s}&scene=aurora`))}${list('Moving', ['screen=ride&live=1', 'screen=ride&live=1&fresh=1', 'screen=title&device=touch'])}${list('Riding', Object.keys(STATES).map((s) => `screen=ride&state=${s}&at=420`))}</nav>`);
+    document.body.insertAdjacentHTML('beforeend', `<nav>${list('Screens', ['loading', 'title', 'settings', 'pause', 'results', 'error', 'error&long', 'error&long&open'].map((s) => `screen=${s}`))}${list('By night', ['title', 'ride&state=busy', 'results'].map((s) => `screen=${s}&scene=aurora`))}${list('Moving', ['screen=ride&live=1', 'screen=ride&live=1&fresh=1', 'screen=title&device=touch'])}${list('Riding', Object.keys(STATES).map((s) => `screen=ride&state=${s}&at=420`))}</nav>`);
   } else {
     paint();
     await fonts;
@@ -188,8 +188,11 @@ try {
     if (screen === 'settings') ui.sheets.title.querySelector('.row:last-child button').click();
     if (screen === 'pause') { ui.title(title); ui.ride(plan); ui.pause(true); }
     if (screen === 'results') { ui.title(title); ui.results(results, { best: +(q.get('best') || 41200), isNew: q.has('new'), photo: q.has('nophoto') ? null : snapshot() }); }
-    if (screen === 'error') ui.error(q.has('long') ? 'Shader "forest" failed\nVS ' + "ERROR: 0:214: 'instanceMatrixOfTheSecondBranchLevel' : undeclared identifier\n".repeat(20)
-      : 'This game needs WebGL 2, and this browser did not offer it. A current Chrome, Edge, Firefox or Safari will do, with hardware acceleration on.');
+    if (screen === 'error') {
+      if (q.has('long')) ui.error('This device could not run the game with these graphics. Reload to try again with lighter ones.', 'Shader "forest" failed\nVS ' + "ERROR: 0:214: 'instanceMatrixOfTheSecondBranchLevel' : undeclared identifier\n".repeat(20));
+      else ui.error('This game needs WebGL 2, and this browser did not offer it. A current Chrome, Edge, Firefox or Safari will do, with hardware acceleration on.');
+      if (q.has('open')) ui.trouble.querySelector('details').open = true;
+    }
     if (screen === 'ride' && q.has('live')) play();
     else if (screen === 'ride') {
       ui.ride(plan); run(1); settle();

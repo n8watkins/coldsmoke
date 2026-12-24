@@ -391,11 +391,12 @@ export class UI {
 
   hide() { this._clear(); this.screen = null; this._menu(null); this._device(); }
 
-  error(message) {
+  // `message` is for the player. `log`, folded away under it, is for whoever has to fix it.
+  error(message, log) {
     this._clear();
     this.screen = 'error';
     this.painting.hidden = false;
-    this.trouble.textContent = message;
+    this.trouble.replaceChildren(h('p', null, message), ...(log ? [h('details', null, h('summary', null, 'What went wrong'), h('pre', null, log))] : []));
     this._raise('error');
     this._menu(this.sign, this.reload);
   }
@@ -449,7 +450,7 @@ export class UI {
 
     const settings = h('section', 'sheet tuning', { 'aria-label': 'Settings' }, mark('h2', 'mark', 'Settings', cut(74, 60), { max: 120 }), gap(), ...this._options(), gap(), go('Done', () => this._closeSettings()));
 
-    this.trouble = h('p', 'board');
+    this.trouble = h('div', 'board');
     this.reload = go('Reload', () => location.reload());
     const error = h('section', 'sheet trouble', { 'aria-label': 'Problem', role: 'alert' }, mark('h1', 'mark red', 'Game stopped', cut(74, 60), { max: 120 }), this.trouble, gap(), this.reload);
 
@@ -618,7 +619,7 @@ export class UI {
     if (!seen && !across) return;
     const from = at.getBoundingClientRect(), mid = (r) => [(r.left + r.right) / 2, (r.top + r.bottom) / 2], [x, y] = mid(from);
     let best = null, least = Infinity;
-    for (const el of this.open.querySelectorAll('button, input, [tabindex="0"]')) {
+    for (const el of this.open.querySelectorAll('button, input, summary, [tabindex="0"]')) {
       if (el === at || !el.getClientRects().length) continue;
       const r = el.getBoundingClientRect(), [cx, cy] = mid(r);
       const along = (across ? cx - x : cy - y) * way, off = across ? Math.max(0, r.top - from.bottom, from.top - r.bottom) : Math.max(0, r.left - from.right, from.left - r.right);
