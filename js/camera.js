@@ -9,12 +9,22 @@ const MODES = [
 ];
 const CHEST = 0.95; // what the camera tracks: metres above the board
 
+// The point a camera follows: where the board would be if the rider stood straight up. In a flip the body turns about its own
+// middle and swings the board round it, and only that middle flies a smooth curve.
+function follow(me, R, dt, cut) {
+  const [x, y, z, w] = R.q, loose = R.mode === 'air' || R.mode === 'crash' ? 0.9 : 0, P = me.P;
+  const m = me.loose = cut ? loose : damp(me.loose, loose, 9, dt);
+  P[0] = R.pos[0] + 2 * (x * y - w * z) * m; P[1] = R.pos[1] - 2 * (x * x + z * z) * m; P[2] = R.pos[2] + 2 * (y * z + w * x) * m;
+  return P;
+}
+const upright = (R) => follow({ P: [0, 0, 0] }, R, 0, true);
+
 // Smooth noise for hand-held shake.
 const wob = (t, k) => Math.sin(t * 13.1 + k * 7.7) * 0.5 + Math.sin(t * 23.7 + k * 3.1) * 0.3 + Math.sin(t * 41.3 + k * 5.3) * 0.2;
 
 export class Chase {
   constructor(bus) {
-    this.mode = 0; this.t = 0; this.trauma = 0; this.cam = { pos: [0, 0, 0], dir: [0, 0, -1], up: [0, 1, 0], fov: 1, cut: true };
+    this.P = [0, 0, 0]; this.mode = 0; this.t = 0; this.trauma = 0; this.cam = { pos: [0, 0, 0], dir: [0, 0, -1], up: [0, 1, 0], fov: 1, cut: true };
     bus.on('land', (e) => { this.trauma = Math.min(1, this.trauma + sat((e.impact - 2.5) / 13) * 0.8); this.dip = -sat(e.impact / 14) * 1.5; });
     bus.on('crash', (e) => { this.trauma = Math.min(1, 0.45 + e.impact / 40); });
     bus.on('pop', (e) => { this.dip = 0.35 * e.power; });
@@ -27,7 +37,7 @@ export class Chase {
   reset() { this.fresh = true; this.trauma = 0; }
 
   update(R, dt) {
-    const { cam, world } = this, M = MODES[this.mode], P = R.pos, cut = this.fresh;
+    const { cam, world } = this, M = MODES[this.mode], cut = this.fresh, P = follow(this, R, dt, cut);
     this.t += dt;
     const flying = R.mode === 'air', down = R.mode === 'crash', v = R.speed;
 
@@ -104,7 +114,7 @@ function aimAt(cam, yaw, pitch, roll) {
 // Shots for the title and the results. `frame` shifts the rider off centre to leave room for the menu:
 // [right, up] in half-screens.
 export class Cinema {
-  constructor() { this.cam = { pos: [0, 0, 0], dir: [0, 0, -1], up: [0, 1, 0], fov: 1, cut: true }; this.r = rng(77); this.t = 99; this.frame = [0, 0]; this.at = [0, 0, 0]; }
+  constructor() { this.cam = { pos: [0, 0, 0], dir: [0, 0, -1], up: [0, 1, 0], fov: 1, cut: true }; this.r = rng(77); this.t = 99; this.frame = [0, 0]; this.at = [0, 0, 0]; this.P = [0, 0, 0]; }
   setWorld(world) { this.world = world; this.reset(); }
   reset() { this.t = 99; this.kind = null; this.jump = null; }
 
@@ -124,7 +134,7 @@ export class Cinema {
   // little below with the valley behind it, and wait with the lens where the rider first comes into view.
   stand() {
     const { r, world, jump } = this, path = [];
-    for (let i = 0; i < 12; i++) path.push(jump.flight(i * 0.11 - 0.2).pos);
+    for (let i = 0; i < 12; i++) path.push(upright(jump.flight(i * 0.11 - 0.2)));
     const A = path[6], B = path[7], l = Math.hypot(B[0] - A[0], B[2] - A[2]) || 1, fx = (B[0] - A[0]) / l, fz = (B[2] - A[2]) / l;
     let best = 4;
     for (let i = 0; i < 48; i++) {
@@ -167,11 +177,12 @@ export class Cinema {
   }
 
   update(R, dt) {
-    const { cam, world } = this, P = R.pos; let cut = false;
+    const { cam, world } = this; let cut = false;
     this.t += dt;
-    const passed = this.kind === 'fixed' && -P[2] > -this.spot[2] + 16, left = this.kind === 'gate' && R.mode !== 'ready';
+    const passed = this.kind === 'fixed' && -R.pos[2] > -this.spot[2] + 16, left = this.kind === 'gate' && R.mode !== 'ready';
     if (this.t > this.life || !this.kind || passed || left || (this.wasCrash && R.mode === 'ground')) { this.pick(R); cut = true; }
     this.wasCrash = R.mode === 'crash';
+    const P = follow(this, R, dt, cut);
     const vh = Math.hypot(R.vel[0], R.vel[2]), want = vh > 1 ? Math.atan2(R.vel[0], -R.vel[2]) : this.yaw ?? 0;
     this.yaw = cut || this.yaw == null ? want : this.yaw + wrapPi(want - this.yaw) * (1 - Math.exp(-1.6 * dt));
     // a: how far round from straight behind the camera stands. h: metres above the snow.
@@ -213,7 +224,7 @@ export class Cinema {
 
   // One still of the rider mid-flight: close, a little below, looking down the valley with the light coming across.
   still(R, sun) {
-    const { world } = this, P = R.pos, V = R.vel, yaw = Math.atan2(V[0], -V[2]), side = sun[0] > 0 ? -1 : 1;
+    const { world } = this, P = upright(R), V = R.vel, yaw = Math.atan2(V[0], -V[2]), side = sun[0] > 0 ? -1 : 1;
     const cam = { pos: [0, 0, 0], dir: [0, 0, -1], up: [0, 1, 0], fov: 40 * DEG, cut: true };
     for (const a of [0.95, 0.7, 0.45, -0.7, -0.95, 0.15]) for (const h of [-0.7, 0.1, 1.2]) {
       const y = yaw - a * side, x = P[0] - Math.sin(y) * 4.4, z = P[2] + Math.cos(y) * 4.4, py = Math.max(P[1] + h, world.heightAt(x, z) + 0.7);
