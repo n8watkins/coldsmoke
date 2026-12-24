@@ -132,6 +132,9 @@ Screens: `title` (choose a level) -> `brief` (what it asks, with the map of the 
   `jump` `{ what }` a warning board beside the run-in, 40 to 70 m before a `'jump'`, `'cliff'`, `'rail'` or `'gap'`;
   `fork` `{ left, right }` two arrow boards, a word on each, where the run splits;
   `lesson` `{ id }` a big board at the start of a lesson; `flag` `{ tone: 0..2 }` one bamboo with a pennant, to edge a lane.
+  `yaw` 0 faces straight up the hill, towards a rider coming down, and grows towards +x: the face looks along (sin yaw, 0, cos yaw). An arch across a run
+  that heads along (dx, dz) has `yaw = atan2(-dx, -dz)`. (A kicker's yaw has the opposite sign.) `x, y, z` of an arch is the middle between its legs, on
+  the snow. `left` and `right` of a fork are the rider's.
 - **Lessons** (First Tracks): `plan.lessons` = `[{ id, d0, d1 }]` in riding order, `id` one of `steer jump spin flip grab grind`. The stretch holds at least two
   chances to do the move.
 - `plan.level` is the level's id. `plan.gap` is `null` on a run without the crevasse, and `plan.village` may be empty. `plan.marks` always has every key: where a
@@ -149,9 +152,9 @@ Screens: `title` (choose a level) -> `brief` (what it asks, with the map of the 
 | `gateMiss` | `run, i, of` |
 | `trick` | also `flips` (signed whole flips, + front), `half` (half turns landed), `grab` (id or null), `isSwitch`, `kind` `'air' 'grind' 'gates'` |
 | `crash` | also `why`: `'sideways' 'upside' 'hard'` for a bad landing, else null; `by`: radians short (-) or past (+) |
-| `progress` | `i, at, of`: goal number `i` moved on, such as 2 of 3 |
+| `progress` | `i, at, of, lost`: goal number `i` moved on, such as 2 of 3. `lost`: out of reach for the rest of this run |
 | `goal` | `i, text, done, of`: goal number `i` is reached, the level now stands at `done` of `of` |
-| `lesson` | `id, n, of, state`: `'next'` it is coming up, `'now'` do it (time is slowed), `'hold'` keep holding, `'release'` let go to land, `'done'`, `'again'` missed, another chance is coming; `id` null: nothing to say |
+| `lesson` | `id, n, of, state, way` (null, or which key: `'left' 'right' 'back'`): `'next'` it is coming up, `'now'` do it (time is slowed), `'hold'` keep holding, `'release'` let go to land, `'done'`, `'again'` missed, another chance is coming; `id` null: nothing to say |
 
 ## Forward pass contract (anything drawn into the scene)
 

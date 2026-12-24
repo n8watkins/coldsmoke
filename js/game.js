@@ -13,6 +13,7 @@ import { Rider, OUTFITS } from './rider.js';
 import { Physics } from './physics.js';
 import { Autopilot } from './autopilot.js';
 import { MEDALS } from './tricks.js';
+import { FULL, levelOf } from './levels.js';
 import { Chase, Cinema } from './camera.js';
 import { Replay } from './replay.js';
 import { Bus } from './bus.js';
@@ -101,7 +102,9 @@ export class Game {
     this.saved = store.get('settings', {});
     this.settings = { quality: 'auto', music: 0.7, effects: 0.8, muted: false, outfit: 0, ...this.saved };
     this.condition = (query.has('cond') && CONDITIONS[+query.get('cond')]) || CONDITIONS.find((c) => c.id === this.settings.condition) || CONDITIONS[0];
-    this.seed = +query.get('seed') || this.settings.seed || 7;
+    // ?level=night-shift picks a level, ?seed=12 any mountain.
+    this.level = query.has('level') ? levelOf(query.get('level')) : FULL;
+    this.seed = +query.get('seed') || (query.has('level') && this.level.seed) || this.settings.seed || 7;
     this.bests = store.get('bests', {});
     audio.setVolume({ music: this.settings.music, sfx: this.settings.effects }); audio.setMuted(this.settings.muted);
     ui.wardrobe(OUTFITS); ui.onAction((name, value) => this.action(name, value));
@@ -146,12 +149,12 @@ export class Game {
     requestAnimationFrame(step);
   }
 
-  // Raise a mountain from its seed.
+  // Raise the mountain of the chosen level.
   async climb(seed, from = 0) {
     const { ui, view } = this, span = 1 - from, say = async (p, label) => { ui.loading(from + span * p, label); await breathe(); };
     this.busy = true; this.seed = seed;
     await say(0.02, 'Raising the mountains');
-    const plan = planCourse(seed), region = generateRegion(plan, this.regionP.res, this.regionP);
+    const plan = planCourse(seed, this.level), region = generateRegion(plan, this.regionP.res, this.regionP);
     await say(0.25, 'Letting it snow');
     const field = await sculpt(plan, region, (p) => say(0.25 + 0.15 * p, 'Letting it snow'));
     const world = this.world = await buildWorld(plan, field, region, (p) => say(0.42 + 0.23 * p, 'Planting the forest'));

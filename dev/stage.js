@@ -1,5 +1,5 @@
 // Shared set-up for the dev pages: a View with the real mountain in it, plus contact-sheet rendering.
-//   const st = await stage(canvas, { seed: 1, res: 1024, quality: 'high', cond: 0 });
+//   const st = await stage(canvas, { seed: 1, level, res: 1024, quality: 'high', cond: 0 });
 //   st.view.solids.push(thing); st.view.casters.push(thing);
 //   await st.sheet([{ d: 560, u: 0, h: 9, yaw: 8, pitch: -12, fov: 58 }, ...], { cols: 2, w: 960, h: 540 });
 import { initGL, gl } from '../js/gl.js';
@@ -8,6 +8,7 @@ import { makeRegionProgram, generateRegion, REG_SPAN, REG_X0, REG_Z0 } from '../
 import { View, compileAll } from '../js/view.js';
 import { CONDITIONS } from '../js/atmosphere.js';
 import { DEG } from '../js/math.js';
+import { levelOf } from '../js/levels.js';
 import { buildWorld } from '../js/world.js';
 
 export const query = new URLSearchParams(location.search);
@@ -17,8 +18,8 @@ const hash = (s) => { let h = 2166136261; for (let i = 0; i < s.length; i++) h =
 
 // The region bake takes seconds in software GL, so keep it between runs until its source changes.
 async function cachedRegion(plan, res) {
-  const src = await Promise.all(['../js/region.js', '../js/course.js'].map((u) => fetch(new URL(u, import.meta.url)).then((r) => r.text())));
-  const url = `/cache/region-${hash(src.join())}-${plan.seed}-${res}.bin`;
+  const src = await Promise.all(['../js/region.js', '../js/course.js', '../js/levels.js'].map((u) => fetch(new URL(u, import.meta.url)).then((r) => r.text())));
+  const url = `/cache/region-${hash(src.join())}-${plan.level || 'full'}-${plan.seed}-${res}.bin`;
   try {
     const r = await fetch(url);
     if (r.ok) { const H = new Float32Array(await r.arrayBuffer()); if (H.length === res * res) return new Heightfield(H, res, res, REG_X0, REG_Z0, REG_SPAN / res); }
@@ -28,7 +29,8 @@ async function cachedRegion(plan, res) {
   return reg;
 }
 
-export async function stage(canvas, { seed = num('seed', 1), res = num('res', 1024), quality = query.get('q') || 'high', cond = num('cond', 0), setup = null } = {}) {
+// ?level=night-shift takes the place of a seed.
+export async function stage(canvas, { level = query.has('level') ? levelOf(query.get('level')) : undefined, seed = num('seed', level?.seed || 1), res = num('res', 1024), quality = query.get('q') || 'high', cond = num('cond', 0), setup = null } = {}) {
   if (!canvas.width || canvas.width === 300) { canvas.width = innerWidth; canvas.height = innerHeight; }
   if (!initGL(canvas)) throw new Error('No WebGL2');
   const view = new View({ quality });
@@ -36,7 +38,7 @@ export async function stage(canvas, { seed = num('seed', 1), res = num('res', 10
   await compileAll();
   view.init();
   if (cond) view.setCondition(CONDITIONS[cond]);
-  const plan = planCourse(seed), region = await cachedRegion(plan, res), field = await sculpt(plan, region, async () => {});
+  const plan = planCourse(seed, level), region = await cachedRegion(plan, res), field = await sculpt(plan, region, async () => {});
   const world = await buildWorld(plan, field, region);
   view.setWorld(plan, field, region, world.trees);
   view.motionBlur = 0; view.time = num('t', 10);

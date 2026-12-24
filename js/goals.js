@@ -1,0 +1,122 @@
+// What a level asks of you. Goals listens to the ride, keeps count, and says when one is reached.
+// It knows nothing of screens or storage: the HUD hears `progress` and `goal`, the game remembers the ticks.
+
+const COUNT = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
+const points = (n) => Math.round(n).toLocaleString('en-US');
+export const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+
+export const MOVES = ['steer', 'jump', 'spin', 'flip', 'grab', 'grind'];
+// Which of the six moves an event shows that the player can do.
+export function movesIn(name, e) {
+  if (name === 'gate') return e.streak >= 2 ? ['steer'] : [];
+  if (name === 'pop') return e.power > 0.15 ? ['jump'] : [];
+  if (name !== 'trick') return [];
+  if (e.kind === 'grind') return ['grind'];
+  return [e.half > 0 && 'spin', e.flips && 'flip', e.grab && 'grab'].filter(Boolean);
+}
+
+// text: the goal, as the briefing puts it. short: beside the count while riding. tip: how to go about it. move: where the list of
+// moves explains it. of: how much it takes, 1 unless said otherwise. unit: how to write the count.
+// hear(s, name, e, R): what an event does to the count; look(s, R): what a frame does. Both return the new count or undefined.
+// Setting s.lost means that it cannot be reached any more in this run.
+const KINDS = {
+  moves: {
+    text: (g) => `Try all ${COUNT[g.n]} moves`, short: () => 'Moves tried', tip: () => 'Turn, jump, spin, flip, grab, grind. You will be told when.', move: 'steer',
+    of: (g) => g.n, hear(s, name, e) { for (const m of movesIn(name, e)) s.seen.add(m); return s.seen.size; },
+  },
+  gates: {
+    text: (g) => `Ride through ${g.n} gates`, short: () => 'Gates', tip: () => 'Pass between the poles, on the snow or in the air.', move: 'gates',
+    of: (g) => g.n, hear: (s, name) => (name === 'gate' ? s.at + 1 : undefined),
+  },
+  near: {
+    text: (g) => `Skim past ${g.n} trees or rocks`, short: () => 'Near misses', tip: () => 'Closer than an arm’s length, without touching.', move: 'near',
+    of: (g) => g.n, hear: (s, name) => (name === 'near' ? s.at + 1 : undefined),
+  },
+  clean: {
+    text: () => 'Finish without a crash', short: () => 'No crash', tip: () => 'Lean back to brake when it gets tight.', move: 'brake',
+    hear(s, name) { if (name === 'crash') s.lost = true; return name === 'finish' && !s.lost ? 1 : undefined; },
+  },
+  grind: {
+    text: (g) => `Grind ${COUNT[g.n]} rails`, short: () => 'Rails', tip: () => 'Ride or jump onto one and stay on it.', move: 'grind',
+    of: (g) => g.n, hear: (s, name, e) => (name === 'trick' && e.kind === 'grind' ? s.at + 1 : undefined),
+  },
+  flip: {
+    text: (g) => (g.way === 'back' ? 'Land a backflip' : g.way === 'front' ? 'Land a front flip' : 'Land a flip'), short: (g) => (g.way === 'back' ? 'Backflip' : g.way === 'front' ? 'Front flip' : 'Flip'),
+    tip: () => 'Take a big jump, and let go in time to land.', move: 'flip',
+    hear: (s, name, e, R, g) => (name === 'trick' && e.flips && (!g.way || (g.way === 'back') === e.flips < 0) ? 1 : undefined),
+  },
+  spin: {
+    text: (g) => `Land a ${g.deg} or bigger`, short: (g) => `${g.deg} spin`, tip: (g) => `${COUNT[g.deg / 360] || g.deg / 360} full turns in one jump: boost in, spin at once.`.replace(/^./, (c) => c.toUpperCase()), move: 'spin',
+    hear: (s, name, e, R, g) => (name === 'trick' && e.half > 0 && e.half * 180 + Math.abs(e.flips) * 360 >= g.deg ? 1 : undefined),
+  },
+  score: {
+    text: (g) => `Score ${points(g.n)}`, short: () => 'Points', tip: () => 'Link moves: the longer the combo, the more each one is worth.', move: 'combo', unit: 'points',
+    of: (g) => g.n, hear: (s, name, e, R) => (name === 'bank' ? R.score : undefined),
+  },
+  drops: {
+    text: (g) => `Land ${COUNT[g.n]} cliff drops`, short: () => 'Cliffs', tip: () => 'Point it straight and stay centred in the air.', move: 'jump',
+    of: (g) => g.n, hear: (s, name, e) => (name === 'land' && e.off === 'cliff' ? s.at + 1 : undefined),
+  },
+  gap: {
+    text: () => 'Clear the crevasse', short: () => 'Crevasse', tip: () => 'Boost down the run-in and let go of the jump at the lip.', move: 'boost',
+    hear: (s, name, e, R, g, plan) => (name === 'land' && plan?.gap && s.up < plan.gap.d0 && R.d > plan.gap.d1 - 3 ? 1 : undefined),
+  },
+  speed: {
+    text: (g) => `Reach ${g.kmh} km/h`, short: () => 'Top speed', tip: () => 'Tuck, boost, and stay off the edges.', move: 'tuck', unit: 'km/h',
+    of: (g) => g.kmh, look: (s, R) => (R.mode === 'crash' ? undefined : Math.max(s.at, R.speed * 3.6)),
+  },
+  time: {
+    text: (g) => `Finish in under ${clock(g.s)}`, short: (g) => `Under ${clock(g.s)}`, tip: () => 'Straight lines, no braking. A crash costs four seconds.', move: 'tuck', unit: 's',
+    of: (g) => g.s, look(s, R, g) { if (R.time > g.s) s.lost = true; s.used = Math.min(R.time, g.s); return undefined; },
+    hear: (s, name, e, R, g) => (name === 'finish' && e.time <= g.s ? g.s : undefined),
+  },
+};
+
+// The words for one goal, for screens that do not ride.
+export const describeGoal = (g) => { const k = KINDS[g.kind]; return { text: k.text(g), short: k.short(g), tip: k.tip(g), move: k.move, of: k.of?.(g) ?? 1, unit: k.unit || 'count' }; };
+export const medalFor = (n) => [null, 'bronze', 'silver', 'gold'][n] ?? null;
+
+export class Goals {
+  constructor(bus) {
+    this.bus = bus; this.list = []; this.R = null; this.plan = null;
+    bus.on('*', (name, e) => { if (this.on && name !== 'progress' && name !== 'goal') this.hear(name, e); });
+  }
+  // done: which of them were reached on an earlier run.
+  set(goals, done = [], plan = null) {
+    this.plan = plan; this.on = false;
+    this.list = goals.map((goal, i) => ({ goal, kind: KINDS[goal.kind], ...describeGoal(goal), i, done: !!done[i], fresh: false, s: null }));
+    for (const g of this.list) this.clear(g);
+  }
+  clear(g) { g.s = { at: 0, seen: new Set(), lost: false, used: 0, up: Infinity }; g.fresh = false; g.shown = 0; g.over = false; g.reached = false; }
+  // A new run: counts go back to nothing, ticks stay.
+  start(R) { this.R = R; this.on = true; for (const g of this.list) { g.done ||= g.fresh; this.clear(g); } }
+  stop() { this.on = false; }
+
+  hear(name, e) {
+    for (const g of this.list) {
+      if (name === 'takeoff') g.s.up = this.R.d;
+      if (g.kind.hear) this.count(g, g.kind.hear(g.s, name, e, this.R, g.goal, this.plan));
+    }
+  }
+  update(R) { if (this.on && R.mode !== 'finish') for (const g of this.list) if (g.kind.look) this.count(g, g.kind.look(g.s, R, g.goal)); }
+
+  count(g, at) {
+    const { s } = g;
+    if (at !== undefined) s.at = Math.min(at, g.of);
+    // Report steps a reader can follow: every one of a count, whole seconds, every 5 km/h.
+    const shown = g.unit === 's' ? Math.floor(s.used) : g.unit === 'km/h' ? Math.floor(s.at / 5) * 5 : s.at;
+    const now = s.at >= g.of && !g.reached, news = now || shown !== g.shown || s.lost !== g.over;
+    if (now) g.reached = true;
+    g.shown = shown; g.over = s.lost;
+    if (news) this.bus.emit('progress', { i: g.i, at: now ? g.of : shown, of: g.of, lost: s.lost && !g.done });
+    if (now && !g.done) { g.fresh = true; this.bus.emit('goal', { i: g.i, text: g.text, done: this.done, of: this.list.length }); }
+  }
+
+  // How many are reached, now or on an earlier run.
+  get done() { let n = 0; for (const g of this.list) if (g.done || g.fresh) n++; return n; }
+  get medal() { return medalFor(this.done); }
+  // For the briefing, the ride and the results.
+  report() {
+    return this.list.map(({ text, short, tip, move, of, unit, done, fresh, s }) => ({ text, short, tip, move, of, unit, at: unit === 's' ? s.used : s.at, done: done || fresh, fresh, lost: s.lost && !done && !fresh }));
+  }
+}
