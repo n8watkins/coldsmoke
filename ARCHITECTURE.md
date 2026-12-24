@@ -21,12 +21,14 @@ no per-frame garbage in hot loops, no `texture()` with implicit derivatives insi
 | File | What it does |
 | --- | --- |
 | `math.js` `noise.js` `gl.js` `bus.js` | Shared kit |
-| `course.js` | Slope profile, centreline, features, 1 m heightfield |
+| `levels.js` | The runs you can choose from, and the kinds of country they go through. Pure data |
+| `goals.js` `lessons.js` | What a level asks of you, and how First Tracks teaches the moves |
+| `course.js` | Slope profile, centreline, features, 1 m heightfield, for a seed and a level |
 | `region.js` | 16 km of mountains around the run (GPU, read back) |
 | `world.js` | Kicker surfaces, rail lines, tree and rock placement, collision queries |
 | `physics.js` `tricks.js` `autopilot.js` | The ride, scoring, and a bot that rides it |
 | `rider.js` `pose.js` `sdf.js` | Rider and board mesh, skeleton, procedural animation |
-| `forest.js` `props.js` `particles.js` `trails.js` | Trees, man-made things, spray, tracks in the snow |
+| `forest.js` `props.js` `signs.js` `particles.js` `trails.js` | Trees, man-made things, gates and signs, spray, tracks in the snow |
 | `shading.js` `atmosphere.js` `terrain.js` `shadows.js` `post.js` | Lighting, sky, snow, shadows, final image |
 | `camera.js` | `Chase` follows the rider; `Cinema` picks shots for the title, the replay and the photo |
 | `replay.js` | Keeps the biggest air of the run and plays it back |
@@ -68,7 +70,7 @@ R = {
   tuck, brake,          // 0..1
   isSwitch,             // tail-first: travel is along the board's -x
   surface, powder,      // 'powder' | 'groomed' | 'ice' | 'metal' | 'wood'; 0..1 snow depth
-  air:   { t, eta, apex, spin, flip, spinRate, flipRate, grab, big }, // spin/flip accumulated radians; eta = s to landing
+  air:   { t, eta, apex, spin, flip, spinRate, flipRate, grab, big, now, off }, // spin/flip accumulated radians; eta = s to landing; now, off: see Levels
                         // grab: null | { id, name, t, tweak 0..1 }  id: indy melon mute tail method japan nose stale
   grind: { kind, t, style, balance },   // style: '50-50' | 'boardslide' | 'nosepress' | 'tailpress'
   crash: { t, what, impact, spin },     // what: 'tree' | 'rock' | 'ground' | 'gap'
@@ -109,6 +111,47 @@ R = {
 | `zone` | `name` |
 | `finish` | results: `score, time, topSpeed, bigAir, bigHeight, bestTrick {name, points}, tricks [{name, points}], nears, crashes, medal` |
 | `ui` | `kind` 'hover' 'click' 'back' 'start' |
+
+## Levels
+
+A level is an entry of `LEVELS` (`levels.js`): name, trail grade, light, seed and three goals. `planCourse(seed, level)` lays out its run; without
+a level you get the full mountain. Reaching one, two or three goals is a bronze, silver or gold medal, and a goal once reached stays reached.
+Nothing is locked. Free Ride is the full mountain on any seed and in any light.
+
+Screens: `title` (choose a level) -> `brief` (what it asks, with the map of the run; the mountain is raised behind it) -> `ride` <-> `pause` -> `results`
+(goals, medal, the next level).
+
+### On the hill
+
+- **Gates**: pairs of poles you ride between. `plan.gates` is `[{ d, u, w, run }]`, in course space, poles `w` metres apart, `run` numbering the strings from 0.
+  `world.gates[i]` is `{ x, y, z, d, w, nx, nz, run, i, of }`: the middle between the poles on the snow, the unit vector from the left pole to the right one,
+  its place in its string and how long that string is. A gate counts when the rider crosses the line between its poles, on the snow or in the air above it.
+  A string ridden without a miss is worth extra. Poles never throw you: clip one and it bends.
+- **Signs**: `plan.signs` / `world.signs[i]` = `{ kind, x, y, z, yaw, ... }` (plan: `d, u` in place of `x, y, z`). Kinds:
+  `arch` `{ zone, w }` a gateway where a new part of the run begins, its legs `w` apart and solid (they are in `world.posts`);
+  `jump` `{ what }` a warning board beside the run-in, 40 to 70 m before a `'jump'`, `'cliff'`, `'rail'` or `'gap'`;
+  `fork` `{ left, right }` two arrow boards, a word on each, where the run splits;
+  `lesson` `{ id }` a big board at the start of a lesson; `flag` `{ tone: 0..2 }` one bamboo with a pennant, to edge a lane.
+- **Lessons** (First Tracks): `plan.lessons` = `[{ id, d0, d1 }]` in riding order, `id` one of `steer jump spin flip grab grind`. The stretch holds at least two
+  chances to do the move.
+- `plan.level` is the level's id. `plan.gap` is `null` on a run without the crevasse, and `plan.village` may be empty. `plan.marks` always has every key: where a
+  level has no such part, its two marks sit at the same place.
+
+### What it adds to `R` and the events
+
+- `R.air.now`: what the landing will be **if the player lets go this instant**: `'perfect' | 'clean' | 'sketchy' | 'crash'`. The assist squares the rider up as
+  far as the time left allows, and this is where that would end.
+- `R.air.off` (and `off` in `takeoff` and `land`): what the air started from: `'kicker' | 'mega' | 'cliff' | 'lip' | 'rail' | 'snow'`.
+
+| Event | Data |
+| --- | --- |
+| `gate` | `run, i, of, streak` (gates in a row without a miss), `points, x, y, z, side` (-1..1, where between the poles you crossed) |
+| `gateMiss` | `run, i, of` |
+| `trick` | also `flips` (signed whole flips, + front), `half` (half turns landed), `grab` (id or null), `isSwitch`, `kind` `'air' 'grind' 'gates'` |
+| `crash` | also `why`: `'sideways' 'upside' 'hard'` for a bad landing, else null; `by`: radians short (-) or past (+) |
+| `progress` | `i, at, of`: goal number `i` moved on, such as 2 of 3 |
+| `goal` | `i, text, done, of`: goal number `i` is reached, the level now stands at `done` of `of` |
+| `lesson` | `id, n, of, state`: `'next'` it is coming up, `'now'` do it (time is slowed), `'hold'` keep holding, `'release'` let go to land, `'done'`, `'again'` missed, another chance is coming; `id` null: nothing to say |
 
 ## Forward pass contract (anything drawn into the scene)
 

@@ -293,6 +293,12 @@ export function fullscreen() {
   gl.bindVertexArray(emptyVAO);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
 }
+// The same in eight strips, so that a slow GPU never works on one draw for long enough to trip its watchdog.
+export function inStrips(rt) {
+  gl.enable(gl.SCISSOR_TEST);
+  for (let i = 0; i < 8; i++) { gl.scissor(0, (rt.h / 8) * i, rt.w, rt.h / 8); fullscreen(); gl.flush(); }
+  gl.disable(gl.SCISSOR_TEST);
+}
 
 // ---- per-frame uniform block ------------------------------------------------------
 export const FRAME_GLSL = `

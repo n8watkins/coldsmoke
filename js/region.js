@@ -1,6 +1,6 @@
 // The surrounding 16 km of mountains, generated on the GPU and read back once so the CPU shares it.
 // Two passes: lay out peaks, ridges and valley, then cut gullies that follow the slopes of the first.
-import { gl, Program, Target, Tex, FS_VS, fullscreen, fmtLDR } from './gl.js';
+import { gl, Program, Target, Tex, FS_VS, inStrips, fmtLDR } from './gl.js';
 import { Heightfield, D0, MAP_H } from './course.js';
 import { rng } from './math.js';
 
@@ -157,10 +157,8 @@ export function generateRegion(plan, res, prog) {
   const mk = () => new Target(res, res, { color: [{ ...fmtLDR(), filter: gl.NEAREST }] }), r1 = mk(), r2 = mk();
   const { peaks, arms } = layout(plan.seed), uSeed = (plan.seed % 97) * 0.731;
   gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST);
-  // In strips, so a slow GPU never works on one draw for long enough to trip its watchdog.
-  const strips = (rt) => { gl.enable(gl.SCISSOR_TEST); for (let i = 0; i < 8; i++) { gl.scissor(0, (rt.h / 8) * i, rt.w, rt.h / 8); fullscreen(); gl.flush(); } gl.disable(gl.SCISSOR_TEST); };
-  r1.bind(); prog.base.use().set({ uProf: t1, uProf2: t2, uSeed, uFinish: plan.marks.finish, uPeak: peaks, uArm: arms }); strips(r1);
-  r2.bind(); prog.cut.use().set({ uBase: r1.tex, uSeed }); strips(r2);
+  r1.bind(); prog.base.use().set({ uProf: t1, uProf2: t2, uSeed, uFinish: plan.marks.finish, uPeak: peaks, uArm: arms }); inStrips(r1);
+  r2.bind(); prog.cut.use().set({ uBase: r1.tex, uSeed }); inStrips(r2);
   const px = new Uint8Array(res * res * 4);
   gl.readPixels(0, 0, res, res, gl.RGBA, gl.UNSIGNED_BYTE, px);
   const H = new Float32Array(res * res);
