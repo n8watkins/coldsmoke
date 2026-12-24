@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Interface preview</title>
+<link rel="stylesheet" href="../js/ui.css">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #8fb7dc; }
+  #scene { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #ui { position: absolute; inset: 0; }
+  nav { position: absolute; inset: 0; overflow: auto; padding: 24px; background: #f4f8fb; color: #0b211b; font: 16px/1.5 Overpass, sans-serif; columns: 260px; }
+  nav h2 { font-size: 18px; margin: 0 0 4px; break-after: avoid; } nav ul { margin: 0 0 20px; padding: 0; list-style: none; break-inside: avoid; } nav a { color: #1f66ad; }
+</style>
+<canvas id="scene"></canvas>
+<div id="ui"></div>
+<script type="module">
+// Every screen and state of the interface, with made-up data over a painted stand-in for the 3D scene.
+//   ?screen=loading|title|settings|ride|pause|results|error   &scene=dawn|bluebird|aurora   &device=keyboard|gamepad|touch
+//   ride only: &state=...  (see STATES)   &live=1 plays a whole made-up run   &at=ms freezes the movement at that moment
+import { UI, mountainName } from '../js/hud.js';
+import { Input } from '../js/input.js';
+import { Bus } from '../js/bus.js';
+import { planCourse } from '../js/course.js';
+import { Noise } from '../js/noise.js';
+import { rng, smooth, sat, lerp } from '../js/math.js';
+
+const q = new URLSearchParams(location.search), seed = +(q.get('seed') || 7), at = +(q.get('at') || 420);
+const cond = q.get('scene') || 'dawn', root = document.getElementById('ui'), scene = document.getElementById('scene');
+
+// ---- A mountain to put it in front of ---------------------------------------------------------
+const LIGHT = {
+  dawn: { top: [70, 122, 186], low: [255, 226, 178], sun: [255, 214, 140], lit: [255, 250, 240], shade: [124, 156, 206], haze: [214, 214, 226], tree: [22, 44, 42], sx: 0.8, sy: 0.3, glow: 1 },
+  bluebird: { top: [30, 96, 190], low: [176, 214, 244], sun: [255, 255, 250], lit: [255, 255, 255], shade: [150, 186, 230], haze: [196, 220, 242], tree: [18, 44, 40], sx: 0.7, sy: 0.08, glow: 0.35 },
+  aurora: { top: [6, 12, 26], low: [18, 40, 54], sun: [0, 0, 0], lit: [70, 104, 118], shade: [14, 26, 42], haze: [18, 38, 52], tree: [4, 10, 14], sx: 0.3, sy: 0.1, glow: 0 },
+};
+function paint() {
+  const w = scene.width = innerWidth, h = scene.height = innerHeight, x = scene.getContext('2d'), im = x.createImageData(w, h);
+  const L = LIGHT[cond], N = new Noise(4), s = Math.max(w, h * 1.4), night = cond === 'aurora', px = im.data;
+  const mix = (a, b, t) => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
+  const layers = [[0.34, 0.17, 3.1, 0.62, 1], [0.42, 0.15, 4.2, 0.38, 1.5], [0.5, 0.09, 5, 0.16, 2.2]]; // height, rise, scale, haze, detail
+  const ridge = layers.map(([y, a, f], i) => Float32Array.from({ length: w }, (_, c) => (y - a * (N.ridged(c / s * f + i * 9.7, i * 3.3, 5) - 0.35)) * h));
+  const foot = Float32Array.from({ length: w }, (_, c) => { const u = c / w; return (0.545 + 0.05 * Math.sin(u * 3.1 + 1) + 0.03 * N.n2(u * 3, 4) - 0.1 * smooth(0.55, 1.1, Math.abs(u - 0.5) * 2)) * h; });
+  for (let c = 0; c < w; c++) for (let r = 0; r < h; r++) {
+    const o = (r * w + c) * 4, u = c / s, v = r / s;
+    let col;
+    if (r >= foot[c]) { // the slope being ridden
+      const depth = (r - foot[c]) / (h - foot[c]), z = 1 / (0.05 + depth);
+      col = mix(L.shade, L.lit, sat(0.72 + (N.n2(u * 9 * z ** 0.5, z * 5) * 0.9 + N.n2(u * 30 * z ** 0.4, z * 17) * 0.35) * 0.75 - 0.1 * depth));
+      if (night) col = mix(col, [214, 232, 240], sat(1 - Math.hypot((c / w - 0.5) * 1.6, (r / h - 0.78) * 1.5) * 2.1) * 0.75);
+    } else {
+      let k = -1;
+      for (let i = 0; i < 3; i++) if (r >= ridge[i][c]) k = i;
+      if (k < 0) { // sky
+        const d = Math.hypot((c / w - L.sx) * w / h, r / h - L.sy);
+        col = mix(mix(L.top, L.low, sat(r / (h * 0.5)) ** 1.4), L.sun, sat(L.glow * (0.12 / (d + 0.09)) - 0.1));
+        if (night) col = mix(col, [70, 240, 160], sat(Math.exp(-(((r / h - 0.16 - 0.09 * Math.sin(u * 5 + 1) - 0.05 * N.n2(u * 7, 2)) / 0.09) ** 2)) * (0.65 + 0.5 * N.n2(c / 9, r / 300)) * 0.75));
+      } else {
+        const [,,, haze, detail] = layers[k], f = detail * 6, e = 0.004, n = (a, b) => N.ridged(a * f, b * f + k * 7, 4), g = n(u, v);
+        const rock = smooth(0.5, 0.34, g) * smooth(0, 0.1, (r - ridge[k][c]) / h) * 0.75;
+        col = mix(mix(mix(L.shade, L.lit, sat(0.5 + (night ? 1 : -1) * (n(u + e, v) - g) * 5.5 - (n(u, v + e) - g) * 2)), mix(L.tree, L.shade, 0.35), rock), L.haze, haze);
+      }
+    }
+    px[o] = col[0]; px[o + 1] = col[1]; px[o + 2] = col[2]; px[o + 3] = 255;
+  }
+  x.putImageData(im, 0, 0);
+  const R = rng(308), trees = Array.from({ length: 190 }, () => { const side = R.sign(), t = R(); return [(0.5 + side * (0.17 + 0.42 * R() ** 0.7 + 0.12 * t)) * w, t]; }).sort((a, b) => a[1] - b[1]);
+  for (const [c, t] of trees) {
+    const H = h * (0.05 + 0.42 * t ** 1.7), W = H * 0.17, y0 = foot[Math.min(w - 1, Math.max(0, c | 0))] + 2 + h * 0.33 * t ** 2.2, base = mix(L.haze, L.tree, 0.55 + 0.45 * t);
+    const bough = (fill, y, pts) => { x.fillStyle = fill; x.beginPath(); for (const [a, b] of pts) x.lineTo(c + a, y + H * b); x.fill(); };
+    for (let k = 0; k < 11; k++) {
+      const y = y0 - H + H * k / 11, W2 = W * (0.12 + k / 11) * (0.9 + 0.2 * R());
+      bough(`rgb(${base.map((v) => v * (0.85 + 0.3 * R()) | 0)})`, y, [[0, -0.05], [W2, 0.13], [W2 * 0.3, 0.11], [-W2 * 0.4, 0.12], [-W2, 0.125]]);
+      bough(`rgba(${L.lit},${night ? 0.16 : 0.62})`, y, [[0, -0.045], [W2 * 0.75, 0.075], [W2 * 0.2, 0.05], [-W2 * 0.5, 0.06]]);
+    }
+  }
+  if (q.get('screen') === 'title' || q.get('screen') === 'loading') return;
+  // Roughly where the rider is, to see that nothing sits on top of them.
+  const k = Math.min(h, w * 1.2) / 720, up = (q.get('state') || '').startsWith('air') ? 90 : 0;
+  const limb = (colour, width, ...p) => { x.strokeStyle = colour; x.lineWidth = width; x.beginPath(); for (const [a, b] of p) x.lineTo(a, b); x.stroke(); };
+  x.translate(w / 2, h * 0.66 - up * k); x.scale(k, k); x.lineCap = 'round';
+  x.fillStyle = 'rgba(40,70,120,.35)'; x.beginPath(); x.ellipse(24, 6 + up, 60, 9, 0.12, 0, 7); x.fill();
+  if (up) x.rotate(-0.5);
+  limb('#1b2430', 7, [-52, 2], [52, 6]); limb('#2b3a4d', 15, [-22, -6], [-14, -34], [0, -54], [18, -32], [24, -4]);
+  limb('#46525f', 25, [0, -56], [6, -92]); limb('#46525f', 11, [-30, -78], [6, -92], [42, -84]);
+  x.fillStyle = '#20262e'; x.beginPath(); x.arc(9, -117, 14, 0, 7); x.fill();
+}
+
+// ---- Made-up data -------------------------------------------------------------------------------
+const plan = planCourse(seed), bus = new Bus(), log = [];
+if (q.has('device')) { // pretend: what the media query and the last event would have said
+  const d = q.get('device');
+  Object.defineProperty(Input.prototype, 'device', { get: () => d, set() {} });
+}
+if (q.has('fresh')) try { localStorage.removeItem('coldsmoke.learned'); } catch { /* no storage here */ }
+else if (!(q.get('state') || '').startsWith('coach')) try { localStorage.setItem('coldsmoke.learned', '{"steer":1,"jump":1,"spin":1,"grab":1,"boost":1}'); } catch { /* fine */ }
+const input = new Input(root), ui = new UI(root, bus, input);
+const R = {
+  mode: 'ground', t: 1, time: 62, speed: 24.4, d: 1420, u: 0, altitude: 2310, height: 0, edge: 0, boost: 0.62, boosting: false, score: +(q.get('score') || 84250), zone: 'Glades',
+  combo: { points: 0, mult: 1, timer: 0, names: [] }, air: { t: 0, eta: 0, spin: 0, flip: 0, big: false, grab: null },
+};
+const LONG = 'Switch frontside double cork 1080 stalefish';
+const TRICKS = [
+  ['Backside 540 method', 'one and a half spins to the right, heel edge pulled up behind the back', 1480], ['Boardslide rainbow box', 'slid a rainbow box, board sideways across it', 620],
+  ['Wildcat', 'backflip', 940], ['Frontside 360 indy', 'full spin to the left, toe edge, back hand', 860], [LONG, 'two backflips with a full spin, heel edge, back hand', 8400],
+  ['Melon grab', 'heel edge, front hand', 240], ['Backside rodeo 720 nose-boned indy', 'backflip with a full spin, toe edge, front leg straight', 3260], ['50-50 log', 'slid a log, board straight along it', 310],
+];
+const title = { mountain: q.get('name') || mountainName(seed), seed, conditions: [{ id: 'dawn', label: 'First light' }, { id: 'bluebird', label: 'Bluebird' }, { id: 'aurora', label: 'Northern lights' }], condition: cond, best: +(q.get('best') || 28450), settings: { quality: 'auto', music: 0.6, effects: 0.85, muted: false } };
+const results = {
+  score: +(q.get('score') || 28450), time: 151.4, topSpeed: 31.2, bigAir: 2.84, bigHeight: 14.2, medal: q.get('medal') ?? 'silver', nears: 17, crashes: 1, bestTrick: { name: q.get('trick') || 'Backside rodeo 720 nose-boned indy', points: 3260 },
+  tricks: [...TRICKS, ...TRICKS.slice(0, 4), ['Tail grab', '', 210], ['Straight air', '', 160], ['Frontside 180', '', 180], ['Switch backside 360 mute', '', 1030], ['Tamedog', '', 900]].map(([name, , points]) => ({ name, points })),
+};
+const snapshot = () => { const c = document.createElement('canvas'); c.width = 640; c.height = 360; c.getContext('2d').drawImage(scene, scene.width * 0.2, scene.height * 0.2, scene.width * 0.6, scene.width * 0.6 * 9 / 16, 0, 0, 640, 360); return c; };
+
+// Screenshots should show the real typeface, so states are only set up once it is here (or has clearly failed).
+const fonts = new Promise((done) => {
+  const l = document.querySelector('link[href*="fonts.googleapis"]'), get = () => Promise.all(['800 20px Anybody', '600 20px Overpass', '700 20px Overpass'].map((f) => document.fonts.load(f))).then(() => setTimeout(done, 50), done);
+  if (q.has('nofonts')) l.remove(), done(); else if (l.sheet) get(); else { l.addEventListener('load', get); l.addEventListener('error', done); }
+});
+
+const run = (s) => { for (let t = 0; t < s; t += 1 / 60) ui.update(R, 1 / 60); };
+const settle = () => { for (const a of document.getAnimations()) try { a.finish(); } catch { a.cancel(); } };
+const trick = (i, extra) => { const [name, detail, points] = TRICKS[i]; R.combo.points += points; R.combo.mult++; R.combo.timer = 1; R.combo.names.push(name); bus.emit('combo', R.combo); bus.emit('trick', { name, detail, points, air: 1.4, ...extra }); };
+const STATES = {
+  idle() {},
+  trick() { trick(6); },
+  short() { trick(2); bus.emit('land', { quality: 'clean', air: 1.5, height: 5 }); },
+  long() { bus.emit('land', { quality: 'perfect', air: 2.84, height: 14.2 }); trick(4); R.combo.timer = 0.8; },
+  chain() { for (const i of [5, 1, 3, 0]) { trick(i); run(0.02); settle(); } R.combo.timer = 0.6; run(1.6); settle(); },
+  busy() { STATES.chain(); bus.emit('land', { quality: 'perfect', air: 2.84, height: 14.2 }); trick(4); bus.emit('near', { what: 'tree', dist: 0.42, side: 1, points: 135 }); bus.emit('near', { what: 'tree', dist: 1.1, side: -1, points: 60 }); bus.emit('near', { what: 'rock', dist: 0.7, side: -1, points: 85 }); bus.emit('zone', { name: 'Terrain park' }); bus.emit('boostReady'); R.boost = 1; },
+  air() { Object.assign(R, { mode: 'air', height: 11 }); Object.assign(R.air, { t: 1.4, eta: 1.2, big: true }); run(0.02); settle(); R.air.t = 1.8; },
+  pop() { bus.emit('pop', { power: 1, perfect: true }); },
+  near() { bus.emit('near', { what: 'tree', dist: 0.42, side: 1, points: 135 }); bus.emit('near', { what: 'rock', dist: 0.7, side: -1, points: 85 }); },
+  zone() { bus.emit('zone', { name: q.get('zone') || 'Couloir' }); },
+  bank() { STATES.chain(); const { points, mult } = R.combo, total = points * mult; Object.assign(R.combo, { points: 0, mult: 1, timer: 0 }); R.score += total; bus.emit('bank', { points, mult, total }); },
+  crash() { STATES.chain(); const { points, mult } = R.combo; Object.assign(R.combo, { points: 0, mult: 1, timer: 0 }); R.mode = 'crash'; R.speed = 3; bus.emit('comboLost', { points, mult, total: points * mult }); bus.emit('crash', { what: q.get('what') || 'tree', impact: 14 }); },
+  sketchy() { bus.emit('land', { quality: 'sketchy', air: 1.1, height: 3 }); run(0.2); },
+  finish() { bus.emit('finish', results); run(0.5); },
+  boost() { R.boosting = true; R.speed = 41; R.boost = 0.8; run(0.2); },
+  'coach-steer'() { ui.rideHud.coach.done = {}; run(0.1); }, 'coach-jump'() { ui.rideHud.coach.done = { steer: 1 }; run(0.1); },
+  'coach-spin'() { ui.rideHud.coach.done = { steer: 1, jump: 1 }; Object.assign(R, { mode: 'air' }); Object.assign(R.air, { t: 0.3, eta: 0.9 }); run(0.1); },
+  'coach-grab'() { ui.rideHud.coach.done = { steer: 1, jump: 1, spin: 1 }; Object.assign(R, { mode: 'air' }); Object.assign(R.air, { t: 0.3, eta: 0.9 }); run(0.1); },
+  'coach-boost'() { ui.rideHud.coach.done = { steer: 1, jump: 1, spin: 1, grab: 1 }; run(0.1); },
+};
+
+// A whole run in fast forward, for looking at the movement: tricks, close calls, a crash, and the results at the end.
+function play() {
+  const r = rng(3), len = plan.marks.finish; let last = performance.now(), next = 2, i = 0, air = 0, done = false;
+  Object.assign(R, { d: 0, score: 0, speed: 6, boost: 0.3 }); ui.ride(plan); bus.emit('start');
+  const frame = (now) => {
+    const dt = Math.min(0.05, (now - last) / 1000), inp = input.poll(); last = now;
+    if (inp.pressed.has('pause')) ui.pause(true);
+    if (ui.screen === 'pause') return requestAnimationFrame(frame);
+    R.time += dt; R.d += R.speed * 1.7 * dt; R.speed += (24 + 8 * Math.sin(R.time / 3) - R.speed) * dt; R.boost = Math.min(1, R.boost + dt * 0.05); R.edge = inp.steer;
+    const z = plan.zones.find((k) => R.d >= k.d0 && R.d < k.d1); if (z && z.name !== R.zone) bus.emit('zone', { name: R.zone = z.name });
+    if (R.mode === 'air') { R.air.t += dt; R.air.eta -= dt; R.air.spin += dt * 6; if (R.air.eta <= 0) { R.mode = 'ground'; bus.emit('land', { quality: r.pick(['perfect', 'clean', 'clean', 'sketchy']), air, height: air * 4 }); trick(i++ % TRICKS.length, { air }); next = 1.6 + r() * 1.6; } } else {
+      if (R.combo.points && (R.combo.timer -= dt / 2.4) <= 0) { const { points, mult } = R.combo; R.score += points * mult; bus.emit('bank', { points, mult, total: points * mult }); Object.assign(R.combo, { points: 0, mult: 1, timer: 0 }); }
+      if ((next -= dt) < 0) { air = 0.8 + r() * 2; R.mode = 'air'; Object.assign(R.air, { t: 0, eta: air, spin: 0, big: air > 1.6 }); bus.emit('pop', { power: 1 }); }
+      if (r() < dt * 0.9) bus.emit('near', { what: r.pick(['tree', 'tree', 'rock']), dist: 0.3 + r() * 1.6, side: r.sign(), points: 60 });
+      if (r() < dt * 0.05) { const { points, mult } = R.combo; Object.assign(R.combo, { points: 0, mult: 1, timer: 0 }); if (points) bus.emit('comboLost', { points, mult, total: points * mult }); bus.emit('crash', { what: r.pick(['tree', 'rock', 'ground']) }); }
+    }
+    if (R.d > len) { if (!done) { done = true; ui.results({ ...results, score: R.score }, { best: 41200, isNew: R.score > 41200, photo: snapshot() }); } return; }
+    ui.update(R, dt); requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+}
+
+ui.onAction((action, value) => {
+  log.push([action, value]); console.info('action', action, value ?? '');
+  if (action === 'start' || action === 'restart') play();
+  if (action === 'resume') ui.pause(false);
+  if (action === 'reroll') ui.title({ ...title, mountain: mountainName(title.seed += 1), best: 0 });
+  if (action === 'quit') ui.title(title);
+});
+Object.assign(window, { ui, bus, input, R, plan, log, mountainName, settle });
+
+try {
+  const screen = q.get('screen');
+  if (!screen) {
+    const link = (s) => `<li><a href="?${s}">${s.replace(/screen=|state=/g, '').replace(/&/g, ', ')}</a></li>`;
+    const list = (name, items) => `<h2>${name}</h2><ul>${items.map(link).join('')}</ul>`;
+    document.body.insertAdjacentHTML('beforeend', `<nav>${list('Screens', ['loading', 'title', 'settings', 'pause', 'results', 'error', 'error&long'].map((s) => `screen=${s}`))}${list('By night', ['title', 'ride&state=busy', 'results'].map((s) => `screen=${s}&scene=aurora`))}${list('Moving', ['screen=ride&live=1', 'screen=ride&live=1&fresh=1', 'screen=title&device=touch'])}${list('Riding', Object.keys(STATES).map((s) => `screen=ride&state=${s}&at=420`))}</nav>`);
+  } else {
+    paint();
+    await fonts;
+    if (screen === 'loading') { ui.loading(0.1, 'Shaping the ridges'); ui.loading(+(q.get('p') || 0.62), q.get('label') || 'Growing the forest'); }
+    if (screen === 'title' || screen === 'settings') ui.title(title);
+    if (screen === 'settings') ui.sheets.title.querySelector('.row:last-child button').click();
+    if (screen === 'pause') { ui.title(title); ui.ride(plan); ui.pause(true); }
+    if (screen === 'results') { ui.title(title); ui.results(results, { best: +(q.get('best') || 41200), isNew: q.has('new'), photo: q.has('nophoto') ? null : snapshot() }); }
+    if (screen === 'error') ui.error(q.has('long') ? 'Shader "forest" failed\nVS ' + "ERROR: 0:214: 'instanceMatrixOfTheSecondBranchLevel' : undeclared identifier\n".repeat(20)
+      : 'This game needs WebGL 2, and this browser did not offer it. A current Chrome, Edge, Firefox or Safari will do, with hardware acceleration on.');
+    if (screen === 'ride' && q.has('live')) play();
+    else if (screen === 'ride') {
+      ui.ride(plan); run(1); settle();
+      (STATES[q.get('state') || 'idle'])();
+      ui.update(R, 1 / 60);
+      if (at < 5000) for (const a of document.getAnimations()) { a.pause(); a.currentTime = at; }
+    } else if (!q.has('move')) settle();
+  }
+} catch (e) { window.__error = e.stack || String(e); }
+window.__ready = true;
+</script>
+</html>

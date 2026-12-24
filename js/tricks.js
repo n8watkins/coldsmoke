@@ -1,0 +1,233 @@
+// What just happened in the air, what it is called and what it is worth.
+// Physics reports take-offs, landings, grinds and close calls; this turns them into names, points and combos.
+import { clamp, lerp, sat, TAU } from './math.js';
+
+// --- Tuning --------------------------------------------------------------------------------------
+const SPIN_POINTS = 120, SPIN_POWER = 1.45; // points = 120 * (half turns)^1.45, so bigger is worth disproportionately more
+const FLIP_BONUS = 0.28;                    // per flip, on top of the rotation it adds
+const SWITCH_BONUS = 1.2;
+const LANDING = { perfect: 1.3, clean: 1, sketchy: 0.6 };
+const REPEAT = 0.5;                         // the same trick again inside one combo: half, then a quarter...
+const COMBO_TIME = 2.4;                     // seconds of plain riding before the combo banks
+const MAX_MULT = 10;
+const GRAB_MIN = 0.22;                      // a grab shorter than this was a fumble
+const TWEAK_AFTER = 0.6, TWEAK_TIME = 0.4;  // hold on to bone it out
+export const MEDALS = { bronze: 6000, silver: 22000, gold: 65000 }; // a first run, a good one, and one to be proud of
+
+// --- Names ---------------------------------------------------------------------------------------
+const GRABS = {
+  indy: { name: 'indy', solo: 'Indy grab', tweak: 'nose-boned indy', how: 'toe edge, back hand' },
+  melon: { name: 'melon', solo: 'Melon grab', tweak: 'method', tweakId: 'method', how: 'heel edge, front hand' },
+  mute: { name: 'mute', solo: 'Mute grab', tweak: 'japan', tweakId: 'japan', how: 'toe edge, front hand' },
+  tail: { name: 'tail', solo: 'Tail grab', tweak: 'tail', how: 'back hand on the tail' },
+  nose: { name: 'nose', solo: 'Nose grab', tweak: 'nose', how: 'front hand on the nose' },
+};
+const SOLO = { 'nose-boned indy': 'Nose-boned indy', method: 'Method', japan: 'Japan air' };
+const HOW = {
+  method: 'heel edge pulled up behind the back', japan: 'toe edge, knees tucked, back arched',
+  'nose-boned indy': 'toe edge, front leg straight',
+};
+const RAILS = { rail: 'rail', box: 'box', kink: 'kinked rail', rainbow: 'rainbow box', log: 'log' };
+const STYLES = {
+  '50-50': 'board straight along it', boardslide: 'board sideways across it',
+  nosepress: 'balanced on the nose', tailpress: 'balanced on the tail',
+};
+const MANY = ['', '', 'Double ', 'Triple ', 'Quad '];
+const COUNT = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight'];
+const cap = (s) => s[0].toUpperCase() + s.slice(1);
+
+const turns = (half) => { // half turns to plain words
+  if (half === 1) return 'half spin';
+  const w = half >> 1;
+  if (half === 2) return 'full spin';
+  return half & 1 ? `${COUNT[w] ?? w} and a half spins` : `${COUNT[w] ?? w} full spins`;
+};
+
+// flips: signed whole flips (+ front). half: half turns landed. dir: +1 clockwise from above.
+export function describe({ flips = 0, half = 0, dir = 1, isSwitch = false, grab = null, air = 0 }) {
+  const n = Math.abs(flips), total = half * 180 + n * 360;
+  // Frontside opens the chest downhill first. For a regular rider that is spinning left; riding switch mirrors it.
+  const side = (dir < 0) !== isSwitch ? 'frontside' : 'backside';
+  let name = '', detail = '';
+  if (n === 0 && half > 0) {
+    name = `${side} ${total}`;
+    detail = `${turns(half)} to the ${dir > 0 ? 'right' : 'left'}`;
+  } else if (n > 0) {
+    const flip = flips > 0 ? 'front flip' : 'backflip';
+    detail = n === 1 ? flip : `${COUNT[n]} ${flip}s`;
+    if (half > 0) detail += ` with ${/^(half|full)/.test(turns(half)) ? 'a ' : ''}${turns(half)}`;
+    if (half === 0) name = `${MANY[n] ?? n + 'x '}${flips > 0 ? 'tamedog' : 'wildcat'}`.toLowerCase();
+    else if (n === 1) name = `${side} ${flips > 0 ? 'misty' : 'rodeo'} ${total}`;
+    else name = `${MANY[n] ?? n + 'x '}cork ${total}`.toLowerCase();
+  }
+  if (grab) {
+    const how = HOW[grab.name] ?? GRABS[grab.id]?.how ?? '';
+    if (name) { name += ` ${grab.name}`; detail += `, ${how}`; }
+    else { name = SOLO[grab.name] ?? GRABS[grab.id]?.solo ?? cap(grab.name); detail = how; }
+  }
+  if (!name) { name = 'Straight air'; detail = `${air.toFixed(1)} seconds of nothing but sky`; }
+  if (isSwitch) name = `Switch ${name[0].toLowerCase()}${name.slice(1)}`;
+  return { name: cap(name), detail, total };
+}
+
+export class Tricks {
+  constructor(R, bus) { this.R = R; this.bus = bus; this.reset(); }
+
+  reset() {
+    const { R } = this;
+    R.score = 0;
+    R.combo.points = 0; R.combo.mult = 1; R.combo.timer = 0; R.combo.names.length = 0;
+    this.multF = 1;           // near misses only add half a step, so the multiplier is kept as a fraction
+    this.grabs = [];          // finished grabs this air: { id, name, t, tweak }
+    this.live = false;        // a combo is running
+    this.stats = { topSpeed: 0, bigAir: 0, bigHeight: 0, bestTrick: null, tricks: [], nears: 0, crashes: 0 };
+  }
+
+  // Called every step with seconds elapsed. Only plain riding lets a combo run out.
+  tick(dt, riding) {
+    const { R } = this, { combo } = R;
+    if (R.speed > this.stats.topSpeed) this.stats.topSpeed = R.speed;
+    if (!this.live) return;
+    if (!riding) { combo.timer = Math.min(1, combo.timer + dt * 2); return; }
+    combo.timer -= dt / COMBO_TIME;
+    if (combo.timer <= 0) this.bank();
+  }
+
+  // --- Air ---------------------------------------------------------------------------------------
+  takeoff() { this.grabs.length = 0; this.R.air.grab = null; }
+
+  // want: 'indy' | 'melon' | 'mute' | 'tail' | null, as held. forward: nose-ward lean, turns a tail grab into a nose grab.
+  grab(want, forward, dt) {
+    const air = this.R.air;
+    let g = air.grab;
+    if (g && g.want !== want) { this.letGo(); g = null; }
+    if (!want || !GRABS[want]) return;
+    if (!g) {
+      const id = want === 'tail' && forward ? 'nose' : want;
+      air.grab = { id, name: GRABS[id].name, t: 0, tweak: 0, want };
+      this.bus.emit('grab', { id, name: GRABS[id].name });
+      return;
+    }
+    g.t += dt;
+    if (want === 'tail') { // slide the hand to whichever end the player is leaning at
+      const id = forward ? 'nose' : g.t < 0.25 ? 'tail' : g.id;
+      if (id !== g.id) { g.id = id; g.name = GRABS[id].name; this.bus.emit('grab', { id, name: g.name }); }
+    }
+    const was = g.tweak;
+    g.tweak = sat((g.t - TWEAK_AFTER) / TWEAK_TIME);
+    const G = GRABS[want];
+    if (was < 0.5 && g.tweak >= 0.5 && want !== 'tail') {
+      g.name = G.tweak; g.id = G.tweakId ?? g.id;
+      this.bus.emit('grab', { id: g.id, name: g.name });
+    }
+  }
+  letGo() {
+    const g = this.R.air.grab;
+    if (!g) return;
+    if (g.t >= GRAB_MIN) this.grabs.push({ id: g.id, name: g.name, t: g.t, tweak: g.tweak });
+    this.R.air.grab = null;
+  }
+
+  // quality: 'perfect' | 'clean' | 'sketchy'. wasSwitch: stance at take-off.
+  land({ quality, air, height, wasSwitch, minor }) {
+    const { R, stats } = this;
+    this.letGo();
+    if (air > stats.bigAir) stats.bigAir = air;
+    if (height > stats.bigHeight) stats.bigHeight = height;
+    const flips = Math.round(R.air.flip / TAU), half = Math.round(Math.abs(R.air.spin) / Math.PI);
+    let grab = null, held = 0, pts = 0;
+    for (const g of this.grabs) {
+      pts += (55 + 150 * Math.min(g.t, 2.6)) * (1 + 0.5 * g.tweak);
+      if (g.t > held) { held = g.t; grab = g; }
+    }
+    const spun = half * 0.5 + Math.abs(flips);
+    if (!spun && !grab && (air < 1.3 || minor)) return null;
+
+    const { name, detail, total } = describe({ flips, half, dir: R.air.spin >= 0 ? 1 : -1, isSwitch: wasSwitch, grab, air });
+    pts += SPIN_POINTS * Math.pow(total / 180, SPIN_POWER) * (1 + FLIP_BONUS * Math.abs(flips));
+    pts += 70 * Math.pow(Math.max(0, air - 0.5), 1.25);
+    pts *= LANDING[quality] * (wasSwitch ? SWITCH_BONUS : 1);
+    const fresh = this.fresh(name);
+    pts = Math.round(pts * fresh / 10) * 10;
+    this.score(name, pts, fresh < 1 ? 0.5 : spun >= 2 ? 2 : spun || grab ? 1 : 0.5);
+    this.bus.emit('trick', { name, points: pts, detail, air });
+    return { name, points: pts, detail };
+  }
+
+  // --- Grinds and close calls -----------------------------------------------------------------------
+  grind(kind, styles, t) {
+    if (t < 0.18) return;
+    let pts = 90 + 230 * t, best = '50-50', most = 0;
+    for (const k in styles) if (k !== '50-50') { pts += styles[k] * 190; if (styles[k] > most) { most = styles[k]; best = k; } }
+    if (most < 0.12) best = '50-50';
+    const thing = RAILS[kind], name = cap(`${best} ${thing}`);
+    const fresh = this.fresh(name);
+    pts = Math.round(pts * fresh / 10) * 10;
+    this.score(name, pts, fresh < 1 ? 0.5 : 1);
+    this.bus.emit('trick', { name, points: pts, detail: `slid a ${thing}, ${STYLES[best]}`, air: 0 });
+  }
+  near(what, dist, side, speed) {
+    const pts = Math.round((lerp(90, 30, sat((dist - 0.4) / 1.8)) * clamp(speed / 22, 0.6, 1.5)) / 5) * 5;
+    this.stats.nears++;
+    this.fill(lerp(0.075, 0.035, sat((dist - 0.4) / 1.8)));
+    this.score(null, pts, 0.5);
+    this.bus.emit('near', { what, dist, side, points: pts });
+  }
+
+  // --- Combo ------------------------------------------------------------------------------------------
+  // What a move is still worth, 1 for one not yet used in this combo. Variety pays, hopping on the spot does not.
+  fresh(name) { let k = 1; for (const n of this.R.combo.names) if (n === name) k *= REPEAT; return k; }
+  score(name, points, step) {
+    const { R, stats } = this, { combo } = R;
+    this.multF = Math.min(MAX_MULT, this.live ? this.multF + step : 1);
+    this.live = true;
+    combo.points += points; combo.mult = Math.floor(this.multF); combo.timer = 1;
+    if (name) {
+      combo.names.push(name);
+      const e = { name, points };
+      stats.tricks.push(e);
+      if (!stats.bestTrick || points > stats.bestTrick.points) stats.bestTrick = e;
+    }
+    this.bus.emit('combo', { points: combo.points, mult: combo.mult, total: combo.points * combo.mult });
+  }
+  bank() {
+    const { R } = this, { combo } = R;
+    if (!this.live) return;
+    const total = Math.round(combo.points * combo.mult);
+    R.score += total;
+    this.fill(Math.min(0.75, 0.05 + total / 5200));
+    this.bus.emit('bank', { points: combo.points, mult: combo.mult, total });
+    this.clear();
+  }
+  crash() { this.stats.crashes++; this.lose(); }
+  lose() {
+    const { combo } = this.R;
+    this.R.air.grab = null; this.grabs.length = 0;
+    if (this.live) this.bus.emit('comboLost', { points: combo.points, mult: combo.mult, total: Math.round(combo.points * combo.mult) });
+    this.clear();
+  }
+  clear() {
+    const { combo } = this.R;
+    this.live = false; this.multF = 1;
+    combo.points = 0; combo.mult = 1; combo.timer = 0; combo.names.length = 0;
+  }
+
+  // The boost meter is paid for with style.
+  fill(x) {
+    const { R } = this, was = R.boost;
+    R.boost = Math.min(1, R.boost + x);
+    if (was < 1 && R.boost >= 1) this.bus.emit('boostReady', {});
+  }
+
+  results() {
+    const { R, stats } = this;
+    this.bank();
+    const s = R.score;
+    return {
+      score: s, time: R.time, topSpeed: stats.topSpeed, bigAir: stats.bigAir, bigHeight: stats.bigHeight,
+      bestTrick: stats.bestTrick, tricks: stats.tricks.slice().sort((a, b) => b.points - a.points),
+      nears: stats.nears, crashes: stats.crashes,
+      medal: s >= MEDALS.gold ? 'gold' : s >= MEDALS.silver ? 'silver' : s >= MEDALS.bronze ? 'bronze' : null,
+    };
+  }
+}

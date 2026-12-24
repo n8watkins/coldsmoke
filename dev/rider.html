@@ -1,0 +1,171 @@
+<!DOCTYPE html><meta charset="utf-8"><title>Rider preview</title>
+<style>html,body{margin:0;height:100%;background:#000;overflow:hidden}canvas{width:100%;height:100%;display:block}</style>
+<canvas id="c"></canvas>
+<script type="module">
+// One or many looks at the rider, each a pose held long enough to settle or a moment out of a sequence.
+//   ?show=ride,toe,heel          poses to draw, from POSES below
+//   ?seq=air&from=0&to=3&n=12    frames out of a sequence, from SEQS below
+//   ?seq=bot&from=29&to=32&n=12  the autopilot rides the real physics down the real mountain (&seed=1 &bot=1 &skill=1)
+//                                &wreck=18 lets go of the controls in the first jump after that many seconds
+//   ?cam=behind                  behind | side | toes | front | close | low | az,el,dist,fov,height (degrees, metres)
+//   ?cols=3 &outfit=0 &cond=0 &d=2100 &snowed=0 &clay=1
+//   ?plain=1                     skip the mountain: flat snow, quicker. &sun=az,el lights it from the camera's side.
+import { stage, num, query as q } from './stage.js';
+import { initGL, gl, Program, Mesh, FRAME_GLSL } from '../js/gl.js';
+import { View, compileAll } from '../js/view.js';
+import { CONDITIONS } from '../js/atmosphere.js';
+import { SHADE_GLSL, shared } from '../js/shading.js';
+import { DEG, qframe, qmul, qaxis, qrot, norm, add, mul, sat, smooth } from '../js/math.js';
+import { Rider } from '../js/rider.js';
+import { Physics } from '../js/physics.js';
+import { Autopilot } from '../js/autopilot.js';
+import { Bus } from '../js/bus.js';
+
+const X = [1, 0, 0], Y = [0, 1, 0], Z = [0, 0, 1];
+const fresh = () => ({
+  mode: 'ground', t: 0, time: 0, pos: [0, 0, 0], vel: [0, 0, 0], speed: 0, q: [0, 0, 0, 1], n: [0, 1, 0], d: 0, u: 0, altitude: 0, groundY: 0, height: 0,
+  edge: 0, carve: 0, slip: 0, crouch: 0, absorb: 0, tuck: 0, brake: 0, isSwitch: false, surface: 'groomed', powder: 0.3,
+  air: { t: 0, eta: 1, apex: 0, spin: 0, flip: 0, spinRate: 0, flipRate: 0, grab: null, big: false }, grind: { kind: 'rail', t: 0, style: '50-50', balance: 0 }, crash: { t: 0, what: 'ground', impact: 12, spin: 0 }, boost: 0, boosting: false,
+});
+
+// Held poses. `roll`, `yaw`, `flip` turn the board; `h` lifts it off the snow.
+const grab = (id, tweak = 0, o = {}) => ({ mode: 'air', h: 3, speed: 18, grab: { id, name: id, t: 1, tweak }, eta: 1.2, at: 0.8, ...o });
+const POSES = {
+  ride: { speed: 18 }, slow: { speed: 6 }, switch: { speed: 18, isSwitch: true },
+  toe: { speed: 24, edge: 1, carve: 1 }, heel: { speed: 24, edge: -1, carve: 1 }, toe5: { speed: 20, edge: 0.5, carve: 0.6 }, heel5: { speed: 20, edge: -0.5, carve: 0.6 },
+  stoe: { speed: 24, edge: 1, carve: 1, isSwitch: true }, sheel: { speed: 24, edge: -1, carve: 1, isSwitch: true },
+  tuck: { speed: 30, tuck: 1 }, brake: { speed: 10, brake: 1, slip: 1, yaw: 80, edge: -0.55, carve: 0.5 }, load: { speed: 20, crouch: 1 }, absorb: { speed: 20, absorb: 1 }, stretch: { speed: 20, absorb: -1 },
+  pop: { mode: 'air', h: 0.5, speed: 20, at: 0.08, eta: 1.4 }, air: { mode: 'air', h: 3, speed: 20, at: 0.8, eta: 1.1 }, reach: { mode: 'air', h: 0.8, speed: 20, at: 1.6, eta: 0.16 },
+  spin: { mode: 'air', h: 3, speed: 20, at: 0.8, eta: 1.1, spinning: 6.5 }, spinr: { mode: 'air', h: 3, speed: 20, at: 0.8, eta: 1.1, spinning: -6.5 }, flip: { mode: 'air', h: 3.4, speed: 20, at: 0.8, eta: 1.1, flipping: 5, flip: 150 },
+  indy: grab('indy'), indy1: grab('indy', 1), melon: grab('melon'), method: grab('method', 0.6), method1: grab('method', 1), mute: grab('mute'), japan: grab('japan', 0.6), japan1: grab('japan', 1),
+  tail: grab('tail'), tail1: grab('tail', 1), nose: grab('nose'), nose1: grab('nose', 1), stale: grab('stale'), stale1: grab('stale', 1),
+  sindy: grab('indy', 0.3, { isSwitch: true }), smethod: grab('method', 1, { isSwitch: true }),
+  fifty: { mode: 'grind', h: 0.5, speed: 14, surface: 'metal' }, slide: { mode: 'grind', h: 0.5, speed: 14, surface: 'metal', yaw: 90, style: 'boardslide' },
+  nosepress: { mode: 'grind', h: 0.5, speed: 12, style: 'nosepress' }, tailpress: { mode: 'grind', h: 0.5, speed: 12, style: 'tailpress' },
+  ready: { mode: 'ready', speed: 0 }, stop: { mode: 'finish', speed: 1, yaw: 80, at: 0.4, brake: 1 }, pump: { mode: 'finish', speed: 0, yaw: 80, at: 2.0 }, cheer: { mode: 'finish', speed: 0, yaw: 80, at: 4.0 },
+};
+
+// Moving sequences: set R for time t.
+const SEQS = {
+  // Carve toe to heel, load, pop, three-sixty with an indy, land, ride on.
+  air(R, t, P) {
+    const e = smooth(0, 0.3, t) * smooth(0.85, 0.55, t) - smooth(0.7, 0.95, t) * smooth(1.35, 1.15, t);
+    const T0 = 1.7, AIR = 1.7, T1 = T0 + AIR, a = t - T0;
+    R.speed = 20; P.yaw = -e * 25;
+    if (t < T0) { P.h = 0; Object.assign(R, { mode: 'ground', t, edge: e, carve: Math.abs(e), crouch: smooth(1.3, 1.6, t) }); P.roll = e * 36; }
+    else if (t < T1) {
+      const u = a / AIR; P.h = 4 * 3.0 * u * (1 - u); P.spin = -360 * smooth(0.08, 0.92, u); P.roll = 0;
+      Object.assign(R, { mode: 'air', t: a, crouch: 0, edge: 0, carve: 0 }); R.air.t = a; R.air.eta = AIR - a;
+      R.air.grab = a > 0.4 && a < 1.15 ? { id: 'indy', name: 'indy', t: a - 0.4, tweak: sat((a - 0.8) / 0.4) } : null;
+      R.vz = (1 - 2 * u) * 4 * 3 / AIR;
+    } else { P.h = 0; P.spin = 0; R.vz = 0; const b = t - T1; Object.assign(R, { mode: 'ground', t: b }); R.absorb = 0.9 * Math.exp(-b * 4) * Math.cos(b * 5); }
+  },
+  // Lands wrong, tumbles down the hill the way physics does it, and gets going again.
+  crash(R, t, P, dt) {
+    const T0 = 0.5, T1 = 2.35;
+    if (t < T0) { R.speed = 18; P.h = 1.6 - t * 2.2; P.flip = -40 - t * 60; Object.assign(R, { mode: 'air', t }); R.air.t = 0.8 + t; R.air.eta = T0 - t; R.vz = -4; }
+    else if (t < T1) {
+      const b = t - T0; if (R.mode !== 'crash') { P.tq = R.q.slice(); P.rate = 7.5; }
+      Object.assign(R, { mode: 'crash', t: b }); R.crash.t = b; R.vz = 0; R.speed = 18 * Math.exp(-b * 1.2);
+      P.rate += (Math.min(P.rate, R.speed * 0.62) - P.rate) * 0.06; P.tq = qmul(qaxis(norm([0.93, 0.25, 0.3]), -P.rate * dt), P.tq);
+      const up = qrot(P.tq, Y)[1]; P.h = Math.max(1.3 * Math.abs(Math.sin(b * 5)) * Math.exp(-b * 2.2), 0) + (0.3 + (up > 0 ? 0.6 * up : -0.32 * up)) - 0.9;
+    } else { P.tq = null; P.h = 0; P.flip = 0; R.speed = 9; R.vz = 0; Object.assign(R, { mode: 'ground', t: t - T1 }); }
+  },
+};
+
+const CAMS = { behind: [8, 14, 6, 50, 1.0], side: [90, 5, 3.6, 40, 0.95], toes: [90, 5, 3.6, 40, 0.95], heels: [-90, 5, 3.6, 40, 0.95], front: [180, 5, 3.6, 40, 0.95], close: [140, 4, 2.5, 36, 1.15], rear: [35, 12, 3.4, 40, 1.0], low: [60, -18, 3.6, 42, 0.8], head: [150, 4, 1.5, 28, 1.62], top: [30, 55, 4, 40, 0.8] };
+
+addEventListener('load', async () => { try {
+  c.width = innerWidth; c.height = innerHeight;
+  const plain = num('plain', 0), opts = { quality: q.get('q') || 'high', clay: !!num('clay', 0) };
+  let view, rider, st = null, yAt = () => 1500, tb = 0, groundP = null;
+  if (plain) {
+    initGL(c); view = new View({ quality: 'high' }); rider = new Rider(opts);
+    groundP = new Program('ground', FRAME_GLSL + `layout(location=0) in vec3 aPos; out vec3 vP; void main(){ vP=aPos; gl_Position=uViewProj*vec4(aPos,1.0); }`,
+      FRAME_GLSL + SHADE_GLSL + `in vec3 vP; out vec4 o; void main(){ vec3 n=vec3(0,1,0); o=finish(snowShade(vP,n,normalize(uCam.xyz-vP),sunShadow(vP,n),1.0),1.0); }`);
+    await compileAll(); view.init(); if (num('cond', 0)) view.setCondition(CONDITIONS[num('cond', 0)]);
+    const E = 400, ground = new Mesh({ attrs: [{ loc: 0, size: 3, data: new Float32Array([-E, 1500, -E, -E, 1500, E, E, 1500, -E, E, 1500, E]) }], count: 4, mode: gl.TRIANGLE_STRIP });
+    view.solids.push({ draw() { groundP.use().set(shared()); ground.draw(); } });
+  } else {
+    st = await stage(c, { setup: () => { rider = new Rider(opts); return rider; } });
+    view = st.view; yAt = st.yAt;
+  }
+  const t0 = performance.now(); await rider.build(); tb = performance.now() - t0;
+  rider.setOutfit(num('outfit', 0));
+  view.casters.push(rider); view.solids.push(rider); view.motionBlur = 0;
+
+  const d = num('d', 2100), px = st ? st.plan.at(st.plan.cx, d) + num('u', 0) : 0, pz = st ? -d : 0;
+  const env = { time: 0, heightAt: yAt, wind: [0, 0, 0] };
+  const groundN = (x, z) => norm([yAt(x - 0.6, z) - yAt(x + 0.6, z), 1.2, yAt(x, z - 0.6) - yAt(x, z + 0.6)]);
+  // Put the state on the hill. P: { h, roll, yaw, flip, spin } in degrees and metres.
+  const place = (R, P, dt) => {
+    const x = px, z = pz, n = groundN(x, z);
+    const head = qrot(qaxis(Y, -(P.yaw || 0) * DEG), [0, 0, -1]), base = qframe(n, head);
+    R.q = qmul(qmul(base, qaxis(Y, -(P.spin || 0) * DEG)), qmul(qaxis(Z, -(P.flip || 0) * DEG), qaxis(X, (P.roll || 0) * DEG)));
+    if (P.tq) R.q = P.tq;
+    R.n = n; R.groundY = yAt(x, z); R.height = P.h || 0; R.pos = [x, R.groundY + R.height, z];
+    if (R.mode === 'air' || R.mode === 'crash') { const up = qrot(R.q, Y); R.pos = [x - up[0] * 0.9, R.groundY + R.height + 0.9 - up[1] * 0.9, z - up[2] * 0.9]; }
+    R.toe = R.isSwitch ? -R.edge : R.edge;
+    R.vel = mul(norm([0, n[2] / n[1], -1]), R.speed); R.vel[1] += R.vz || 0; // straight down the slope
+    env.time += dt; R.time += dt;
+  };
+  const hold = (name) => {
+    const p = POSES[name]; if (!p) throw new Error(`No pose ${name}. Try: ${Object.keys(POSES).join(' ')}`);
+    const R = fresh(), P = { h: p.h || 0, roll: (p.edge || 0) * (p.isSwitch ? -36.7 : 36.7), yaw: p.yaw || 0, flip: p.flip || 0, spin: 0 };
+    Object.assign(R, { mode: p.mode || 'ground', speed: p.speed ?? 18, edge: p.edge || 0, carve: p.carve || 0, slip: p.slip || 0, crouch: p.crouch || 0, absorb: p.absorb || 0, tuck: p.tuck || 0, brake: p.brake || 0, isSwitch: !!p.isSwitch, surface: p.surface || 'groomed' });
+    if (p.isSwitch) P.yaw += 180;
+    env.time = num('t', 3.1); rider.pose.reset();
+    const N = 90, dt = 1 / 60;
+    for (let i = 0; i < N; i++) {
+      const back = (i - N + 1) * dt;
+      R.t = p.at ?? 2 + i * dt; R.air.t = p.at ?? 1; R.air.eta = p.eta ?? 1; R.air.grab = p.grab || null; R.grind.style = p.style || '50-50';
+      if (p.spinning) P.spin = -(p.spinning * back) / DEG; if (p.flipping) P.flip = p.flip + (p.flipping * back) / DEG;
+      place(R, P, dt); rider.update(R, dt, env);
+    }
+    return R;
+  };
+  const camera = (R, spec) => {
+    const s = CAMS[spec] || spec.split(',').map(Number), [az, el, D, fov, h] = s, a = az * DEG, e = el * DEG, air = R.mode === 'air' || R.mode === 'crash';
+    const t = air ? add(R.pos, mul(qrot(R.q, Y), h)) : add(R.pos, [0, h, 0]);
+    let pos = add(t, [Math.sin(a) * Math.cos(e) * D, Math.sin(e) * D, Math.cos(a) * Math.cos(e) * D]);
+    pos[1] = Math.max(pos[1], yAt(pos[0], pos[2]) + 0.12);
+    if (q.has('sun')) { const [sa, se] = q.get('sun').split(',').map(Number), az2 = a + sa * DEG, e2 = se * DEG; view.setCondition({ ...CONDITIONS[1], exposure: 0.33, sun: [Math.sin(az2) * Math.cos(e2), Math.sin(e2), Math.cos(az2) * Math.cos(e2)] }); }
+    return { pos, target: t, fov: fov * DEG, cut: true };
+  };
+
+  const shots = [], cams = (q.get('cam') || 'rear').split('|');
+  if (q.get('seq') === 'bot') {
+    const ride = new Physics(st.world, new Bus()), bot = new Autopilot(st.world, { seed: num('bot', 1), skill: num('skill', 1) }), R = ride.state;
+    const from = num('from', 0), to = num('to', 3), n = num('n', 12), dt = 1 / 60, wreck = num('wreck', 1e9); let step = 0, wrecked = false;
+    const drive = () => { const i = bot.control(R, dt); if (!wrecked && step * dt > wreck && R.mode === 'air') { i.pitch = 1; i.steer = 0.35; i.grab = null; } if (R.mode === 'crash') wrecked = true; return i; };
+    ride.start(); if (q.has('d')) ride.respawn(d); rider.pose.reset();
+    for (let i = 0; i < n; i++) {
+      const T = from + ((to - from) * i) / Math.max(1, n - 1);
+      shots.push({ make() { for (; step * dt <= T + 1e-6; step++) { ride.step(drive(), dt); rider.update(R, dt, st.world); } env.time = R.time; return R; }, cam: cams[0], get label() { return `${T.toFixed(2)} ${R.mode}${R.air.grab && R.mode === 'air' ? ' ' + R.air.grab.id : ''}`; } });
+    }
+  } else if (q.has('seq')) {
+    const f = SEQS[q.get('seq')], from = num('from', 0), to = num('to', 3), n = num('n', 12), dt = 1 / 60;
+    const R = fresh(), P = { h: 0, roll: 0, yaw: 0, flip: 0, spin: 0 }; let step = 0;
+    env.time = 3; rider.pose.reset();
+    for (let i = 0; i < n; i++) {
+      const T = from + ((to - from) * i) / Math.max(1, n - 1);
+      shots.push({ make() { while (step * dt <= T + 1e-6) { f(R, step * dt, P, dt); place(R, P, dt); rider.update(R, dt, env); step++; } return R; }, cam: cams[0], label: T.toFixed(2) });
+    }
+  } else for (const name of (q.get('show') || 'ride').split(',')) for (const cam of cams) shots.push({ make: () => hold(name), cam, label: cams.length > 1 && cams.indexOf(cam) ? '' : name });
+
+  const cols = num('cols', Math.ceil(Math.sqrt(shots.length))), rows = Math.ceil(shots.length / cols), w = Math.floor(innerWidth / cols), h = Math.floor(innerHeight / rows);
+  const out = document.createElement('canvas'); out.width = innerWidth; out.height = innerHeight; const x = out.getContext('2d');
+  c.width = w; c.height = h; view.resize(w, h, 1);
+  let last = '';
+  for (let i = 0; i < shots.length; i++) {
+    const R = shots[i].make(); if (q.has('snowed')) rider.snow[0] = num('snowed', 0); view.rider = R.pos; view.time = env.time; view.lamp = view.cond.night ? { ...rider.points.lamp, power: 5.2 } : null;
+    view.frame(camera(R, shots[i].cam), 0);
+    x.drawImage(c, (i % cols) * w, Math.floor(i / cols) * h);
+    x.font = '600 13px sans-serif'; x.fillStyle = '#fff'; x.shadowColor = '#000'; x.shadowBlur = 4; x.fillText(shots[i].label, (i % cols) * w + 8, Math.floor(i / cols) * h + 18); x.shadowBlur = 0;
+  }
+  document.body.replaceChildren(out);
+  const e = gl.getError();
+  window.__log = `build ${tb.toFixed(0)} ms, ${rider.tris} tris, ${rider.verts} verts${e ? ', GL ERROR ' + e.toString(16) : ''} `;
+} catch (e) { window.__error = e.stack || String(e); }
+window.__ready = true; });
+</script>

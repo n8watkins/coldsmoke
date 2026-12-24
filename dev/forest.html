@@ -1,0 +1,128 @@
+<!DOCTYPE html><meta charset="utf-8"><title>Forest preview</title>
+<style>html,body{margin:0;height:100%;background:#000;overflow:hidden}canvas{width:100%;height:100%;display:block}</style>
+<canvas id="c"></canvas>
+<script type="module">
+// The trees on the real mountain:
+//   dev/forest.html                    contact sheet
+//   ?views=glade,back,sun@2,...        only these (names in VIEWS below; @0..2 picks the light), or raw cameras  d,u,h,yaw,pitch,fov|...
+//   &cond=0|1|2  &q=high|medium|low    light and quality      &cols &w &h &res &seed &t    &lv=0..3 force a level (3: pictures)
+//   &bench=60                          time prepare() while riding down the glades
+// On a flat floor, no mountain, starts in about two seconds:
+//   ?mode=line&v=front,back,side,close,near,under,sap,snag,fir,laden,lback,top   every variant   &dist &hs
+//   ?mode=line&v=fade,near,hit,hit@40  a tree in front of the lens, and one that was clipped (@ frames ago)
+//   ?mode=line&v=l0,l1,l2@90,l3,m0,m1  the same camera with each level forced, lit through card shadows (l) or its own (m); @ degrees round from the sun   &dist &fov &pitch &up
+//   ?mode=tex                          the painted branch sheet
+//   ?mode=photo                        the photographs used in the distance, colour then normals
+import { initGL, gl, Program, Mesh, FRAME_GLSL } from '../js/gl.js';
+import { View, compileAll } from '../js/view.js';
+import { CONDITIONS } from '../js/atmosphere.js';
+import { SHADE_GLSL, shared } from '../js/shading.js';
+import { DEG, rng } from '../js/math.js';
+import { Forest } from '../js/forest.js';
+import { stage, parseViews } from './stage.js';
+const q = new URLSearchParams(location.search), g = (k, d) => (q.has(k) ? +q.get(k) : d), mode = q.get('mode') || 'mountain', quality = q.get('q') || 'high';
+
+// ---- flat floor -----------------------------------------------------------------------------------------
+async function flat(trees) {
+  initGL(c);
+  const view = new View({ quality }), forest = new Forest({ quality });
+  const gp = new Program('ground', FRAME_GLSL + `layout(location=0) in vec3 aPos; out vec3 vP; void main(){ vP=aPos; gl_Position=uViewProj*vec4(aPos,1.0); }`,
+    FRAME_GLSL + SHADE_GLSL + `in vec3 vP; out vec4 o; void main(){ vec2 w=vP.xz; vec2 e=(texture(uSnowTex,w/47.0).xy*2.0-1.0)*0.20+(texture(uSnowTex,vec2(w.x*0.8+w.y*0.6,w.y*0.8-w.x*0.6)/9.7).xy*2.0-1.0)*0.13+(texture(uSnowTex,w/1.9).xy*2.0-1.0)*0.15*exp(-distance(vP,uCam.xyz)/26.0);
+      vec3 n=normalize(vec3(e.x,1.0,e.y)); o=finish(snowShade(vP,n,normalize(uCam.xyz-vP),sunShadow(vP,vec3(0,1,0)),1.0),1.0); }`);
+  await compileAll();
+  view.init(); view.setCondition(CONDITIONS[g('cond', 0)]);
+  const t0 = performance.now(); forest.bake(view.tex); gl.finish(); const tb = performance.now() - t0;
+  const Y = 1000, E = 900, ground = new Mesh({ attrs: [{ loc: 0, size: 3, data: new Float32Array([-E, Y, -E, -E, Y, E, E, Y, -E, E, Y, E]) }], count: 4, mode: gl.TRIANGLE_STRIP });
+  const data = new Float32Array(trees.flatMap((t) => [t[0], Y - 0.12, t[1], t[2], t[3], t[4], t[5], t[6] || 0]));
+  forest.setWorld({ trees: { n: trees.length, data }, terrainAt: () => Y, treesNear: (x, z, r, cb) => { for (let i = 0; i < trees.length; i++) { const q = (data[i * 8] - x) ** 2 + (data[i * 8 + 2] - z) ** 2; if (q < r * r) cb(i, q); } } });
+  view.casters.push(forest); view.solids.push(forest, { draw() { gp.use().set(shared()); ground.draw(); } });
+  view.motionBlur = 0; view.time = g('t', 10);
+  return { view, forest, Y, tb };
+}
+function sheet(view, cams, cols, w, h) {
+  const out = document.createElement('canvas'); out.width = cols * w; out.height = Math.ceil(cams.length / cols) * h; const x = out.getContext('2d');
+  c.width = w; c.height = h; view.resize(w, h, 1);
+  cams.forEach((k, i) => { if (k.before) k.before(); view.rider = k.rider || [0, 0, 0]; view.frame({ cut: true, ...k }, 0); x.drawImage(c, (i % cols) * w, Math.floor(i / cols) * h); });
+  c.replaceWith(out); out.style.objectFit = 'contain'; return out;
+}
+const at = (p, yaw, pitch, fov, o = {}) => { const a = yaw * DEG, b = pitch * DEG; return { pos: p, dir: [Math.sin(a) * Math.cos(b), Math.sin(b), -Math.cos(a) * Math.cos(b)], fov: fov * DEG, ...o }; };
+function show(a, b, k) {
+  const p = new Program('show', `out vec2 vUV; void main(){ vec2 p = vec2(float((gl_VertexID<<1)&2), float(gl_VertexID&2)); vUV = p; gl_Position = vec4(p*2.0-1.0, 1.0, 1.0); }`,
+    `in vec2 vUV; out vec4 o; uniform sampler2D a, b; uniform float k; void main(){ vec2 u=vec2(fract(vUV.x*2.0),vUV.y); vec4 A=texture(a,u), B=texture(b,u); float al=k>0.5?B.a:A.a; vec3 c=vUV.x<0.5?(k>0.5?vec3(A.r,A.r+A.g*0.6,A.r+A.b*0.6)*(0.4+0.6*A.a/max(al,0.02)):A.rgb):B.rgb; o=vec4(mix(vec3(0.35,0.4,0.5),c/max(al,0.02),al),1.0); }`).finish();
+  c.width = innerWidth; c.height = innerHeight; gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, c.width, c.height); gl.disable(gl.DEPTH_TEST);
+  p.use().set({ a, b, k }); gl.drawArrays(gl.TRIANGLES, 0, 3);
+}
+const tris = (f) => f.geo.map((l) => l.map((m) => m.tris).join(' ')).join(' | ');
+
+async function floor() {
+  if (mode === 'tex') { const s = await flat([[0, 0, 10, 0, 0, 0.5]]); show(s.forest.twig, s.forest.twigN, 0); return ''; }
+  if (mode === 'photo') { const s = await flat([[0, 0, 10, 0, 0, 0.5]]); show(s.forest.sheetA, s.forest.sheetB, 1); return `bake ${s.tb.toFixed(0)} ms, sheet ${s.forest.sheetA.w}x${s.forest.sheetA.h}`; }
+  const r = rng(5), trees = [], H = [16.5, 10.5, 12, 3.2, 7];
+  [[-13, 0], [-6, 1], [0, 2], [4.6, 3], [9, 4]].forEach(([x, v]) => trees.push([x, 0, H[v] * g('hs', 1), r() * 6.28, v, 0.2 + r() * 0.5, 0]));
+  const st = await flat(trees), { view, forest, Y } = st; if (q.has('lv')) forest.force = g('lv', 0);
+  const D = g('dist', 24), w = g('w', 960), h = g('h', 540), s = view.light.sun, az = Math.atan2(s[0], -s[2]) / DEG, cams = [];
+  const ring = (yaw, dist, x, y, py, fov) => { const a = yaw * DEG; return at([x - Math.sin(a) * dist, Y + y, Math.cos(a) * dist], yaw, py, fov, { rider: [x + 60, Y, 0] }); };
+  const V = {
+    front: () => ring(180 + az + 25, D, -2, 3, 10, 46), back: () => ring(az - 12, D, -2, 3, 10, 46), side: () => ring(az + 90, D, -2, 3, 10, 46), close: () => ring(180 + az + 40, 7, -6, 2.5, 8, 58),
+    near: () => ring(180 + az + 40, 4.2, -13, 2.6, 6, 58), under: () => ring(az - 30, 5, -13, 2.0, 24, 58), sap: () => ring(180 + az + 40, 5, 4.6, 2.2, -8, 50), snag: () => ring(180 + az + 40, 9, 9, 2.6, 6, 50),
+    fir: () => ring(180 + az + 40, 9, 0, 2.6, 14, 58), laden: () => ring(180 + az + 40, 8, -6, 2.6, 14, 58), lback: () => ring(az - 25, 8, -6, 2.6, 14, 58), top: () => ring(180 + az + 40, 16, -6, 22, -42, 46),
+  };
+  // fade: the first tree stands between the camera and the rider. hit@6, hit@40: that many frames after it was clipped.
+  V.fade = () => at([-13.8, Y + 2.6, 4.2], 8, -12, 62, { rider: [-12.6, Y, -2.6] });
+  V.hit = (k = 6) => { const v = V.near(); v.before = () => { forest.shake(-13, Y, 0, 1); for (let i = 0; i < k; i++) forest.bounce(1 / 60); }; return v; };
+  // l0..l3: the same camera with each level forced and shadows from cards, m0..m2: with shadows from the meshes themselves
+  for (const l of [0, 1, 2, 3]) for (const k of 'lm') V[k + l] = (turn = 25) => { const v = ring(180 + az + turn, g('dist', 34), -2, g('up', 6), g('pitch', 3), g('fov', 30)); v.before = () => { forest.force = l; forest.zone = k === 'm' ? [60, 60] : [0.01, 0.01]; }; return v; };
+  for (const n of (q.get('v') || 'front,back,side,close,near,under').split(',')) { const [name, turn] = n.split('@'); cams.push(V[name](turn === undefined ? undefined : +turn)); }
+  const t1 = performance.now(); sheet(view, cams, g('cols', 2), w, h);
+  return `bake ${st.tb.toFixed(0)} ms, ${cams.length} frames ${(performance.now() - t1).toFixed(0)} ms, tris ${tris(forest)}`;
+}
+
+// ---- the mountain ---------------------------------------------------------------------------------------
+async function mountain() {
+  const st = await stage(c, { setup: () => new Forest({ quality }) }), { view, world, plan, mine: forest } = st, M = plan.marks;
+  let t = performance.now(); forest.bake(view.tex); gl.finish(); const tb = performance.now() - t;
+  t = performance.now(); forest.setWorld(world); const tw = performance.now() - t;
+  view.solids.push(forest); view.casters.push(forest); if (q.has('lv')) forest.force = g('lv', 0);
+  const x = (d) => plan.at(plan.cx, d), line = (d) => plan.at(plan.flow, d), G = (d) => M.glade + (M.gladeEnd - M.glade) * d;
+  // A row of every variant on open snow, to look at one by one.
+  const spot = 620, r = rng(5), row = [[-11, 0, 16.5], [-4.5, 1, 10.5], [1.5, 2, 12], [6, 3, 3.2], [10, 4, 7]].flatMap(([u, v, h]) => { const X = x(spot) + u; return [X, world.terrainAt(X, -spot) - 0.25, -spot, h, r() * 6.28, v, 0.2 + r() * 0.5, 0]; });
+  const lineup = { ...world, trees: { n: 5, data: new Float32Array(row) } }, real = () => { if (forest.world !== world) forest.setWorld(world); }, posed = () => forest.setWorld(lineup);
+  const chase = (f, yaw = 0, o = {}) => ({ d: G(f), u: line(G(f)), h: 2.6, yaw, pitch: -10, fov: 62, before: real, ...o });
+  const VIEWS = {
+    front: { d: spot + 36, u: -1, h: 3, yaw: 180, pitch: 27, fov: 32, before: posed }, back: { d: spot - 30, u: -7, h: 3, yaw: 12, pitch: -8, fov: 38, before: posed },
+    close: { d: spot + 6, u: -6, h: 2.4, yaw: 186, pitch: 14, fov: 58, before: posed }, feet: { d: spot + 5, u: 4, h: 1.8, yaw: 170, pitch: 0, fov: 58, before: posed },
+    glade: chase(0.35), glade2: chase(0.6, 12), sun: chase(0.45, 33, { pitch: -4 }), up: chase(0.5, 180, { pitch: 14 }), side: chase(0.55, 70, { pitch: -2 }), low: chase(0.3, 8, { h: 1.7, pitch: -3 }),
+    lod: chase(0.2, 20, { h: 26, pitch: -16, fov: 34 }), top: chase(0.4, 0, { h: 60, pitch: -34 }), edge: { d: M.gladeEnd + 60, u: 10, h: 3, yaw: -30, pitch: -4, fov: 60, before: real },
+    summit: { d: 30, u: 0, h: 4, yaw: 6, pitch: -14, fov: 62, before: real }, valley: { d: M.chuteEnd - 60, u: 0, h: 9, yaw: 10, pitch: -16, fov: 58, before: real },
+    park: { d: M.park + 40, u: 0, h: 4, yaw: 20, pitch: -8, fov: 62, before: real }, finish: { d: M.finish - 160, u: 0, h: 5, yaw: -12, pitch: -4, fov: 62, before: real },
+  };
+  const want = q.get('views') || 'front,back,close,glade,sun,up,lod,summit,park,glade@1,glade@2', list = [];
+  if (/[a-z]/.test(want)) for (const k of want.split(',')) {
+    const [name, light] = k.split('@'), v = { ...VIEWS[name] }, b = v.before; list.push(v);
+    v.before = () => { b(); const c = CONDITIONS[light === undefined ? g('cond', 0) : +light]; if (view.cond !== c) view.setCondition(c); };
+  } else for (const v of parseViews(want)) list.push({ ...v, before: real });
+  const cols = g('cols', Math.min(3, list.length)), notes = [];
+  const frame = view.frame.bind(view); view.frame = (cam, dt) => { const a = performance.now(); frame(cam, dt); const s = forest.stats; notes.push(`${s.level.join('+')} meshes, ${s.far} cards, main ${(s.tris / 1000).toFixed(0)}k tris ${s.draws} draws, shadows ${(s.shadowTris / 1000).toFixed(0)}k ${s.shadowDraws}, fit ${s.fit.toFixed(2)}, prepare ${s.ms.toFixed(2)} ms, frame ${(performance.now() - a).toFixed(0)}`); };
+  if (q.has('bench')) { // the CPU side only: ride straight down the glades
+    const n = g('bench', 60); let sum = 0, worst = 0, tr = 0, dr = 0; view.resize(1920, 1080, 1);
+    const V = await import('../js/math.js'), P = new Float32Array(16), W = new Float32Array(16), VP = new Float32Array(16);
+    for (let i = -20; i < n; i++) {
+      const cam = st.camera({ d: G(0.1) + (i + 20) * 0.4, u: line(G(0.1) + (i + 20) * 0.4), h: 2.6, yaw: 0, pitch: -10, fov: 62 }), to = [cam.pos[0] + cam.dir[0], cam.pos[1] + cam.dir[1], cam.pos[2] + cam.dir[2]];
+      V.perspective(cam.fov, 16 / 9, 0.22, 26000, P); V.lookAt(cam.pos, to, [0, 1, 0], W); V.mat4Mul(P, W, VP);
+      const fake = { ...view, post: view.post, light: view.light, cam, fwd: cam.dir, planes: V.frustumPlanes(VP), rider: [to[0], to[1], to[2]] }; forest.prepare(fake, 1 / 60);
+      if (i >= 0) { sum += forest.stats.ms; worst = Math.max(worst, forest.stats.ms); }
+    }
+    notes.push(`prepare: ${(sum / n).toFixed(3)} ms mean, ${worst.toFixed(3)} worst over ${n} frames`);
+  }
+  await st.sheet(list, { cols, w: g('w', 720), h: g('h', 405) });
+  return `bake ${tb.toFixed(0)} ms, setWorld ${tw.toFixed(0)} ms, ${world.trees.n} trees, marks ${JSON.stringify(M)}\n` + notes.join('\n');
+}
+
+try {
+  await new Promise((r) => setTimeout(r, 30)); // let the page finish loading before the heavy work, or a busy machine times out
+  let log = mode === 'mountain' ? await mountain() : await floor();
+  const e = gl.getError(); if (e) log += ' GL error 0x' + e.toString(16);
+  window.__log = log;
+} catch (e) { window.__error = e.stack || String(e); }
+window.__ready = true;
+</script>

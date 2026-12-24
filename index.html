@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Coldsmoke snowboarding</title>
+<meta name="claude:search" content="Coldsmoke: a 3D snowboarding game in raw WebGL2 and WebAudio, with no engine, libraries or asset files. Ride a 3.4 km run from a summit above the clouds: couloir, tree glades, terrain park, a jump over a crevasse. Flips, spins, grabs, rail slides, near misses, combos and medals. Three conditions: first light, bluebird, northern lights. Every mountain is generated from a seed. Keyboard, gamepad and touch.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#16302a">
+<link rel="stylesheet" href="js/ui.css">
+<style>
+  html, body { height: 100%; margin: 0; background: #16302a; overflow: hidden; overscroll-behavior: none; }
+  #view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+  #ui { position: fixed; inset: 0; }
+</style>
+</head>
+<body>
+<canvas id="view" aria-label="A snowboarder on a mountain"></canvas>
+<div id="ui"></div>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

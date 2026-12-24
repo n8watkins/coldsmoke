@@ -1,0 +1,181 @@
+# Coldsmoke: how it fits together
+
+A snowboarding game in raw WebGL2 and WebAudio. No engine, no libraries, no binary assets, no build step:
+`index.html` plus ES modules in `js/`. Every mesh, texture, mountain and sound is generated in code at load.
+
+It ships as a sandboxed web page, so: no network requests (a Google Fonts stylesheet is the one exception),
+no downloads, no alert/confirm, audio only starts inside a click. `localStorage` may throw, so wrap it.
+It has to hold 60 fps on an integrated GPU and run on phones: WebGL2 minimums (16 texture units, 4096 px textures),
+no per-frame garbage in hot loops, no `texture()` with implicit derivatives inside shader loops (use `textureLod`).
+
+## Conventions
+
+- Metres, seconds, radians. x right, y up, **downhill is -z**. Course distance `d = -z`; `u` is metres right of the centreline.
+- `math.js`: vec3 are `[x,y,z]`, quaternions `[x,y,z,w]`, matrices column-major `Float32Array(16)`.
+- Rider/board frame: **+x nose, +y out of the topsheet, +z toe edge**. Regular stance: left foot forward, chest faces +z.
+  Heading straight down the hill the nose points to -z, so the toe edge is on world +x (the rider's right).
+- Comments say why, not what. Small modules, plain modern JS, no TypeScript.
+
+## Modules
+
+| File | What it does |
+| --- | --- |
+| `math.js` `noise.js` `gl.js` `bus.js` | Shared kit |
+| `course.js` | Slope profile, centreline, features, 1 m heightfield |
+| `region.js` | 16 km of mountains around the run (GPU, read back) |
+| `world.js` | Kicker surfaces, rail lines, tree and rock placement, collision queries |
+| `physics.js` `tricks.js` `autopilot.js` | The ride, scoring, and a bot that rides it |
+| `rider.js` `pose.js` `sdf.js` | Rider and board mesh, skeleton, procedural animation |
+| `forest.js` `props.js` `particles.js` `trails.js` | Trees, man-made things, spray, tracks in the snow |
+| `shading.js` `atmosphere.js` `terrain.js` `shadows.js` `post.js` | Lighting, sky, snow, shadows, final image |
+| `camera.js` | `Chase` follows the rider; `Cinema` picks shots for the title, the replay and the photo |
+| `replay.js` | Keeps the biggest air of the run and plays it back |
+| `game.js` `main.js` | Loading, screens, the frame loop, the resolution governor |
+| `hud.js` `input.js` `ui.css` | Everything on top of the canvas; keyboard, gamepad, touch |
+| `audio.js` | Music and sound, all synthesised |
+
+## The loop (`game.js`)
+
+`boot` compiles everything once; `climb(seed)` raises a mountain; then the state goes `title -> run <-> pause`, `run -> results`, and back.
+Every frame is `advance(dt)`, which moves the whole game on and returns a camera, then `paint(cam)`, which draws it. They are separate so that
+tools can ride a run without drawing it.
+
+- Behind the title an autopilot rides the same mountain on its own bus (`demoBus`), so its events reach the spray but not the score, the HUD or the music.
+- Everything that draws or animates the rider reads only `R`. That makes a replay simple: `Replay` records `R`, keeps the biggest air, and the
+  results screen feeds it back in while `Cinema` films it from a new place each time. The photo is one frame of the same thing.
+- `Governor` keeps the frame rate by changing the render resolution, from GPU timer queries where the browser has them and from frame times where it
+  has not. When even the lowest resolution is too slow it drops a quality tier, but only behind the title, never during a run.
+- Quality tiers (`low`, `medium`, `high`) change shaders, meshes and texture sizes, so changing one rebuilds the picture on a fresh canvas.
+- `pace()` slows time a little at the top of a big jump and after a crash. Sound and spray get the slowed time, menus the real one.
+
+## Rider state `R`
+
+`physics.state`. Written by physics and tricks only; everyone else reads it every frame.
+
+```js
+R = {
+  mode,                 // 'ready' | 'ground' | 'air' | 'grind' | 'crash' | 'finish'
+  t, time,              // seconds in this mode, run clock
+  pos, vel, speed,      // pos = under the middle of the board, on the snow when grounded
+  q, n,                 // board orientation; surface normal (of the predicted landing when airborne)
+  d, u, altitude,       // course position; altitude in metres above sea level for display (y + 1480)
+  groundY, height,      // snow height below, metres above it
+  edge,                 // -1..1 smoothed lean: + toe edge / right turn, - heel edge / left turn
+  carve, slip,          // 0..1 how hard the edge bites; how sideways the board is moving (skid)
+  crouch, absorb,       // 0..1 loading a jump; -1..1 legs, + compressed by terrain or a landing
+  tuck, brake,          // 0..1
+  isSwitch,             // tail-first: travel is along the board's -x
+  surface, powder,      // 'powder' | 'groomed' | 'ice' | 'metal' | 'wood'; 0..1 snow depth
+  air:   { t, eta, apex, spin, flip, spinRate, flipRate, grab, big }, // spin/flip accumulated radians; eta = s to landing
+                        // grab: null | { id, name, t, tweak 0..1 }  id: indy melon mute tail method japan nose stale
+  grind: { kind, t, style, balance },   // style: '50-50' | 'boardslide' | 'nosepress' | 'tailpress'
+  crash: { t, what, impact, spin },     // what: 'tree' | 'rock' | 'ground' | 'gap'
+  boost, boosting,      // 0..1 meter, bool
+  score, combo: { points, mult, timer, names },   // timer 1 -> 0, banks at 0
+  zone,                 // name from plan.zones
+}
+```
+
+## Input
+
+`input.poll()` once per frame returns:
+
+```js
+{ steer, pitch,         // -1..1. steer + = right. pitch + = forward (tuck, front flip), - = back (brake, back flip)
+  jump,                 // held: crouch. released: pop
+  grab,                 // null | 'indy' | 'melon' | 'mute' | 'tail', held
+  boost,                // held
+  pressed }             // Set of one-shot actions: 'confirm' 'pause' 'reset' 'camera' 'mute'
+```
+
+## Events (`bus.emit(name, data)`)
+
+| Event | Data |
+| --- | --- |
+| `start`, `respawn`, `pause`, `resume` | |
+| `pop` | `power` 0..1, `perfect` |
+| `takeoff` | `speed`, `kicker` (bool), `big` (bool, more than about 1.6 s of air predicted) |
+| `land` | `quality` 'perfect' 'clean' 'sketchy', `impact` m/s into the snow, `air` s, `height` m |
+| `grab` | `id`, `name` |
+| `trick` | `name`, `points`, `detail` (e.g. "backflip"), `air` |
+| `near` | `what` 'tree' 'rock', `dist` m, `side` -1/1, `points` |
+| `brush` | `x, y, z`, `strength`: clipped the branches of a tree |
+| `grindStart`, `grindEnd` | `kind`, `style`, `t` |
+| `combo`, `bank`, `comboLost` | `points`, `mult`, `total` |
+| `crash` | `what`, `impact` |
+| `boostStart`, `boostEnd`, `boostReady` | |
+| `zone` | `name` |
+| `finish` | results: `score, time, topSpeed, bigAir, bigHeight, bestTrick {name, points}, tricks [{name, points}], nears, crashes, medal` |
+| `ui` | `kind` 'hover' 'click' 'back' 'start' |
+
+## Forward pass contract (anything drawn into the scene)
+
+Vertex shaders include `FRAME_GLSL` (gl.js) for `uViewProj`, `uCam`, `uSunDir`, `uShadowMat[3]`... and pass world position and normal.
+Fragment shaders include `FRAME_GLSL + SHADE_GLSL` (shading.js), which declares its own samplers and provides:
+
+```glsl
+float sunShadow(vec3 wp, vec3 n);      // cascaded sun shadow, 0..1
+vec3  ambient(vec3 n);                 // sky + snow-bounce irradiance, already divided by pi
+vec3  skyReflect(vec3 r);              // sky radiance along r, for lenses and metal
+vec3  lampLight(vec3 wp, vec3 n);      // the rider's headlamp at night, 0 by day
+vec3  snowShade(vec3 wp, vec3 n, vec3 v, float shadow, float ao); // the same snow the mountain uses
+vec4  finish(vec3 hdr, float mask);    // encode for the MSAA target. mask 0 = rider (no motion blur), 1 = world
+```
+
+Lighting is linear HDR: `uSunCol.rgb` is sun radiance (about 3 to 6), albedo is 0..1, diffuse is `albedo * uSunCol.rgb * ndl * shadow / PI * PI`
+(that is, no pi division: `albedo * sun * ndl`). Fog is applied later from depth, so do not add it.
+Bind the shared samplers with `prog.set(shared())` (shading.js) before your own uniforms.
+
+Every scene module exposes `draw(pass)` with `pass` `'main'` or `{ shadow: cascadeIndex, viewProj }`; the shadow pass writes depth only.
+
+## The frame (`view.js`)
+
+`View` owns the frame: shadow cascades, opaque pass (4x MSAA, HDR), sky, resolve, air and cloud, transparent pass, bloom, final curve.
+Scene modules plug in through three lists, each item exposing `draw(pass)`:
+
+- `view.casters`: called once per cascade with `{ shadow: 0..2, viewProj, planes }`. Cascade 0 is a 6.5 m sphere on the rider, 1 is 34 m, 2 is 150 m.
+  Use `viewProj` from the argument, not `uViewProj`. The terrain is not a caster (its self-shadow is baked).
+- `view.solids`: called with `'main'`. Depth test on, blending off. Leave GL state the way you found it (cull face, blend, alpha-to-coverage).
+- Any of them may also expose `prepare(view, dt)`, called once per frame before the first cascade: do culling and buffer uploads there.
+- `view.clouds`: called with `'fx', post` after fog, into an HDR target with **no depth buffer**: sample `post.scene.depth` yourself and fade softly
+  against it. Colour is already exposed here (multiply light by `uSunCol.w`), output premultiplied, blend `ONE, ONE_MINUS_SRC_ALPHA`, and write alpha
+  so that destination alpha (the motion-blur mask) is preserved: use `blendFuncSeparate(ONE, ONE_MINUS_SRC_ALPHA, ZERO, ONE)`.
+
+`view.planes` and `view.cam` hold the current frustum and camera; `view.light` has `sun`, `sunCol`, `sh`; `view.cond` the current condition.
+`view.trail = { tex, win: [cx, cz, size, 1/size] }` feeds the snow shader: r = groove depth 0..1 (up to 17 cm), g = piled rim 0..1 (up to 8.5 cm),
+1024 px, `REPEAT` wrap, addressed by `worldXZ / size`, valid within about 0.45 of `size` from the centre.
+Tileable textures: `view.tex.noise` (r, g soft fbm, b ridged, a white), `view.tex.snow` (rg normal, b height, a white), `view.tex.rock` (rg normal, b height, a tone).
+Alpha-tested foliage should use `gl.SAMPLE_ALPHA_TO_COVERAGE` with alpha sharpened by `fwidth`.
+
+## Conditions (`atmosphere.js`)
+
+One entry of `CONDITIONS` is a whole mood: where the sun or moon stands, how clear the air is (`mie`, `haze`), the sea of clouds (`deck` 0..1 how closed,
+`deckY` how high), `mist` you ride through, `cirrus`, `snowfall`, `exposure`, and the last touch, `grade: [slope, power, saturation, vignette]`.
+The same scattering model paints the sky on the GPU and works out sun colour and ambient light on the CPU, so snow and sky agree.
+
+## World data (`world.js`)
+
+`world.trees.data` and `world.rocks.data` are `Float32Array` with a stride of 8:
+trees `x, y, z, height, yaw, variant, tint, lean` (0 tall spruce, 1 snow-laden spruce, 2 slim fir, 3 sapling, 4 bare snag);
+rocks `x, y, z, radius, yaw, variant, squash, snow`. `world.posts` is what else is solid (lift towers, buildings): `x, y, z, radius`, stride 4.
+
+`world.kickers[i]`: lip centre `x, z`, foot centre `x0, z0`, unit heading `fx, fz`, `w`, `len`, `y[]` (deck height every 0.5 m), `lipY`, `tone` 0..2, `mega`.
+`world.rails[i]`: `kind` (rail, box, kink, rainbow, log), `pts` (xyz every 0.5 m along the riding surface), `len`, `width`.
+From the plan: `plan.gap.edge(x)` gives `[uphill lip d, downhill lip d, depth]` of the crevasse at world x (the heightfield already drops away
+1 to 2.3 m outside those lips; the ice walls are a mesh); `plan.lift` is a straight chairlift line (`at(d)` = world x, `towers` = list of d);
+`plan.village` is a list of building plots `{ x, d, w, l, h?, floors, yaw, kind, r }`. Trees keep clear of both.
+
+## Tests and tools
+
+`node --test tests/` checks the parts that need no graphics: the mountain, the ride, tricks and scoring, the replay, the governor.
+
+The rest drive headless Chromium (Playwright). Its graphics are done in software, so they are slow, and nothing they time says much about a real GPU.
+
+- `node tools/flow.mjs ride|menus|card` uses the real page like a person: drops in, steers, jumps, pauses, finishes, changes everything there is to change.
+- `node tools/shot.mjs 'dev/x.html?a=1' out.png 1280 720` serves the folder, opens the page, waits for `window.__ready`, prints console errors and
+  `window.__log`, and saves a screenshot.
+- `dev/play.html?film=...` rides the real game with the autopilot at a fixed 60 Hz and paints only the moments asked for: course distances
+  (`film=run:400,1200`), times (`film=time:12`), or events (`film=event:takeoff+0.8`). `&stats` counts draws and triangles per module. See `dev/film.js`.
+- `dev/stage.js` gives a dev page the real mountain, light and sky in a few seconds (the region bake is cached), and `sheet()` renders many cameras
+  into one contact sheet. `dev/scene.html?views=d,u,h,yaw,pitch,fov|...` is the simplest use of it.
+- `node tools/serve.mjs` serves the game at http://localhost:8080.

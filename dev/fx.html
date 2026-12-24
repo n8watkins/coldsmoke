@@ -1,0 +1,162 @@
+<!DOCTYPE html><meta charset="utf-8"><title>Snow effects</title>
+<style>html,body{margin:0;height:100%;background:#000;overflow:hidden}#c{width:100%;height:100%;display:block}</style>
+<canvas id="c"></canvas>
+<script type="module">
+// A scripted rider drives the spray and the tracks along the real mountain, then contact sheets are rendered.
+//   ?sheet=main (the tour)  or one of: carve skid land tracks summit night crash grind sparks tree straight groomed ice ridge atlas perf
+//   &only=2,4 picks views from a sheet   &cond=0..2 &q=high|medium|low &w=640&h=360&cols=3 &d=1480 (where) &v=19 (speed)
+//   &props &forest &rider bring in the real ones instead of an empty slope and a mannequin
+import { stage, query, num } from './stage.js';
+import { gl, Program, Mesh, FRAME_GLSL } from '../js/gl.js';
+import { SHADE_GLSL, SHADOW_FS, shared } from '../js/shading.js';
+import { Particles } from '../js/particles.js';
+import { Trails } from '../js/trails.js';
+import { Bus } from '../js/bus.js';
+import { Chase } from '../js/camera.js';
+import { DEG, TAU, sat, clamp, lerp, smooth, norm, sub, add, mul, mad, dot, cross, qframe, qmul, qaxis, qrot, mat4RT, rng } from '../js/math.js';
+
+// --- A stand-in rider: capsules in a riding stance, so spray and shadows have something to wrap around ---
+function mannequin() {
+  const P = [], N = [], C = [], I = [], seg = 12, rings = 6;
+  const cap = (a, b, ra, rb, col) => {
+    const ax = norm(sub(b, a)), s = norm(cross(Math.abs(ax[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0], ax)), t = cross(ax, s), base = P.length / 3, rows = [];
+    for (let i = 0; i <= rings; i++) rows.push([a, ra, -Math.PI / 2 + (Math.PI / 2) * (i / rings)]);
+    for (let i = 0; i <= rings; i++) rows.push([b, rb, (Math.PI / 2) * (i / rings)]);
+    for (const [c, r, e] of rows) for (let j = 0; j <= seg; j++) { const g = (j / seg) * TAU, n = add(add(mul(s, Math.cos(g) * Math.cos(e)), mul(t, Math.sin(g) * Math.cos(e))), mul(ax, Math.sin(e))); P.push(...mad(c, n, r)); N.push(...n); C.push(...col); }
+    for (let i = 0; i < rows.length - 1; i++) for (let j = 0; j < seg; j++) { const k = base + i * (seg + 1) + j; I.push(k, k + 1, k + seg + 1, k + 1, k + seg + 2, k + seg + 1); }
+  };
+  const jacket = [0.62, 0.16, 0.05], pants = [0.06, 0.09, 0.13], dark = [0.03, 0.03, 0.035], board = [0.05, 0.30, 0.42];
+  for (let i = -6; i <= 6; i++) { const x = i * 0.105, lift = Math.pow(Math.max(0, Math.abs(x) - 0.52), 2) * 1.6; cap([x, 0.02 + lift, -0.10], [x, 0.02 + lift, 0.10], 0.026, 0.026, board); }
+  for (const s of [-1, 1]) { cap([s * 0.27, 0.10, -0.06], [s * 0.27, 0.12, 0.12], 0.07, 0.06, dark); cap([s * 0.27, 0.14, -0.02], [s * 0.31, 0.46, 0.17], 0.075, 0.085, pants); cap([s * 0.31, 0.46, 0.17], [s * 0.12, 0.74, -0.16], 0.09, 0.12, pants);
+    cap([s * 0.17, 1.20, 0.10], [s * 0.46, 1.05, 0.12], 0.075, 0.06, jacket); cap([s * 0.46, 1.05, 0.12], [s * 0.66, 0.98, 0.30], 0.06, 0.05, jacket); cap([s * 0.68, 0.98, 0.32], [s * 0.73, 0.97, 0.38], 0.05, 0.045, dark); }
+  cap([0, 0.76, -0.14], [0.02, 1.16, 0.06], 0.17, 0.19, jacket); cap([0.04, 1.42, 0.12], [0.05, 1.50, 0.13], 0.12, 0.125, [0.75, 0.75, 0.72]); cap([0.05, 1.45, 0.20], [0.06, 1.46, 0.21], 0.09, 0.09, dark);
+  const f = (a) => new Float32Array(a);
+  return new Mesh({ attrs: [{ loc: 0, size: 3, data: f(P) }, { loc: 1, size: 3, data: f(N) }, { loc: 2, size: 3, data: f(C) }], index: new Uint16Array(I) });
+}
+class Dummy {
+  constructor() {
+    const vs = FRAME_GLSL + `layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; layout(location=2) in vec3 aC; uniform mat4 uM,uVP; out vec3 vP,vN,vC;
+      void main(){ vec4 p=uM*vec4(aP,1.0); vP=p.xyz; vN=mat3(uM)*aN; vC=aC;\n#ifdef SH\n gl_Position=uVP*p;\n#else\n gl_Position=uViewProj*p;\n#endif\n }`;
+    this.p = new Program('dummy', vs, FRAME_GLSL + SHADE_GLSL + `in vec3 vP,vN,vC; out vec4 o; void main(){ vec3 n=normalize(vN),v=normalize(uCam.xyz-vP); float s=sunShadow(vP,n);
+      vec3 c=vC*(uSunCol.rgb*max(dot(n,uSunDir.xyz),0.0)*s+ambient(n)+lampLight(vP,n)); c+=uSunCol.rgb*s*pow(1.0-max(dot(n,v),0.0),4.0)*0.10*max(dot(-v,uSunDir.xyz)*0.6+0.4,0.0); o=finish(c,0.0); }`);
+    this.sh = new Program('dummy-sh', vs, SHADOW_FS, { SH: 1 }); this.mesh = mannequin(); this.m = new Float32Array(16);
+  }
+  pose(R) { const lift = Math.abs(R.edge) * 0.10; mat4RT(R.q, mad(R.pos, R.n, R.mode === 'crash' ? 0.35 : lift), 1, this.m); }
+  draw(pass) { const p = pass === 'main' ? this.p : this.sh; p.use(); if (pass === 'main') p.set(shared()); p.set({ uM: this.m, uVP: pass.viewProj || this.m }); this.mesh.draw(); }
+}
+
+// --- The script ---
+class Ride {
+  constructor(st, fx, o) {
+    Object.assign(this, { st, fx, o: { ...o, events: (o.events || []).map((e) => ({ ...e })) }, t: 0, d: o.d, w: st.world, ms: 0, worst: 0, tms: 0, steps: 0 });
+    this.R = { mode: 'ground', t: 0, time: 0, pos: [0, 0, 0], vel: [0, 0, 0], speed: 0, q: [0, 0, 0, 1], n: [0, 1, 0], d: 0, u: 0, height: 0, groundY: 0, edge: 0, carve: 0, slip: 0, crouch: 0.3, absorb: 0, tuck: 0, brake: 0, lookX: 0, isSwitch: false, stance: 1, boosting: false,
+      surface: o.surface || 'powder', powder: o.powder ?? 1, air: { t: 0, eta: 0, apex: 0, spin: 0, flip: 0, spinRate: 0, flipRate: 0, grab: null, big: false }, grind: { kind: 'rail', t: 0, style: '50-50', balance: 0 }, crash: { t: 0, what: 'ground', impact: 0, spin: 0 }, zone: '' };
+    this.bus = new Bus(); this.off = fx.particles.connect(this.bus); this.chase = new Chase(this.bus); this.chase.setWorld(st.world); fx.particles.reset(); fx.trails.reset();
+    this.R.pos = this.at(this.d); this.head = [0, 0, -1]; this.landed = Infinity; this.bus.on('land', () => { this.landed = this.t; });
+  }
+  u(d) { const o = this.o; return (o.u || 0) + (o.amp || 0) * Math.sin((d - o.d) / (o.wave || 11) + (o.ph || 0)); }
+  at(d) { const x = this.st.plan.at(this.st.plan.cx, d) + this.u(d); return [x, this.w.heightAt(x, -d), -d]; }
+  step(dt) {
+    const { R, o, w } = this; this.t += dt; R.t += dt; R.time += dt; const was = R.pos;
+    for (const e of o.events) if (!e.done && this.t >= e.t) { e.done = true; e.fn(this, R); }
+    if (R.mode === 'ground' || R.mode === 'crash') {
+      let sp = o.speed; if (this.brake) sp = o.speed = Math.max(0, sp - this.brake * dt);
+      const e = 0.5, a = this.at(this.d - e), b = this.at(this.d + e), slope = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) / (2 * e);
+      this.d += (sp / slope) * dt; R.pos = this.at(this.d); w.normalAt(R.pos[0], R.pos[2], R.n);
+      R.vel = this.t < dt * 1.5 || sp < 0.05 ? mul(norm(sub(b, a)), sp) : mul(sub(R.pos, was), 1 / dt);
+      // the curve of the path, seen from above, says how far to lean
+      const c = this.at(this.d + 1.5), g = this.at(this.d - 1.5), h1 = Math.atan2(c[0] - R.pos[0], R.pos[2] - c[2]), h0 = Math.atan2(R.pos[0] - g[0], g[2] - R.pos[2]), side = clamp((((h1 - h0) / 1.5) * sp * sp) / 11, -1, 1);
+      this.lean = lerp(this.lean ?? side, side, 1 - Math.exp(-14 * dt)); const K = this.skid, f = norm(sub(b, a));
+      R.edge = K ? K.edge * smooth(0, 0.2, this.t - K.t) : this.lean; R.carve = K ? 0.25 : Math.pow(Math.abs(this.lean), 1.2); R.slip = K ? lerp(R.slip, 1, 1 - Math.exp(-10 * dt)) : 0.10 + 0.18 * Math.abs(this.lean);
+      const fwd = qrot(qaxis(R.n, -(K ? K.yaw * smooth(0, 0.28, this.t - K.t) : this.lean * 0.17)), f); R.q = qmul(qframe(R.n, fwd), qaxis([1, 0, 0], R.edge * 0.75));
+      if (R.mode === 'crash') { R.crash.t += dt; const s = Math.min(1, sp / 6); this.roll = (this.roll || 0) + dt * 8 * s; R.q = qmul(qframe(R.n, f), qmul(qaxis([0, 0, 1], -this.roll), qaxis([1, 0, 0], this.roll * 0.4))); }
+      R.height = 0;
+    } else if (R.mode === 'air') {
+      R.air.t += dt; R.vel = [R.vel[0], R.vel[1] - 9.8 * dt, R.vel[2]]; R.pos = mad(R.pos, R.vel, dt); this.d = -R.pos[2]; const y = w.heightAt(R.pos[0], R.pos[2]); w.normalAt(R.pos[0], R.pos[2], R.n);
+      R.height = R.pos[1] - y; R.edge = R.carve = R.slip = 0; R.q = qframe(R.n, norm(R.vel));
+      if (R.pos[1] <= y) {
+        const impact = -dot(R.vel, R.n), air = R.air.t; R.pos[1] = y; R.mode = 'ground'; R.t = 0; o.u = R.pos[0] - this.st.plan.at(this.st.plan.cx, this.d); o.amp = 0; o.speed = Math.hypot(...R.vel) * 0.88; this.lean = 0;
+        this.bus.emit('land', { quality: 'clean', impact, air, height: air });
+      }
+    } else if (R.mode === 'grind') {
+      const r = this.rail; this.rs += o.speed * dt; const i = clamp(this.rs / 0.5, 0, r.pts.length / 3 - 1.01), a = i | 0, g = i - a; R.pos = [0, 1, 2].map((k) => lerp(r.pts[a * 3 + k], r.pts[a * 3 + 3 + k], g));
+      if (this.rs > dt * o.speed * 1.5) R.vel = mul(sub(R.pos, was), 1 / dt); R.n = [0, 1, 0]; R.edge = R.carve = R.slip = 0; R.grind.t += dt; R.q = qframe(R.n, norm(R.vel));
+      if (r.style === 'board') R.q = qframe(R.n, qrot(qaxis(R.n, -1.45), norm(R.vel)));
+    }
+    R.speed = Math.hypot(...R.vel); R.d = -R.pos[2];
+    const v = this.st.view; v.time += dt; this.head = norm(add(mul(this.head, 0.94), mul(norm([R.vel[0], R.vel[1], R.vel[2] - 1e-3]), 0.06)));
+    if (this.fx.rider) this.fx.rider.update(R, dt, w);
+    let t0 = performance.now(); this.fx.trails.update(R, dt, w); this.tms += performance.now() - t0;
+    v.cam = this.cam = this.chase.update(R, dt); v.fwd = this.cam.dir;
+    t0 = performance.now(); this.fx.particles.update(R, dt, w, v); t0 = performance.now() - t0; this.ms += t0; if (this.steps > 20) this.worst = Math.max(this.worst, t0); this.steps++;
+  }
+  // t: seconds since the start, or ['land', seconds after it]
+  run(t, dt = 1 / 60) { if (Array.isArray(t)) { while (this.landed === Infinity && this.t < 20) this.step(dt); t = this.landed + t[1]; } while (this.t < t - 1e-6) this.step(dt); return this; }
+  // The game's own chase view, or a camera set relative to the smoothed direction of travel: back, up and right of the board.
+  view(c) {
+    const R = this.R; if (!c) return { ...this.cam, pos: [...this.cam.pos], cut: true, vel: [...R.vel] };
+    const { back = 6, up = 2.5, right = 0, ahead = 3.5, lift = 0.7, fov = 58, still = false } = c, h = norm([this.head[0], 0, this.head[2]]), r = [-h[2], 0, h[0]], p = add(add(R.pos, mul(h, -back)), mul(r, right));
+    p[1] = Math.max(R.pos[1] + up, this.st.yAt(p[0], p[2]) + 0.5);
+    const at = add(R.pos, mul(h, ahead)); at[1] = Math.max(this.st.yAt(at[0], at[2]), R.pos[1] - 40) + lift; return { pos: p, dir: norm(sub(at, p)), fov: fov * DEG, cut: true, vel: still ? [0, 0, 0] : [...R.vel] };
+  }
+}
+
+try {
+  const Q = query.get('q') || 'high', has = (k) => query.has(k), load = {};
+  if (has('forest')) load.Forest = (await import('../js/forest.js')).Forest; if (has('props')) load.Props = (await import('../js/props.js')).Props; if (has('rider')) load.Rider = (await import('../js/rider.js')).Rider;
+  const st = await stage(c, { setup: () => { const o = { quality: Q }; return { trails: new Trails(o), particles: new Particles(o), dummy: new Dummy(), forest: load.Forest && new load.Forest(o), props: load.Props && new load.Props(o), rider: load.Rider && new load.Rider(o) }; } });
+  const { view, world, plan, mine: fx } = st, night = view.cond.night, P = fx.particles;
+  let tb = performance.now(); P.bake(view.tex); fx.trails.bake(view.tex); gl.finish(); const bake = performance.now() - tb;
+  for (const m of [fx.forest, fx.props]) if (m) { await m.bake(view.tex); m.setWorld(world); view.solids.push(m); view.casters.push(m); }
+  if (fx.rider) await fx.rider.build(() => {}); view.solids.push(fx.rider || fx.dummy); view.casters.push(fx.rider || fx.dummy); view.clouds.push(P);
+  let ride = null; const stats = [];
+  // One picture: start a new ride if there is one to make, run it to t, look at it.
+  const go = (make, t, cam = null) => ({ keepRider: true, make, before(v) {
+    if (make) { if (ride) ride.off(); ride = new Ride(st, fx, make); }
+    ride.run(t); const R = ride.R; Object.assign(v, cam && cam.pos ? { ...cam, cut: true } : ride.view(cam)); fx.dummy.pose(R); view.trail = fx.trails.trail; view.rider = [...R.pos]; view.riderSpeed = R.speed;
+    view.lamp = night ? { pos: mad(R.pos, R.n, 1.55), dir: norm(add(norm(R.vel), [0, -0.16, 0])), power: 5.2 } : null;
+    stats.push(`${P.P.n}/${P.G.n}`);
+    v.after = () => { const t = Array.from(P.P.tau.subarray(0, P.P.n)).sort((a, b) => a - b); return t.length ? `tau ${[0.25, 0.5, 0.75, 0.95].map((q) => t[(q * (t.length - 1)) | 0].toFixed(2)).join(' ')}` : ''; };
+  } });
+  const D = num('d', 1480), V = num('v', 20), at = (t, fn) => ({ t, fn });
+  const carve = { d: D, amp: 7, wave: 12.5, speed: V, ph: 0.4 };
+  const jump = (up) => (r, R) => { R.mode = 'air'; R.t = R.air.t = 0; R.vel = add(R.vel, [0, up, 0]); r.bus.emit('pop', { power: 1, perfect: true }); r.bus.emit('takeoff', { speed: R.speed, kicker: false, big: up > 5 }); };
+  const skid = { d: D, speed: V, events: [at(1.0, (r) => { r.skid = { edge: -0.9, yaw: 1.45, t: r.t }; r.brake = 11; })] };
+  const leap = { d: num('d', 1500), speed: V, events: [at(0.7, jump(num('up', 7)))] };
+  const crash = { d: D, speed: V + 2, amp: 2, events: [at(0.9, (r, R) => { R.mode = 'crash'; R.t = R.crash.t = 0; r.brake = 10; r.bus.emit('crash', { what: 'tree', impact: 16 }); })] };
+  const slide = (kinds, style) => { const rail = world.rails.find((r) => kinds.includes(r.kind)), p = rail.pts, s = -p[2]; return { d: s, speed: num('v', 15), surface: rail.kind === 'log' ? 'wood' : 'metal', powder: 0, events: [at(0, (r, R) => { r.rail = { ...rail, style }; r.rs = 0; R.pos = [p[0], p[1], p[2]]; R.vel = mul(norm([p[3] - p[0], p[4] - p[1], p[5] - p[2]]), r.o.speed); R.mode = 'grind'; R.grind.kind = rail.kind; R.grind.style = style || '50-50'; r.bus.emit('grindStart', {}); })] }; };
+  const front = { back: -5.5, up: 1.3, right: -3.8, ahead: -2, lift: 0.9 }, frontR = { ...front, right: 3.8 }, low = { back: 4.2, up: 0.9, right: 2.6, ahead: 1.5, lift: 0.6 };
+  const above = (back, up, ahead) => ({ back, up, ahead, lift: 0, still: true });
+  window.__fx = { st, fx, go: (o) => new Ride(st, fx, o) }; // for poking at from the console or shot.mjs --eval
+  const S = {
+    none: () => [],
+    main: () => [go(carve, 2.35), go(null, 3.05), go(null, 3.6, front), go(skid, 1.75, { back: -5, up: 1.4, right: 3.2, ahead: 0, lift: 0.8 }), go(null, 2.5), go(leap, ['land', 0.1]), go(null, ['land', 0.4]), go(null, ['land', 1.0], { back: 11, up: 3.5, ahead: -6 }), go({ ...carve, events: [at(2.6, (r) => { r.skid = { edge: 0.9, yaw: -1.4, t: r.t }; })] }, 3.6, above(16, 11, -9)), go(carve, 3.4, { back: 9, up: 3.2, ahead: -2 }), go({ d: 120, speed: 14, amp: 4, wave: 14 }, 2.2), go({ d: 120, speed: 14, amp: 4, wave: 14 }, 2.2, { back: 5, up: 0.7, right: 5, ahead: 12, lift: 1.2 })],
+    carve: () => [go(carve, 2.35), go(null, 2.7), go(null, 3.05), go(null, 3.6, front), go(null, 4.0, { back: 1.5, up: 1.0, right: -6.5, ahead: -2.5 }), go(null, 4.7, { back: 1.5, up: 1.0, right: 6.5, ahead: -2.5 })],
+    chase: () => [go(carve, 3.05), go(null, 4.75), go(null, 5.1), go(null, 5.6)],
+    skid: () => [go(skid, 1.35), go(null, 1.75, { back: -5, up: 1.4, right: 3.2, ahead: 0, lift: 0.8 }), go(null, 2.2), go(null, 3.2)],
+    land: () => [go(leap, 0.95), go(null, ['land', 0.1]), go(null, ['land', 0.4]), go(null, ['land', 1.0], { back: 11, up: 3.5, ahead: -6 }), go(leap, ['land', 0.1], front), go(leap, ['land', 0.4], { back: 1, up: 1.1, right: 7, ahead: -1 })],
+    pop: () => [go(leap, 0.76), go(null, 0.86), go(null, 1.0), go(null, 1.2), go(leap, 0.86, { back: 1, up: 0.9, right: 6, ahead: -1 }), go(null, 1.1, { back: 1, up: 0.9, right: 6, ahead: -1 })],
+    tracks: () => [go({ ...carve, events: [at(2.6, (r) => { r.skid = { edge: 0.9, yaw: -1.4, t: r.t }; })] }, 3.6, above(16, 11, -9)), go(carve, 3.4, { back: 9, up: 3.2, ahead: -2 }), go({ ...carve, surface: 'groomed', powder: 0, d: num('d', 2060) }, 3.4, { back: 9, up: 3, ahead: -2 }), go(crash, 2.6, above(9, 8, -5))],
+    summit: () => [go({ d: 120, speed: 14, amp: 4, wave: 14 }, 2.2), go(null, 2.6, { back: 3, up: 0.6, right: -5, ahead: 30, lift: 1.5 }), go(null, 3.0, { back: -6, up: 1.6, right: 3, ahead: -14, lift: 6 }), go({ d: 360, speed: 18, amp: 4, wave: 14 }, 2.4), go({ d: 330, speed: 16 }, 1, { back: 4, up: 1.6, right: 0, ahead: 40, lift: 22 }), go(null, 1.4, { back: 0, up: 1.8, right: 2, ahead: 4, lift: 3 })],
+    night: () => [go(carve, 2.35), go(null, 3.05), go(null, 3.6, front), go(leap, ['land', 0.4])],
+    crash: () => [go(crash, 1.05), go(null, 1.4), go(null, 2.0), go(crash, 1.4, { ...frontR, back: -7 })],
+    grind: () => [go(slide(['log']), 0.4), go(null, 0.55, { back: 2.6, up: 0.7, right: 2.2, ahead: 0, lift: 0.5 }), go(slide(['rail', 'kink']), 0.5), go(null, 0.8, { back: 2.6, up: 0.7, right: 2.2, ahead: 0, lift: 0.5 })],
+    sparks: () => [go(slide(['rail', 'kink']), 0.6), go(null, 0.8, { back: 2.6, up: 0.7, right: 2.2, ahead: 0, lift: 0.5 })],
+    tree: () => { const T = world.trees, n = T.n, D8 = T.data, k = D8.length / n; let b = 0, best = 1e9; for (let i = 0; i < n; i++) { const o = i * k, d = -D8[o + 2], e = Math.abs(D8[o] - plan.at(plan.cx, d)) + Math.abs(d - num('d', 1420)) * 0.5; if (d > 1300 && d < 1800 && e < best) { best = e; b = o; } }
+      const x = D8[b], z = D8[b + 2], y = world.heightAt(x, z), r = { d: -z - 16, u: x - 1.3 - plan.at(plan.cx, -z - 16), speed: 13, events: [at(16 / 13 * 0.92, (q) => q.bus.emit('brush', { x, y: y + 1.6, z, strength: 1 }))] };
+      return [0.1, 0.35, 0.8, 1.5].map((t, i) => go(i ? null : r, 16 / 13 * 0.92 + t, i < 2 ? null : { pos: [x - 5.5, y + 2.2, z + 6.5], dir: norm([5.5, -0.5, -6.5]), fov: 58 * DEG })); },
+    straight: () => [go({ d: D, speed: num('v', 25) }, 1.6), go(null, 2.0, front), go(null, 2.4, { back: 1.5, up: 1.0, right: 6, ahead: -2.5 }), go(null, 2.8, { back: -7, up: 1.5, right: 0.5, ahead: 0, lift: 0.6 })],
+    groomed: () => { const g = { ...carve, surface: 'groomed', powder: 0, d: num('d', 2060) }; return [go(g, 2.35), go(null, 3.05), go(null, 3.6, front), go({ ...skid, surface: 'groomed', powder: 0, d: num('d', 2060) }, 1.3), go(null, 1.6), go(null, 2.0)]; },
+    ice: () => [go({ ...carve, surface: 'ice', powder: 0 }, 2.35), go(null, 3.6, front)],
+  };
+  const name = query.get('sheet') || 'main', only = (query.get('only') || '').split(',').filter(Boolean).map(Number);
+  let list = S[name]();
+  if (only.length) list = list.map((v, i) => ({ v, i })).filter(({ v, i }) => only.includes(i) || v.make).map(({ v, i }) => ({ ...v, skip: !only.includes(i) }));
+  // Views that are skipped still have to be ridden through.
+  if (only.length) { const out = []; let pending = []; for (const v of list) { if (v.skip) { pending.push(v); continue; } const p = pending; pending = []; out.push({ ...v, before: async (o) => { for (const q of p) q.before({}); v.before(o); } }); } list = out; }
+  const t1 = performance.now(); await st.sheet(list, { cols: num('cols', 3), w: num('w', 640), h: num('h', 360) });
+  if (has('tau')) stats.push(list[list.length - 1].after());
+  if (ride) window.__log = `bake ${bake.toFixed(0)} ms, sheet ${(performance.now() - t1).toFixed(0)} ms, particles ${(ride.ms / ride.steps).toFixed(3)} ms (worst ${ride.worst.toFixed(1)}), trails ${(ride.tms / ride.steps).toFixed(3)} ms, cover ${P.cover.toFixed(2)}, puffs/grains ${stats.join(' ')}`;
+} catch (e) { window.__error = e.stack || String(e); }
+window.__ready = true;
+</script>

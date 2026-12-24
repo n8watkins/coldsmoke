@@ -1,0 +1,21 @@
+<!DOCTYPE html><meta charset="utf-8"><title>limits</title><link rel="stylesheet" href="../js/ui.css"><canvas id="view"></canvas><div id="ui"></div>
+<script>
+// Counts what every shader asks for, against the least a WebGL 2 device must offer.
+window.__programs = []; const make = WebGL2RenderingContext.prototype.createProgram; WebGL2RenderingContext.prototype.createProgram = function () { const p = make.call(this); window.__programs.push(p); return p; };
+</script>
+<script type="module">
+try {
+  const { booted } = await import('../js/main.js'); await booted;
+  const { gl } = await import('../js/gl.js'), rows = [];
+  for (const p of window.__programs) {
+    if (!gl.isProgram(p) || !gl.getProgramParameter(p, gl.LINK_STATUS)) continue; // some are only for baking, and gone by now
+    let tex = 0; for (let i = 0; i < gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); i++) { const u = gl.getActiveUniform(p, i), t = u.type; if ((t >= 0x8b5e && t <= 0x8b62) || (t >= 0x8dc1 && t <= 0x8dc5) || (t >= 0x8dca && t <= 0x8dd7)) tex += u.size; }
+    const src = gl.getAttachedShaders(p).map((s) => gl.getShaderSource(s)), out = (src[0].match(/\n\s*(?:flat )?out (\w+) ([^;]+);/g) || []).map((l) => l.replace(/\s+/g, ' ')), size = { float: 1, vec2: 2, vec3: 3, vec4: 4, int: 1, ivec2: 2, ivec4: 4 };
+    let vary = 0; for (const l of out) { const [, type, names] = l.match(/out (\w+) ([^;]+);/); vary += (size[type] || 4) * names.split(',').length; }
+    rows.push({ tex, attribs: gl.getProgramParameter(p, gl.ACTIVE_ATTRIBUTES), vary, what: (src[1].match(/\/\/ ?(.{0,60})/) || [])[1] || '' });
+  }
+  const top = (k) => Math.max(...rows.map((r) => r[k]));
+  window.__log = `${rows.length} programs. Most textures ${top('tex')} (16 allowed), most attributes ${top('attribs')} (16 allowed), most varying numbers ${top('vary')} (60 allowed). GL error ${gl.getError()}`;
+  window.__ready = true;
+} catch (e) { window.__error = e.stack || String(e); }
+</script>

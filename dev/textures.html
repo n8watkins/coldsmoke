@@ -1,0 +1,18 @@
+<!DOCTYPE html><meta charset="utf-8"><title>Texture preview</title>
+<style>html,body{margin:0;height:100%;background:#000;overflow:hidden}#c{width:100%;height:100%;display:block}</style>
+<canvas id="c"></canvas>
+<script type="module">
+// Baked detail textures under a low light: rock and snow, one tile each, plus their height channels.
+import { initGL, gl, Program, FS_VS, fullscreen } from '../js/gl.js';
+import { Textures } from '../js/textures.js';
+try {
+  c.width = innerWidth; c.height = innerHeight; initGL(c);
+  const t = new Textures(true), p = new Program('show', FS_VS, `in vec2 vUV; out vec4 o; uniform sampler2D uT; uniform float uMode;
+    void main(){ vec4 s=texture(uT,vUV); vec3 n=vec3(s.xy*2.0-1.0,0.0); n.z=sqrt(max(1.0-dot(n.xy,n.xy),0.0)); float l=max(dot(n,normalize(vec3(0.75,0.35,0.55))),0.0);
+      o=vec4(uMode<0.5?vec3(l*(0.35+0.65*s.b)):uMode<1.5?vec3(s.b):vec3(s.a),1.0); }`);
+  t.bake(); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.disable(gl.DEPTH_TEST);
+  const W = c.width / 3, H = c.height / 2;
+  [t.rock, t.snow].forEach((x, j) => [0, 1, 2].forEach((m) => { gl.viewport(m * W, (1 - j) * H, W, H); p.use().set({ uT: x, uMode: m }); fullscreen(); }));
+} catch (e) { window.__error = e.stack || String(e); }
+window.__ready = true;
+</script>

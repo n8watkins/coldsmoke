@@ -1,0 +1,203 @@
+// Two camera operators. Chase rides behind the player; Cinema shoots the title screen and the results.
+// Both return { pos, dir, up, fov, cut } and never let the lens go under the snow.
+import { clamp, sat, lerp, smooth, damp, wrapPi, rng, DEG, TAU } from './math.js';
+
+const MODES = [
+  { id: 'chase', back: 4.7, clear: 1.55, fov: 56, place: 0.40 },
+  { id: 'close', back: 3.1, clear: 1.2, fov: 66, place: 0.44 },
+  { id: 'far', back: 8.4, clear: 2.8, fov: 52, place: 0.30 },
+];
+const CHEST = 0.95; // what the camera tracks: metres above the board
+
+// Smooth noise for hand-held shake.
+const wob = (t, k) => Math.sin(t * 13.1 + k * 7.7) * 0.5 + Math.sin(t * 23.7 + k * 3.1) * 0.3 + Math.sin(t * 41.3 + k * 5.3) * 0.2;
+
+export class Chase {
+  constructor(bus) {
+    this.mode = 0; this.t = 0; this.trauma = 0; this.cam = { pos: [0, 0, 0], dir: [0, 0, -1], up: [0, 1, 0], fov: 1, cut: true };
+    bus.on('land', (e) => { this.trauma = Math.min(1, this.trauma + sat((e.impact - 2.5) / 13) * 0.8); this.dip = -sat(e.impact / 14) * 1.5; });
+    bus.on('crash', (e) => { this.trauma = Math.min(1, 0.45 + e.impact / 40); });
+    bus.on('pop', (e) => { this.dip = 0.35 * e.power; });
+    bus.on('brush', () => { this.trauma = Math.min(1, this.trauma + 0.22); });
+    bus.on('respawn', () => { this.fresh = true; });
+    this.fresh = true; this.dip = 0; this.sag = 0; this.sagV = 0;
+  }
+  setWorld(world) { this.world = world; this.fresh = true; }
+  cycle() { this.mode = (this.mode + 1) % MODES.length; }
+  reset() { this.fresh = true; this.trauma = 0; }
+
+  update(R, dt) {
+    const { cam, world } = this, M = MODES[this.mode], P = R.pos, cut = this.fresh;
+    this.t += dt;
+    const flying = R.mode === 'air', down = R.mode === 'crash', v = R.speed;
+
+    // Follow where the rider is going, not where the board points, so spins read as spins.
+    const vh = Math.hypot(R.vel[0], R.vel[2]);
+    let want = vh > 1.2 ? Math.atan2(R.vel[0], -R.vel[2]) : this.yaw ?? 0;
+    want += R.edge * 0.07 * sat(v / 14) * (flying ? 0 : 1);
+    if (cut) this.yaw = want;
+    const turn = wrapPi(want - this.yaw);
+    this.yaw += turn * (1 - Math.exp(-(flying ? 1.9 : down ? 1.2 : 4.4) * dt));
+
+    // Pull back as speed builds, further in the air so the whole trick stays in frame.
+    const grindy = R.mode === 'grind' ? 1 : 0;
+    const wantBack = M.back + 1.0 * smooth(8, 34, v) + (flying ? 0.5 + 1.1 * sat(R.height / 14) : 0) + (R.boosting ? 0.6 : 0) + (down ? 1.6 : 0);
+    this.back = cut ? wantBack : damp(this.back, wantBack, flying ? 1.7 : 3, dt);
+    this.side = cut ? 0 : damp(this.side, grindy * 1.35, 2.5, dt);
+
+    const sx = Math.sin(this.yaw), cz = -Math.cos(this.yaw);
+    const px = P[0] - sx * this.back + -cz * this.side, pz = P[2] - cz * this.back + sx * this.side;
+
+    // Height: ride a fixed distance over the snow behind the rider, or hang just above them in the air.
+    const snow = world.heightAt(px, pz);
+    let over = snow + M.clear - P[1];
+    if (flying) over = lerp(over, CHEST + 0.75 + 0.05 * this.back, sat(R.height / 2.2));
+    over = clamp(over, 0.9, 9);
+    this.over = cut ? over : damp(this.over, over, flying ? 2.2 : 5.5, dt);
+    // The rider drops or pops, the camera arrives a moment later.
+    this.sagV += (-this.sag * 95 - this.sagV * 13 + this.dip * 60) * dt; this.sag += this.sagV * dt; this.dip *= Math.exp(-dt * 16);
+    let y = P[1] + this.over + this.sag * 0.55;
+
+    // Nothing may come between lens and rider.
+    for (let i = 1; i <= 3; i++) {
+      const k = i / 4, gx = lerp(px, P[0], k), gz = lerp(pz, P[2], k), need = world.heightAt(gx, gz) + 0.35;
+      const line = lerp(y, P[1] + CHEST, k);
+      if (line < need) y += (need - line) / (1 - k);
+    }
+    y = Math.max(y, snow + 0.75);
+    cam.pos[0] = px; cam.pos[1] = y; cam.pos[2] = pz;
+
+    const fov = M.fov + 13 * smooth(9, 36, v) + (R.boosting ? 6 : 0) - (flying && R.air.big ? 5 : 0);
+    this.fov = cut ? fov : damp(this.fov, fov, 2.8, dt);
+
+    // Aim so the rider sits low in the frame with the mountain above them. In the air they rise toward the middle.
+    const dx = P[0] - px, dz = P[2] - pz, dist = Math.hypot(dx, dz), dy = P[1] + CHEST - y;
+    const place = M.place - (flying ? 0.20 * sat(R.height / 5) : 0);
+    this.place = cut ? place : damp(this.place, place, 2.4, dt);
+    const half = this.fov * DEG * 0.5;
+    let pitch = Math.atan2(dy, dist) + Math.atan(this.place * Math.tan(half));
+    pitch = clamp(pitch, -58 * DEG, 24 * DEG);
+    this.pitch = cut ? pitch : damp(this.pitch, pitch, 9, dt);
+    const aim = Math.atan2(dx, -dz);
+
+    // Edge lean, landing thump, and a trace of vibration at speed.
+    const roll = -R.edge * 0.055 * sat(v / 18) * (flying ? 0.3 : 1);
+    this.roll = cut ? 0 : damp(this.roll, roll, 4, dt);
+    this.trauma = Math.max(0, this.trauma - dt * 1.7);
+    const s = this.calm ? 0 : this.trauma * this.trauma, buzz = this.calm ? 0 : (flying ? 0.15 : 1) * smooth(16, 40, v) * 0.0019, k = s * 0.045 + buzz, r = s * 0.05;
+    const a = aim + wob(this.t, 1) * k, p = this.pitch + wob(this.t * 1.1, 2) * k, ro = this.roll + wob(this.t, 3) * r;
+    aimAt(cam, a, p, ro);
+    cam.fov = this.fov * DEG; cam.cut = cut;
+    this.fresh = false;
+    return cam;
+  }
+}
+
+// yaw 0 looks straight down the hill, + right; pitch + up; roll + clockwise.
+function aimAt(cam, yaw, pitch, roll) {
+  const c = Math.cos(pitch), s = Math.sin(pitch), sy = Math.sin(yaw), cy = Math.cos(yaw), cr = Math.cos(roll), sr = Math.sin(roll);
+  cam.dir[0] = sy * c; cam.dir[1] = s; cam.dir[2] = -cy * c;
+  // up = (perpendicular to dir in the vertical plane) rotated about dir
+  cam.up[0] = -sy * s * cr + cy * sr; cam.up[1] = c * cr; cam.up[2] = cy * s * cr + sy * sr;
+}
+
+// Shots for the title and the results. `frame` shifts the rider off centre to leave room for the menu:
+// [right, up] in half-screens.
+export class Cinema {
+  constructor() { this.cam = { pos: [0, 0, 0], dir: [0, 0, -1], up: [0, 1, 0], fov: 1, cut: true }; this.r = rng(77); this.t = 99; this.frame = [0, 0]; this.at = [0, 0, 0]; }
+  setWorld(world) { this.world = world; this.reset(); }
+  reset() { this.t = 99; this.kind = null; this.jump = null; }
+
+  open(x, z, room) { let ok = true; this.world.treesNear(x, z, room, () => { ok = false; }); return ok; }
+  // Is there snow or a tree trunk between the lens and the rider?
+  clear(ax, ay, az, P) {
+    for (let i = 1; i < 8; i++) { const k = i / 8; if (this.world.heightAt(lerp(ax, P[0], k), lerp(az, P[2], k)) > lerp(ay, P[1] + CHEST, k) - 0.25) return false; }
+    return true;
+  }
+
+  pick(R) {
+    const { r, world, world: { plan } } = this, d = R.d, v = Math.max(R.speed, 6), side = r() < 0.6 ? 1 : -1;
+    let kind;
+    if (R.mode === 'ready') kind = 'gate';
+    else if (this.jump) kind = ['under', 'side', 'quarter'][(this.turn = (this.turn ?? -1) + 1) % 3];
+    else {
+      // Look down the valley wherever there is a view; look back up the hill only where trees or walls fill the frame.
+      const deep = d > plan.marks.chute && d < plan.marks.gladeEnd;
+      const kinds = R.mode === 'crash' || R.mode === 'finish' ? ['side'] : deep ? ['lead', 'quarter', 'behind', 'side'] : ['quarter', 'fixed', 'drone', 'quarter', 'side', 'fixed', 'behind'];
+      kind = r.pick(kinds); if (kind === this.kind) kind = r.pick(kinds);
+    }
+    this.kind = kind; this.t = 0; this.life = kind === 'gate' ? 1e9 : this.jump ? 1e9 : r.range(4.5, 7); this.sgn = side;
+    this.a = r.range(0.35, 0.8) * side; this.zoom = r.range(0.85, 1.15);
+    if (kind === 'fixed') {
+      // Stand beside the line some way down the hill and let them ride past.
+      for (let i = 0; i < 8; i++) {
+        const fd = d + v * r.range(2.2, 3.2), x = world.lineX(fd) + side * r.range(6, 13), z = -fd;
+        if (!this.open(x, z, 3.5)) continue;
+        this.spot = [x, world.heightAt(x, z) + r.range(0.7, 2.2), z]; this.life = 8; return;
+      }
+      this.kind = 'quarter';
+    } else if (kind === 'under') {
+      // On the snow below the top of the jump, off to one side, looking up.
+      const A = this.jump.flight(0.62).pos, V = this.jump.flight(0.62).vel, l = Math.hypot(V[0], V[2]) || 1;
+      for (let i = 0; i < 10; i++) {
+        const s = i % 2 ? -1 : 1, off = 6 + i * 0.7, x = A[0] - (V[2] / l) * off * s, z = A[2] + (V[0] / l) * off * s, y = world.heightAt(x, z) + 1.1;
+        if (this.open(x, z, 2.5) && this.clear(x, y, z, A)) { this.spot = [x, y, z]; return; }
+      }
+      this.kind = 'side';
+    }
+  }
+
+  update(R, dt) {
+    const { cam, world } = this, P = R.pos; let cut = false;
+    this.t += dt;
+    const passed = this.kind === 'fixed' && -P[2] > -this.spot[2] + 16, left = this.kind === 'gate' && R.mode !== 'ready';
+    if (this.t > this.life || !this.kind || passed || left || (this.wasCrash && R.mode === 'ground')) { this.pick(R); cut = true; }
+    this.wasCrash = R.mode === 'crash';
+    const vh = Math.hypot(R.vel[0], R.vel[2]), want = vh > 1 ? Math.atan2(R.vel[0], -R.vel[2]) : this.yaw ?? 0;
+    this.yaw = cut || this.yaw == null ? want : this.yaw + wrapPi(want - this.yaw) * (1 - Math.exp(-1.6 * dt));
+    // a: how far round from straight behind the camera stands. h: metres above the snow.
+    let a = 0, back = 5, h = 1.3, fov = 42;
+    if (this.kind === 'gate') { this.yaw = 0; a = 0.05 + this.t * 0.006; back = 7.4 - 2.2 * (1 - Math.exp(-this.t * 0.13)); h = 2.35; fov = 44; }
+    else if (this.kind === 'quarter') { a = this.a; back = 5.0 * this.zoom; h = 1.25; fov = 46; }
+    else if (this.kind === 'lead') { a = Math.PI + this.a * 0.75; back = 5.6 * this.zoom; h = 1.15; fov = 40; }
+    else if (this.kind === 'side') { a = this.sgn * (1.2 + 0.12 * Math.sin(this.t * 0.5)); back = 6.0 * this.zoom; h = 1.2; fov = 38; }
+    else if (this.kind === 'behind') { a = this.a * 0.4; back = 4.6 * this.zoom; h = 1.5; fov = 52; }
+    else if (this.kind === 'drone') { a = this.a * 0.5 + this.t * 0.05 * this.sgn; back = 15 * this.zoom; h = 7.5; fov = 40; }
+    else if (this.kind === 'orbit') { a = this.a0 + this.t * 0.11; back = 5.4; h = 0.95 + 0.25 * Math.sin(this.t * 0.2); fov = 38; }
+    const still = this.kind === 'fixed' || this.kind === 'under';
+    // Keep the aim a touch behind the rider, as a person panning a camera would.
+    for (let i = 0; i < 3; i++) this.at[i] = cut ? P[i] : damp(this.at[i], P[i], 45, dt);
+    if (still) { cam.pos[0] = this.spot[0]; cam.pos[1] = this.spot[1]; cam.pos[2] = this.spot[2]; }
+    else {
+      const y = this.yaw + a, x = P[0] - Math.sin(y) * back, z = P[2] + Math.cos(y) * back;
+      const up = Math.max(world.heightAt(x, z) + h, P[1] + (R.mode === 'air' ? 0.2 : h * 0.8));
+      this.py = cut ? up : this.py + (up - this.py) * (1 - Math.exp(-7 * dt));
+      cam.pos[0] = x; cam.pos[1] = Math.max(this.py, world.heightAt(x, z) + 0.6); cam.pos[2] = z;
+    }
+    const dx = this.at[0] - cam.pos[0], dy = this.at[1] + 0.92 - cam.pos[1], dz = this.at[2] - cam.pos[2], dist = Math.hypot(dx, dy, dz);
+    if (still) fov = clamp(2 * Math.atan(2.9 / dist) / DEG, 11, 52);
+    this.fov = cut ? fov : damp(this.fov, fov, 5, dt);
+    const half = this.fov * DEG * 0.5, asp = this.aspect || 1.78, [fx, fy] = this.frame;
+    const drift = 0.004 * (this.fov / 40);
+    aimAt(cam, Math.atan2(dx, -dz) - Math.atan(fx * Math.tan(half) * asp) + wob(this.t * 0.11, 1) * drift, Math.asin(clamp(dy / dist, -1, 1)) - Math.atan(fy * Math.tan(half)) + wob(this.t * 0.09, 2) * drift, 0);
+    cam.fov = this.fov * DEG; cam.cut = cut; this.dist = dist;
+    return cam;
+  }
+  orbit() { this.kind = 'orbit'; this.jump = null; this.t = 0; this.life = 1e9; this.a0 = Math.PI * 0.86 * (this.r() < 0.5 ? 1 : -1); this.yaw = null; }
+  // Cover a recorded jump, from a new place each time round.
+  cover(replay) { this.jump = replay; this.kind = null; this.t = 99; this.yaw = null; }
+
+  // One still of the rider mid-flight: close, a little below, looking down the valley with the light coming across.
+  still(R, sun) {
+    const { world } = this, P = R.pos, V = R.vel, yaw = Math.atan2(V[0], -V[2]), side = sun[0] > 0 ? -1 : 1;
+    const cam = { pos: [0, 0, 0], dir: [0, 0, -1], up: [0, 1, 0], fov: 40 * DEG, cut: true };
+    for (const a of [0.95, 0.7, 0.45, -0.7, -0.95, 0.15]) for (const h of [-0.7, 0.1, 1.2]) {
+      const y = yaw - a * side, x = P[0] - Math.sin(y) * 4.4, z = P[2] + Math.cos(y) * 4.4, py = Math.max(P[1] + h, world.heightAt(x, z) + 0.7);
+      cam.pos = [x, py, z];
+      const dx = P[0] - x, dy = P[1] + 0.8 - py, dz = P[2] - z;
+      aimAt(cam, Math.atan2(dx, -dz) + 0.07 * side, Math.atan2(dy, Math.hypot(dx, dz)) + 0.02, 0.03 * side);
+      if (this.open(x, z, 1.6) && this.clear(x, py, z, P)) return cam;
+    }
+    return cam;
+  }
+}

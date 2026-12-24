@@ -1,0 +1,120 @@
+// The mountain: everything where it should be, and nothing where it should not.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { planCourse, sculpt } from '../js/course.js';
+import { buildWorld, trunkRadius, TREE } from '../js/world.js';
+import { smooth, DEG } from '../js/math.js';
+
+// region.js needs a GPU. This stands in for it: a valley with the run down the middle.
+async function makeWorld(seed) {
+  const p = planCourse(seed);
+  const region = { at: (x, z) => { const d = -z, u = Math.abs(x - p.at(p.cx, d)); return p.at(p.P, d) + p.at(p.wallH, d) * smooth(0, 1, (u - p.at(p.W, d)) / p.at(p.wallW, d)); } };
+  return buildWorld(p, await sculpt(p, region, async () => {}), region);
+}
+const each = ({ n, data }, f) => { for (let i = 0; i < n; i++) f(...data.subarray(i * 8, i * 8 + 8)); };
+const near = (a, b, tolerance, what) => assert(Math.abs(a - b) <= tolerance, `${what}: ${a.toFixed(3)}, wanted ${b.toFixed(3)} give or take ${tolerance}`);
+
+for (const seed of [1, 7, 4242]) {
+  const w = await makeWorld(seed), { plan } = w, { at, marks } = plan;
+
+  test(`mountain ${seed}: the forest`, () => {
+    assert(w.trees.n >= 30000 && w.trees.n <= 42000, `${w.trees.n} trees`);
+    const heights = { [TREE.TALL]: [13, 20], [TREE.LADEN]: [8, 13], [TREE.FIR]: [8, 15], [TREE.SAPLING]: [2, 4.5], [TREE.SNAG]: [5, 9] }, count = [0, 0, 0, 0, 0];
+    let closest = 1e9, crowd = 0, steepest = 0;
+    each(w.trees, (x, y, z, height, yaw, variant, tint) => {
+      const [lo, hi] = heights[variant], d = -z;
+      assert(height >= lo && height <= hi, `variant ${variant} is ${height} m tall`); assert(tint >= 0 && tint <= 1);
+      count[variant]++;
+      if (Math.abs(x) < 240) {
+        steepest = Math.max(steepest, Math.hypot(w.terrainAt(x + 1.5, z) - w.terrainAt(x - 1.5, z), w.terrainAt(x, z + 1.5) - w.terrainAt(x, z - 1.5)) / 3);
+        near(y, w.terrainAt(x, z), 0.65, 'foot of a tree');
+      }
+      if (d < marks.glade || d > marks.gladeEnd || variant === TREE.SAPLING) return;
+      const off = Math.abs(x - w.lineX(d));
+      closest = Math.min(closest, off); if (off < 12) crowd++;
+    });
+    for (let v = 0; v < 5; v++) assert(count[v] > 200, `only ${count[v]} of variant ${v}`);
+    assert(count[TREE.SNAG] < 0.12 * w.trees.n, 'dead ones are rare');
+    assert(steepest < Math.tan(50 * DEG), 'nothing grows on a cliff');
+    assert(closest > 5, `a tree ${closest.toFixed(1)} m from the line`); assert(crowd > 40, `only ${crowd} trees close enough to scare anyone`);
+  });
+
+  test(`mountain ${seed}: rocks`, () => {
+    assert(w.rocks.n > 120 && w.rocks.n < 700, `${w.rocks.n} rocks`);
+    each(w.rocks, (x, y, z, radius) => assert(Math.abs(x - w.lineX(-z)) > radius + 0.4, 'going straight down the line never meets a rock'));
+  });
+
+  test(`mountain ${seed}: room to take off, land and grind`, () => {
+    // Nothing within half metres to either side of (x, d).
+    const open = (x, d, half, what) => {
+      const look = (set) => (i) => {
+        const dx = Math.abs(set.data[i * 8] - x), dd = Math.abs(-set.data[i * 8 + 2] - d);
+        assert(dd > 2 || dx >= half, `something solid ${dx.toFixed(1)} m to the side of ${what} at ${d.toFixed(0)}`);
+      };
+      w.treesNear(x, -d, half + 1, look(w.trees)); w.rocksNear(x, -d, half + 1, look(w.rocks));
+    };
+    for (const k of w.kickers) for (let s = -k.len - 30; s < (k.mega ? 200 : 110); s += 4) open(k.x, -k.z + s, 16, 'a kicker');
+    for (const l of plan.lips) for (let s = -18; s < 46; s += 4) open(l.flow ? w.lineX(l.d + s) : at(plan.cx, l.d) + l.u, l.d + s, 15.5, 'a lip');
+    for (const r of w.rails) {
+      const n = r.pts.length - 3, [x0, z0, x1, z1] = [r.pts[0], r.pts[2], r.pts[n], r.pts[n + 2]], m = (x1 - x0) / (z0 - z1);
+      for (let i = 0; i < r.pts.length; i += 6) open(r.pts[i], -r.pts[i + 2], 15.5, `a ${r.kind}`);
+      for (let s = 2; s < 50; s += 4) open(x1 + m * s, -z1 + s, 15.5, `the landing after a ${r.kind}`);
+    }
+    each(w.trees, (x, y, z) => {
+      const d = -z, { lift } = plan;
+      assert(!(d > lift.d0 && d < lift.d1 && Math.abs(x - lift.at(d)) < lift.clear), 'a tree under the lift');
+      for (const v of plan.village) assert(Math.hypot(x - v.x, d - v.d) >= v.r, 'a tree in somebody\'s kitchen');
+    });
+  });
+
+  test(`mountain ${seed}: kickers`, () => {
+    assert.equal(w.kickers.filter((k) => k.mega).length, 1);
+    for (const k of w.kickers) {
+      const P = (a, b) => [k.x0 + k.fx * a - k.fz * b, k.z0 + k.fz * a + k.fx * b]; // a metres up the ramp, b to the right
+      assert.equal(k.y.length, Math.round(k.len * 2) + 1);
+      near(k.y[0], w.terrainAt(...P(0, 0)), 0.05, 'the foot meets the snow');
+      const slope = (a) => Math.atan((w.heightAt(...P(a + 0.1, 0)) - w.heightAt(...P(a - 0.1, 0))) / 0.2);
+      near(Math.atan((k.y[1] - k.y[0]) / 0.5), Math.atan((w.terrainAt(...P(0.5, 0)) - w.terrainAt(...P(-1, 0))) / 1.5), 0.06, 'and leaves it without a kink');
+      near(slope(k.len - 0.15), k.lipAngle, 0.03, 'the angle at the lip'); near(w.heightAt(...P(k.len - 0.01, 0)), k.lipY, 0.03, 'the lip');
+      near(w.heightAt(...P(k.len - 1, k.w * 0.45)), w.heightAt(...P(k.len - 1, -k.w * 0.45)), 1e-3, 'flat across');
+      for (const p of [P(k.len + 0.3, 0), P(k.len / 2, k.w / 2 + 0.2), P(-1, 0)]) { assert.equal(w.heightAt(...p), w.terrainAt(...p)); assert.equal(w.deckAt(...p), -1); }
+      const n = w.normalAt(...P(k.len - 0.5, 0)); near(Math.hypot(...n), 1, 1e-6, 'a unit normal'); assert(n[1] > 0.7);
+    }
+  });
+
+  test(`mountain ${seed}: rails and logs`, () => {
+    assert(new Set(w.rails.map((r) => r.kind)).size >= 4, 'a choice of things to slide');
+    for (const { kind, pts, width } of w.rails) {
+      const n = pts.length / 3, over = (i) => pts[i * 3 + 1] - w.terrainAt(pts[i * 3], pts[i * 3 + 2]);
+      assert(over(0) < 0.62, `the start of a ${kind} is ${over(0).toFixed(2)} m up: too high to ride onto`); assert(width > 0.1 && width < 0.8);
+      for (let i = 0; i < n; i++) assert(over(i) > (kind === 'log' ? -0.35 : 0.2) && over(i) < 1.6, `${kind} ${over(i).toFixed(2)} m over the snow`);
+      for (let i = 1; i < n - 1; i++) assert(Math.abs(pts[i * 3 - 2] - 2 * pts[i * 3 + 1] + pts[i * 3 + 4]) < 0.12, `a jolt in a ${kind}`);
+    }
+  });
+
+  test(`mountain ${seed}: the crevasse has solid lips`, () => {
+    const { gap } = plan;
+    for (let x = gap.x - 20; x <= gap.x + 20; x += 5) {
+      const [near_, far, depth] = gap.edge(x);
+      if (depth <= 0) continue;
+      for (const d of [near_ - 0.3, near_ - 2, far + 0.3, far + 2]) assert(w.terrainAt(x, -d) > at(plan.P, d) - 0.5, `the snow has fallen away at ${d.toFixed(1)}, ${x.toFixed(0)}`);
+      assert(w.terrainAt(x, -(near_ + far) / 2) < at(plan.P, (near_ + far) / 2) - 4, 'and in between it is a hole');
+    }
+  });
+
+  test(`mountain ${seed}: near queries miss nothing and invent nothing`, () => {
+    for (const [set, query] of [[w.trees, w.treesNear], [w.rocks, w.rocksNear]]) for (let k = 0; k < 60; k++) {
+      const x = -230 + ((k * 97) % 460), z = -(200 + ((k * 1031) % 3500)), r = 1 + (k % 9) * 3, want = [], got = [];
+      for (let i = 0; i < set.n; i++) if ((set.data[i * 8] - x) ** 2 + (set.data[i * 8 + 2] - z) ** 2 < r * r) want.push(i);
+      query(x, z, r, (i, q) => { got.push(i); near(q, (set.data[i * 8] - x) ** 2 + (set.data[i * 8 + 2] - z) ** 2, 1e-6, 'distance squared'); });
+      assert.deepEqual(got.sort((a, b) => a - b), want);
+    }
+  });
+}
+
+test('the same seed is the same mountain, and another is not', async () => {
+  const [a, b, c] = [await makeWorld(5), await makeWorld(5), await makeWorld(6)];
+  assert.deepEqual(a.trees.data, b.trees.data); assert.deepEqual(a.rocks.data, b.rocks.data);
+  assert.notDeepEqual(a.trees.data.slice(0, 80), c.trees.data.slice(0, 80));
+  assert.equal(trunkRadius(10), 0.12 + 0.18);
+});

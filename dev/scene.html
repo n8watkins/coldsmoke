@@ -1,0 +1,15 @@
+<!DOCTYPE html><meta charset="utf-8"><title>Scene preview</title>
+<style>html,body{margin:0;height:100%;background:#000;overflow:hidden}#c{width:100%;height:100%;display:block}</style>
+<canvas id="c"></canvas>
+<script type="module">
+// ?views=d,u,h,yaw,pitch,fov|d,u,h,...  &cols=2&w=960&h=540&seed=1&res=1024&cond=0..2&q=high
+import { stage, query, num, parseViews } from './stage.js';
+try {
+  const t0 = performance.now(), st = await stage(c);
+  const t1 = performance.now();
+  await st.sheet(parseViews(query.get('views') || '-14,0,2.4,0,-4'), { cols: num('cols', 2), w: num('w', 960), h: num('h', 540) });
+  const L = st.view.light;
+  window.__log = `setup ${(t1 - t0).toFixed(0)} ms, frames ${(performance.now() - t1).toFixed(0)} ms, sun ${L.sunCol.map((v) => v.toFixed(2))} amb ${L.skyE.map((v) => v.toFixed(2))}`;
+} catch (e) { window.__error = e.stack || String(e); }
+window.__ready = true;
+</script>

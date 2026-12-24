@@ -1,0 +1,362 @@
+/* The signs on the mountain. Every size is in --u, one sign unit, which hud.js sets from the size of the page:
+   flat painted boards, big lettering, no blur and no soft shadows, so it all reads over blazing snow and over dark trees.
+   Yellow is "now", spruce is standing information, red is trouble. */
+
+.cs {
+  --spruce: #123c30;
+  --spruce-lit: #1c5644;
+  --ink: #0b211b;
+  --snow: #f4f8fb;
+  --frost: #c3d9d6;
+  --yellow: #ffc21a;
+  --yellow-lit: #ffd55c;
+  --red: #cf2e24;
+  --blue: #1f66ad;
+  --green: #23934a;
+  --orange: #f0741f;
+  --display: Anybody, "Arial Black", "Helvetica Neue", Arial, sans-serif;
+  --text: Overpass, "Helvetica Neue", Arial, sans-serif;
+
+  --u: 1px;
+  --edge: calc(28 * var(--u));
+  --t: calc(env(safe-area-inset-top, 0px) + var(--edge));
+  --r: calc(env(safe-area-inset-right, 0px) + var(--edge));
+  --b: calc(env(safe-area-inset-bottom, 0px) + var(--edge));
+  --l: calc(env(safe-area-inset-left, 0px) + var(--edge));
+
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  color-scheme: only light;
+  color: var(--snow);
+  font: 600 calc(17 * var(--u)) / 1.25 var(--text);
+  text-align: left;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: none;
+  text-size-adjust: none;
+}
+.cs[data-form="pane"] { --edge: 22px; }
+.cs[data-form="tall"] { --edge: 12px; }
+.cs[data-form="short"] { --edge: 14px; }
+
+:where(.cs) *, :where(.cs) *::before, :where(.cs) *::after { box-sizing: border-box; margin: 0; padding: 0; }
+.cs [hidden] { display: none !important; }
+:where(.cs) button { font: inherit; color: inherit; text-align: inherit; border: 0; border-radius: 0; background: none; cursor: pointer; touch-action: manipulation; pointer-events: auto; }
+:where(.cs) svg { display: block; }
+
+/* Lettering sits a touch high in its line box; the padding brings it to the optical middle. */
+.let { display: block; font-family: var(--display); font-weight: 800; line-height: 1; padding-top: .1em; white-space: pre; }
+
+.board { position: relative; background: var(--spruce); color: var(--snow); padding: calc(4 * var(--u)) calc(18 * var(--u)); }
+.board.snow { background: var(--snow); color: var(--ink); }
+.board.yellow { background: var(--yellow); color: var(--ink); }
+.board.red { background: var(--red); color: #fff; }
+
+button.board:hover { background: var(--spruce-lit); }
+button.board:active, .finger:active { transform: translateY(2px); }
+
+/* A board with a pointed end. It is only ever used to point at something. */
+.finger { --face: var(--yellow); --tip: calc(30 * var(--u)); position: relative; isolation: isolate; color: var(--ink); }
+.finger::before { content: ''; position: absolute; inset: 0; z-index: -1; background: var(--face); clip-path: polygon(0 0, calc(100% - var(--tip)) 0, 100% 50%, calc(100% - var(--tip)) 100%, 0 100%); }
+.finger.west::before { clip-path: polygon(100% 0, var(--tip) 0, 0 50%, var(--tip) 100%, 100% 100%); }
+.finger:hover { --face: var(--yellow-lit); }
+
+/* Focus is drawn in two tones so it shows on snow and on trees. */
+:where(.cs) :focus { outline: none; }
+.cs[data-keys] :focus { outline: calc(4 * var(--u)) solid var(--snow); outline-offset: calc(2 * var(--u)); box-shadow: 0 0 0 calc(2 * var(--u)) var(--ink), 0 0 0 calc(9 * var(--u)) var(--ink); z-index: 3; }
+/* A pointed board gets a pointed ring. */
+.cs[data-keys] .go:focus { --k: calc(3 * var(--u)); --j: calc(-3 * var(--u)); outline: 0; box-shadow: none;
+  filter: drop-shadow(var(--k) 0 0 var(--ink)) drop-shadow(var(--j) 0 0 var(--ink)) drop-shadow(0 var(--k) 0 var(--ink)) drop-shadow(0 var(--j) 0 var(--ink))
+    drop-shadow(var(--k) 0 0 var(--snow)) drop-shadow(var(--j) 0 0 var(--snow)) drop-shadow(0 var(--k) 0 var(--snow)) drop-shadow(0 var(--j) 0 var(--snow)); }
+
+/* ---- The signpost: loading, title, pause, settings, trouble ------------------------------------ */
+
+.sign { position: absolute; left: calc(var(--l) + 24 * var(--u)); top: var(--t); bottom: 0; width: calc(440 * var(--u)); }
+.post, .head::before { position: absolute; left: calc(20 * var(--u)); top: calc(-14 * var(--u)); bottom: 0; width: calc(16 * var(--u)); background: linear-gradient(90deg, #e3ebf0 0 32%, #7a909e 32% 100%); }
+.sheet { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: stretch; gap: calc(4 * var(--u)); padding-bottom: var(--b); }
+.sheet[data-over] { overflow: hidden auto; overscroll-behavior: contain; pointer-events: auto; scrollbar-width: none; }
+.sheet[data-over] .go { margin-right: 0; }
+.sheet > * { flex: none; }
+.gap { height: calc(9 * var(--u)); }
+.row { display: flex; gap: calc(4 * var(--u)); }
+.row > * { flex: 1 1 auto; }
+
+.mark { padding: calc(8 * var(--u)) calc(20 * var(--u)) calc(6 * var(--u)); }
+.front > .mark { padding-bottom: 0; } /* the wordmark has no descenders to leave room for */
+.name { padding: calc(4 * var(--u)) calc(20 * var(--u)) calc(6 * var(--u)); }
+.small { padding: calc(10 * var(--u)) calc(20 * var(--u)) calc(7 * var(--u)); font-size: max(12.5px, 16 * var(--u)); line-height: 1.2; }
+.small b { font-weight: 700; }
+.small.quiet { color: var(--frost); }
+button.small { flex: 0 0 auto; }
+.cs[data-touch] button.small::after { content: ''; position: absolute; inset: -6px 0; }
+.go { padding: calc(9 * var(--u)) calc(20 * var(--u)) calc(11 * var(--u)); margin-right: calc(-34 * var(--u)); --tip: calc(34 * var(--u)); }
+
+.tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: calc(4 * var(--u)); }
+.tile { background: var(--spruce); position: relative; display: flex; flex-direction: column; }
+.tile svg { width: 100%; height: calc(60 * var(--u)); flex: 1 0 auto; }
+.tile span { display: block; padding: calc(8 * var(--u)) calc(10 * var(--u)) calc(5 * var(--u)); font-size: max(12px, 16 * var(--u)); line-height: 1.2; white-space: nowrap; }
+.tile:hover span { background: var(--spruce-lit); }
+.tile[aria-checked="true"] span { background: var(--yellow); color: var(--ink); }
+
+.keys { display: grid; grid-template-columns: auto 1fr; align-content: center; gap: calc(6 * var(--u)) calc(14 * var(--u)); align-items: center; padding: calc(13 * var(--u)) calc(20 * var(--u)) calc(11 * var(--u)); font-size: max(12px, 15.5 * var(--u)); line-height: 1.2; }
+.keys dt { display: flex; gap: calc(3 * var(--u)); }
+.keys dd { padding-top: .1em; text-wrap: balance; }
+.keys p { grid-column: 1 / -1; color: var(--frost); padding-top: .1em; }
+kbd { display: inline-flex; align-items: center; justify-content: center; min-width: 1.75em; height: 1.65em; padding: .14em .5em 0; background: var(--snow); color: var(--ink); font: 700 .92em / 1 var(--text); white-space: nowrap; }
+kbd svg { width: .72em; height: .72em; margin: -.14em -.1em 0; fill: currentColor; }
+
+.option { display: grid; gap: calc(8 * var(--u)); padding: calc(13 * var(--u)) calc(20 * var(--u)) calc(15 * var(--u)); }
+.option p { color: var(--frost); font-size: max(12px, 15 * var(--u)); line-height: 1.2; padding-top: .1em; }
+.choices { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: calc(3 * var(--u)); }
+.choices button { background: var(--spruce-lit); padding: calc(9 * var(--u)) 0 calc(6 * var(--u)); text-align: center; font-size: calc(16 * var(--u)); line-height: 1.2; position: relative; }
+.choices button:hover { background: #276b56; }
+.choices button[aria-checked="true"] { background: var(--yellow); color: var(--ink); }
+
+/* Volume: a stake lying on its side. */
+.slide { -webkit-appearance: none; appearance: none; display: block; width: 100%; height: calc(24 * var(--u)); min-height: 24px; background: linear-gradient(var(--yellow) 0 0) 0 / calc(var(--at) * 100%) 38% no-repeat, linear-gradient(var(--ink) 0 0) 0 / 100% 38% no-repeat; cursor: pointer; pointer-events: auto; border-radius: 0; touch-action: pan-y; }
+.slide::-webkit-slider-thumb { -webkit-appearance: none; width: calc(12 * var(--u)); height: calc(24 * var(--u)); min-height: 24px; background: var(--snow); border: 0; border-radius: 0; }
+.slide::-moz-range-thumb { width: calc(12 * var(--u)); height: calc(24 * var(--u)); background: var(--snow); border: 0; border-radius: 0; }
+.slide::-moz-range-track { background: none; }
+
+/* A failed shader brings its whole log along: that scrolls on its board, so the button stays in reach. */
+.trouble p { flex: 0 1 auto; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; touch-action: pan-y; white-space: pre-line; overflow-wrap: anywhere; text-wrap: balance;
+  padding: calc(14 * var(--u)) calc(20 * var(--u)) calc(12 * var(--u)); font-size: max(13px, 18 * var(--u)); line-height: 1.35; -webkit-user-select: text; user-select: text; pointer-events: auto; }
+
+/* Loading: a trail-map painting, with the run drawn down it as the work gets done. The reveal is two opposing
+   transforms, so it keeps moving on the compositor while the main thread is busy building the mountain. */
+.painting { position: absolute; inset: 0; background: #8fb7dc; }
+.painting svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.reveal, .reveal > * { position: absolute; inset: 0; transition: transform .35s linear; }
+.reveal { overflow: hidden; transform: translateY(calc((var(--p) - 1) * 100%)); }
+.reveal > * { transform: translateY(calc((1 - var(--p)) * 100%)); }
+.step { display: flex; justify-content: space-between; gap: 1em; }
+.step b { font-variant-numeric: tabular-nums; }
+
+/* ---- Riding ------------------------------------------------------------------------------------ */
+
+.hud { position: absolute; top: var(--t); right: calc(var(--r) + var(--in, 0px)); bottom: var(--b); left: calc(var(--l) + var(--in, 0px)); }
+
+.earn { position: absolute; left: 0; top: 0; width: calc(456 * var(--u)); contain: layout style; }
+.score { width: max-content; padding: 0 calc(15 * var(--u)) calc(3 * var(--u)); transform-origin: 0 0; }
+.score .let { font-size: calc(46 * var(--u)); font-stretch: 88%; font-variant-numeric: tabular-nums; }
+
+.pot { position: relative; display: flex; width: max-content; margin-top: calc(4 * var(--u)); background: var(--ink); padding-bottom: calc(6 * var(--u)); transform-origin: 0 0; }
+.pot[data-empty] { visibility: hidden; } /* it keeps its place, so callouts always land in the same spot */
+.pot .let { font-variant-numeric: tabular-nums; font-size: calc(27 * var(--u)); font-stretch: 80%; padding: calc(8 * var(--u)) calc(13 * var(--u)) calc(4 * var(--u)); background: var(--spruce); }
+.pot .mult { background: var(--yellow); color: var(--ink); }
+.pot i { position: absolute; left: 0; right: 0; bottom: 0; height: calc(6 * var(--u)); background: var(--yellow); transform-origin: 0 50%; will-change: transform; }
+.pot[data-low] i { background: #ff5a47; }
+.pot[data-banked] .let { background: var(--yellow); color: var(--ink); }
+.pot[data-banked] i { opacity: 0; }
+
+.now { margin-top: calc(12 * var(--u)); }
+.callout { display: grid; gap: calc(3 * var(--u)); width: max-content; min-width: calc(300 * var(--u)); max-width: 100%; }
+.callout .board { transform-origin: 0 50%; }
+.callout .board::after { content: ''; position: absolute; inset: 0; background: #fff; opacity: 0; }
+.callout .big { padding: calc(1 * var(--u)) calc(18 * var(--u)) calc(4 * var(--u)); }
+.callout .line { display: flex; justify-content: space-between; gap: calc(22 * var(--u)); padding: calc(9 * var(--u)) calc(18 * var(--u)) calc(6 * var(--u)); font-size: calc(18 * var(--u)); line-height: 1.2; width: 0; min-width: 100%; }
+.callout .line span { text-wrap: balance; }
+.callout .line b { font-weight: 700; white-space: nowrap; }
+.callout.air .big { width: max-content; display: flex; align-items: baseline; gap: calc(12 * var(--u)); }
+.callout.air, .callout.pop { min-width: 0; }
+.callout.pop .line { width: max-content; min-width: 0; }
+.callout.air .let { font-size: calc(46 * var(--u)); font-stretch: 88%; font-variant-numeric: tabular-nums; }
+.sketchy { color: #b3190f !important; }
+
+.past { margin-top: calc(3 * var(--u)); display: grid; gap: calc(3 * var(--u)); justify-items: start; }
+.now:not(:empty) + .past > :nth-child(n + 3) { display: none; }
+.past .board { padding: 0 calc(11 * var(--u)) calc(2 * var(--u)); }
+.past .let { font-size: calc(20 * var(--u)); }
+
+.gantry { position: absolute; left: 0; right: 0; top: calc(-1 * var(--t)); display: flex; justify-content: center; }
+.cs[data-narrow] .gantry { justify-content: flex-end; right: calc(var(--aside, 0px) + 206 * var(--u)); }
+.zone { display: flex; align-items: stretch; opacity: 0; padding-top: env(safe-area-inset-top, 0px); background: var(--spruce); }
+.zone .code { background: var(--snow); display: flex; align-items: center; padding: 0 calc(10 * var(--u)); }
+.zone .code svg { height: calc(34 * var(--u)); width: auto; }
+.zone .let { font-size: calc(34 * var(--u)); font-stretch: 92%; padding: calc(10 * var(--u)) calc(20 * var(--u)) calc(8 * var(--u)) calc(16 * var(--u)); }
+
+.place { position: absolute; right: var(--aside, 0px); top: 0; width: calc(200 * var(--u)); height: calc(92 * var(--u)); }
+.place svg { width: 100%; height: 100%; overflow: visible; }
+.place i { position: absolute; inset: 0; will-change: transform; }
+.place i::before { content: ''; position: absolute; left: calc(-8 * var(--u)); top: calc(-8 * var(--u)); width: calc(16 * var(--u)); height: calc(16 * var(--u)); border-radius: 50%; background: var(--yellow); border: calc(3 * var(--u)) solid var(--ink); }
+
+.motion { position: absolute; right: 0; bottom: 0; display: flex; align-items: flex-end; gap: calc(4 * var(--u)); }
+.speed { display: flex; align-items: baseline; padding: 0 calc(16 * var(--u)) calc(3 * var(--u)) calc(14 * var(--u)); contain: layout style; }
+.speed .let { font-size: calc(56 * var(--u)); font-stretch: 78%; font-variant-numeric: tabular-nums; min-width: 1.75em; text-align: right; }
+.speed span { margin-left: calc(8 * var(--u)); }
+.speed[data-boosting] { background: var(--yellow); color: var(--ink); }
+/* A snow stake: five bands, filling from the ground up. */
+.stake { position: relative; width: calc(18 * var(--u)); height: calc(150 * var(--u)); background: var(--spruce); overflow: hidden; }
+.stake i { position: absolute; inset: 0; background: var(--yellow); transform-origin: 50% 100%; will-change: transform; }
+.stake::after { content: ''; position: absolute; inset: 0; background: repeating-linear-gradient(0deg, transparent 0 calc(20% - 4 * var(--u)), var(--ink) calc(20% - 4 * var(--u)) 20%); }
+.ready { position: absolute; right: calc(26 * var(--u)); bottom: calc(104 * var(--u)); padding: calc(8 * var(--u)) calc(34 * var(--u)) calc(5 * var(--u)) calc(14 * var(--u)); --tip: calc(17 * var(--u)); white-space: nowrap; opacity: 0; }
+
+.near { position: absolute; top: calc(66% - 8 * var(--u)); display: flex; align-items: baseline; gap: calc(10 * var(--u)); white-space: nowrap; opacity: 0; --tip: calc(20 * var(--u)); padding: calc(3 * var(--u)) calc(16 * var(--u)) calc(5 * var(--u)); }
+.near.west { left: 0; padding-left: calc(32 * var(--u)); }
+.near.east { right: 0; padding-right: calc(32 * var(--u)); }
+.near .let { font-size: calc(25 * var(--u)); font-stretch: 82%; }
+
+.coach { position: absolute; left: 0; right: 0; bottom: 0; display: flex; justify-content: center; }
+.coach .board { display: flex; align-items: center; flex-wrap: wrap; justify-content: center; gap: calc(5 * var(--u)) calc(7 * var(--u)); padding: calc(13 * var(--u)) calc(20 * var(--u)) calc(10 * var(--u)); font-size: calc(21 * var(--u)); line-height: 1.2; }
+.coach .board > span { padding-top: .1em; white-space: nowrap; }
+
+/* Belongs to no screen, so it hangs over all of them. */
+.note { position: absolute; left: 0; right: 0; top: calc(var(--t) + 78 * var(--u)); display: flex; justify-content: center; }
+.note .board { opacity: 0; padding: calc(9 * var(--u)) calc(16 * var(--u)) calc(6 * var(--u)); }
+
+/* ---- Touch ------------------------------------------------------------------------------------- */
+
+/* Thumbs do not scale with the page, so these are in plain pixels. */
+.touch { position: absolute; inset: 0; pointer-events: auto; touch-action: none; }
+.stick { position: absolute; left: 0; top: 0; width: 120px; height: 120px; margin: -60px 0 0 -60px; will-change: transform; }
+.stick::before { content: ''; position: absolute; inset: 0; border-radius: 50%; border: 3px solid var(--snow); outline: 3px solid var(--spruce); outline-offset: -6px; }
+.stick i { position: absolute; left: 32px; top: 32px; width: 56px; height: 56px; border-radius: 50%; background: var(--snow); border: 4px solid var(--spruce); will-change: transform; }
+.stick[data-rest] { opacity: .75; margin-left: calc(env(safe-area-inset-left, 0px) - 60px); margin-top: calc(-60px - env(safe-area-inset-bottom, 0px)); }
+.pad { position: absolute; display: grid; place-items: center; border-radius: 50%; background: var(--spruce); color: var(--snow); font-size: 16px; line-height: 1; border: 3px solid var(--snow); overflow: hidden; }
+.pad span { position: relative; padding-top: .1em; }
+.pad.jump { --size: 100px; width: 100px; height: 100px; background: var(--yellow); color: var(--ink); border-color: var(--ink); font: 800 21px/1 var(--display); font-stretch: 85%; right: calc(env(safe-area-inset-right, 0px) + 16px); bottom: calc(env(safe-area-inset-bottom, 0px) + 20px); }
+.pad.boost { width: 74px; height: 74px; right: calc(env(safe-area-inset-right, 0px) + 22px); bottom: calc(env(safe-area-inset-bottom, 0px) + 134px); }
+.pad.boost i { position: absolute; inset: 0; background: var(--yellow); transform-origin: 50% 100%; will-change: transform; }
+.pad.boost[data-full] span { color: var(--ink); }
+.pad.grab { width: 78px; height: 78px; right: calc(env(safe-area-inset-right, 0px) + 130px); bottom: calc(env(safe-area-inset-bottom, 0px) + 44px); }
+.pad[data-on] { transform: scale(.93); }
+.pad.jump[data-on] { background: var(--yellow-lit); }
+.pad.grab[data-on] { background: var(--spruce-lit); }
+.pad[data-hint] { outline: 5px solid var(--yellow); outline-offset: 3px; }
+.grabs { position: absolute; width: 78px; height: 78px; right: calc(env(safe-area-inset-right, 0px) + 130px); bottom: calc(env(safe-area-inset-bottom, 0px) + 44px); opacity: 0; }
+.grabs[data-on] { opacity: 1; }
+.touch:has(.grabs[data-on]) .jump { opacity: .3; } /* there is no jumping mid-grab, and the choices need the room */
+.grabs span { position: absolute; left: 50%; top: 50%; padding: 7px 10px 4px; background: var(--spruce); font-size: 16px; line-height: 1.1; }
+.grabs [data-grab="tail"] { transform: translate(-50%, -50%) translateY(-68px); }
+.grabs [data-grab="indy"] { transform: translate(-50%, -50%) translateX(-74px); }
+.grabs [data-grab="mute"] { transform: translate(-50%, -50%) translateX(74px); }
+.grabs [data-grab="melon"] { transform: translate(-50%, -50%) translateY(52px); }
+.grabs [data-pick] { background: var(--yellow); color: var(--ink); }
+.halt { position: absolute; top: var(--t); right: var(--r); width: 44px; height: 44px; background: var(--spruce); display: grid; place-items: center; }
+.halt::before { content: ''; width: 16px; height: 18px; border: solid var(--snow); border-width: 0 6px; }
+
+/* With thumbs on the bottom corners, everything else moves up: speed under the map, coaching above the hands. */
+.cs[data-touch] { --aside: 50px; }
+.cs[data-touch] .motion { bottom: auto; top: calc(100 * var(--u)); }
+.cs[data-touch] .stake, .cs[data-touch] .ready { display: none; }
+.cs[data-touch] .speed .let { font-size: calc(32 * var(--u)); }
+.cs[data-touch] .speed { padding-inline: calc(6 * var(--u)) calc(11 * var(--u)); }
+.cs[data-touch] .near { top: 46%; }
+.cs[data-touch] .coach { bottom: calc(env(safe-area-inset-bottom, 0px) + 204px); }
+
+/* ---- Results ----------------------------------------------------------------------------------- */
+
+.results { position: absolute; inset: 0; isolation: isolate; padding: var(--t) calc(var(--r) + 24 * var(--u)) var(--b) calc(var(--l) + 24 * var(--u)); display: grid; justify-content: space-between; column-gap: calc(24 * var(--u));
+  grid-template: "head tally" auto "foot tally" 1fr / calc(440 * var(--u)) calc(440 * var(--u)); }
+.head::before { content: ''; z-index: -1; bottom: -2000px; }
+.head { grid-area: head; position: relative; display: flex; flex-direction: column; gap: calc(4 * var(--u)); min-width: 0; }
+.foot { grid-area: foot; position: relative; display: flex; flex-direction: column; gap: calc(13 * var(--u)); min-width: 0; padding-top: calc(17 * var(--u)); }
+.tally { grid-area: tally; position: relative; min-height: 0; display: flex; flex-direction: column; gap: calc(4 * var(--u)); }
+.total { padding: calc(6 * var(--u)) calc(20 * var(--u)) calc(9 * var(--u)); }
+.medal { display: flex; align-items: center; gap: calc(14 * var(--u)); padding: calc(12 * var(--u)) calc(20 * var(--u)); }
+.medal svg { width: calc(56 * var(--u)); height: calc(56 * var(--u)); flex: none; }
+.medal .let { font-size: calc(27 * var(--u)); font-stretch: 96%; }
+.medal p { padding-top: .1em; }
+.photo { flex: none; background: var(--snow); color: var(--ink); padding: calc(7 * var(--u)) calc(7 * var(--u)) 0; }
+.photo img, .photo canvas { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; }
+.photo figcaption { display: flex; justify-content: space-between; padding: calc(10 * var(--u)) calc(11 * var(--u)) calc(7 * var(--u)); line-height: 1.2; }
+.facts { flex: none; display: flex; flex-wrap: wrap; gap: calc(4 * var(--u)); }
+.facts .board { flex: 1 1 auto; padding: calc(9 * var(--u)) calc(10 * var(--u)) calc(6 * var(--u)); }
+.facts[data-many] .board { flex-basis: 30%; }
+.facts dt { color: var(--frost); font-size: calc(14.5 * var(--u)); line-height: 1.2; white-space: nowrap; }
+.facts dd { font: 800 calc(24 * var(--u)) / 1.2 var(--display); font-stretch: 76%; white-space: nowrap; }
+.facts small { font: 600 calc(14 * var(--u)) / 1 var(--text); }
+.best { flex: none; padding: calc(11 * var(--u)) calc(20 * var(--u)) calc(9 * var(--u)); }
+.best p { display: flex; justify-content: space-between; line-height: 1.2; color: var(--frost); }
+.best p b { color: var(--snow); }
+.tricks { flex: 0 1 auto; min-height: calc(60 * var(--u)); overflow-y: auto; overscroll-behavior: contain; pointer-events: auto; touch-action: pan-y; background: var(--spruce); padding: calc(6 * var(--u)) calc(20 * var(--u)) 0; list-style: none; scrollbar-width: thin; scrollbar-color: var(--frost) transparent; }
+.tricks li { display: flex; justify-content: space-between; gap: 1em; padding: calc(7 * var(--u)) 0 calc(4 * var(--u)); line-height: 1.2; }
+.tricks li + li { border-top: 1px solid var(--spruce-lit); }
+.tricks b { font-variant-numeric: tabular-nums; }
+.tricks .sum { position: sticky; bottom: 0; align-items: center; margin: 0 calc(-20 * var(--u)); padding: calc(10 * var(--u)) calc(20 * var(--u)) calc(9 * var(--u)); background: var(--spruce); color: var(--frost); }
+.tricks .sum svg { width: calc(13 * var(--u)); fill: currentColor; visibility: hidden; }
+.tricks[data-more] .sum svg { visibility: visible; }
+
+/* ---- Pane: upright but roomy ------------------------------------------------------------------- */
+
+/* The wordmark stays at the top, everything to press goes along the bottom in two columns, the mountain has the middle. */
+.cs[data-form="pane"] .sign { left: var(--l); right: var(--r); width: auto; }
+.cs[data-form="pane"] .sheet:not(.trouble) { display: grid; grid-template: auto auto 1fr repeat(3, auto) calc(36 * var(--u)) / repeat(2, minmax(0, 1fr)); column-gap: calc(12 * var(--u)); }
+.cs[data-form="pane"] .sheet:not(.trouble) > .gap { display: none; }
+.cs[data-form="pane"] .go { margin-right: 0; }
+.cs[data-form="pane"] .mark { grid-area: 1 / 1; }
+.cs[data-form="pane"] .step { grid-area: 2 / 1; }
+.cs[data-form="pane"] .name { grid-area: 4 / 1; }
+.cs[data-form="pane"] .here { grid-area: 5 / 1; }
+.cs[data-form="pane"] .tiles { grid-area: 6 / 1; }
+.cs[data-form="pane"] .more { grid-area: 7 / 1; }
+.cs[data-form="pane"] .front .go { grid-area: 4 / 2 / 6 / 3; }
+.cs[data-form="pane"] .front .keys { grid-area: 6 / 2 / 8 / 3; }
+.cs[data-form="pane"] .halted .go { grid-area: 6 / 1; align-self: end; }
+.cs[data-form="pane"] .halted .keys { grid-area: 4 / 2 / 8 / 3; }
+.cs[data-form="pane"] .tuning .option:nth-of-type(even) { grid-row: 4; } /* the first two in one column, the others beside them */
+.cs[data-form="pane"] .tuning .option:nth-of-type(odd) { grid-row: 5; }
+.cs[data-form="pane"] .tuning .go { grid-area: 6 / 1 / 8 / 2; }
+.cs[data-form="pane"] .trouble { right: 50%; }
+.cs[data-form="pane"] .coach { bottom: calc(76 * var(--u)); }
+.cs[data-form="pane"] .results { grid-template: 1fr auto auto / repeat(2, minmax(0, 1fr)); grid-template-areas: "head tally" "head tally" "foot tally"; padding: var(--t) var(--r) var(--b) var(--l); column-gap: calc(12 * var(--u)); }
+.cs[data-form="pane"] .head { align-self: end; }
+.cs[data-form="pane"] .tally { align-self: end; max-height: calc(600 * var(--u)); }
+
+/* ---- Tall: a phone held upright ---------------------------------------------------------------- */
+
+.cs[data-form="tall"] .sign { left: var(--l); right: var(--r); width: auto; }
+.cs[data-form="tall"] .sheet > .mark { margin-bottom: auto; }
+.cs[data-form="tall"] .go { margin-right: 0; }
+.cs[data-form="tall"] .earn { width: 100%; }
+.cs[data-form="tall"] .score .let { font-size: calc(38 * var(--u)); font-stretch: 78%; }
+.cs[data-form="tall"] .pot .let { font-size: calc(23 * var(--u)); padding-inline: calc(10 * var(--u)); }
+.cs[data-form="tall"] .now { margin-top: calc(14 * var(--u)); }
+.cs[data-form="tall"] .place { width: calc(126 * var(--u)); height: calc(58 * var(--u)); }
+/* The next part of the run is announced under the map, over the speed for as long as it takes to read. */
+.cs[data-form="tall"] .gantry { top: calc(62 * var(--u)); right: 0; justify-content: flex-end; z-index: 1; }
+.cs[data-form="tall"] .zone { padding-top: 0; }
+.cs[data-form="tall"] .zone .let { font-size: calc(21 * var(--u)); padding: calc(10 * var(--u)) calc(11 * var(--u)) calc(7 * var(--u)) calc(9 * var(--u)); }
+.cs[data-form="tall"] .zone .code { padding: 0 calc(6 * var(--u)); }
+.cs[data-form="tall"] .zone .code svg { height: calc(22 * var(--u)); }
+.cs[data-form="tall"][data-touch] .motion { top: calc(62 * var(--u)); }
+/* Beside the rider and just above the thumbs, so the way ahead stays clear. */
+.cs[data-form="tall"][data-touch] .near { top: calc(100% - 196px - 80 * var(--u)); }
+.cs[data-form="tall"] .near .let { font-size: calc(21 * var(--u)); font-stretch: 74%; }
+.cs[data-form="tall"] .near.west { padding: calc(3 * var(--u)) calc(11 * var(--u)) calc(4 * var(--u)) calc(25 * var(--u)); }
+.cs[data-form="tall"] .near.east { padding: calc(3 * var(--u)) calc(25 * var(--u)) calc(4 * var(--u)) calc(11 * var(--u)); }
+.cs[data-form="tall"] .near b { display: none; }
+.cs[data-form="tall"] .coach { bottom: calc(76 * var(--u)); padding: 0 calc(26 * var(--u)); }
+.cs[data-form="tall"][data-touch] .coach { bottom: auto; top: 46%; padding: 0; }
+.cs[data-form="tall"] .results { grid-template: "head" auto "tally" 1fr "foot" auto / 1fr; padding: var(--t) var(--r) var(--b) var(--l); row-gap: calc(4 * var(--u)); }
+.cs[data-form="tall"] .foot { padding-top: calc(4 * var(--u)); gap: calc(4 * var(--u)); }
+.cs[data-form="tall"] .tally, .cs[data-form="short"] .tally { overflow-y: auto; overscroll-behavior: contain; pointer-events: auto; touch-action: pan-y; scrollbar-width: none; }
+.cs[data-form="tall"] .tricks, .cs[data-form="short"] .tricks { flex: none; overflow: visible; }
+
+@media (max-height: 740px) { .cs[data-form="tall"] .photo img, .cs[data-form="tall"] .photo canvas { aspect-ratio: 21 / 9; } }
+
+/* ---- Short: a phone on its side ---------------------------------------------------------------- */
+
+/* The signpost keeps the left, and the summary of the controls moves to the far corner. */
+.cs[data-form="short"] .sign { left: calc(var(--l) + 4 * var(--u)); right: var(--r); width: auto; }
+.cs[data-form="short"] .sheet { align-items: flex-start; gap: calc(3 * var(--u)); }
+.cs[data-form="short"] .sheet > * { width: calc(420 * var(--u)); }
+.cs[data-form="short"] .go { width: calc(454 * var(--u)); padding-block: calc(7 * var(--u)) calc(9 * var(--u)); }
+.cs[data-form="short"] .sheet > .more { width: auto; }
+.cs[data-form="short"] .tile svg { height: calc(34 * var(--u)); }
+.cs[data-form="short"] .sheet > .keys { position: absolute; right: 0; bottom: var(--b); width: max-content; max-width: calc(380 * var(--u)); }
+.cs[data-form="short"] .option { grid-template-columns: calc(84 * var(--u)) 1fr; align-items: center; padding-block: calc(8 * var(--u)); }
+.cs[data-form="short"] .option > :first-child { padding-top: .1em; }
+.cs[data-form="short"] .option p { grid-column: 2; }
+.cs[data-form="short"] .callout .line { font-size: calc(17 * var(--u)); padding-block: calc(7 * var(--u)) calc(5 * var(--u)); }
+.cs[data-form="short"] .now:not(:empty) + .past { display: none; }
+.cs[data-form="short"] .photo img, .cs[data-form="short"] .photo canvas { aspect-ratio: 21 / 9; }
+/* Thumbs have both corners, so what the rider just missed is called out right beside them. */
+.cs[data-form="short"][data-touch] .near.west { top: 68%; left: auto; right: calc(50% + 80 * var(--u)); }
+.cs[data-form="short"][data-touch] .near.east { top: 52%; right: auto; left: calc(50% + 80 * var(--u)); }
+.cs[data-form="short"][data-touch] .near b { display: none; }
+.cs[data-form="short"][data-touch] .coach { bottom: 0; }

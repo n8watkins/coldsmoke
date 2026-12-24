@@ -1,0 +1,93 @@
+// Rides the real game without waiting for the screen: step at 60 Hz, paint only the moments asked for.
+//   dev/play.html?dev&seed=7&film=run:120,400,900       course distances, ridden by the autopilot
+//   dev/play.html?dev&film=time:1,2,3                   seconds since the start
+//   dev/play.html?dev&film=event:takeoff+0.5,trick+0    moments after events, in order; a leading number skips: 3takeoff+0.5
+//   dev/play.html?dev&film=title:1,5   or   results:1   the other two screens;   photo:   the results photo alone
+//   &stats counts draws and triangles per module
+//   &from=1200 start there   &cols=3&fw=640&fh=360   &prof adds up where the time goes
+import { Physics } from '../js/physics.js';
+import { Autopilot } from '../js/autopilot.js';
+const Q = new URLSearchParams(location.search), num = (k, d) => (Q.has(k) ? +Q.get(k) : d);
+const H = 1 / 60, WARM = num('warm', 3.5); // seconds of tracks and spray to draw before each picture
+
+export async function film(game) {
+  game.held = true;
+  const { canvas, world } = game, w = num('fw', 640), h = num('fh', 360), cols = num('cols', 3);
+  canvas.style.cssText = `position:fixed;left:0;top:0;width:${w}px;height:${h}px`;
+  game.fixedScale = num('scale', 1); game.fit();
+  const [kind, list] = Q.get('film').split(':'), asks = list.split(','), cells = [], log = [], cost = {};
+  const none = { steer: 0, pitch: 0, jump: false, grab: null, boost: false, pressed: new Set() };
+  const watch = (o, k, name) => { const f = o[k].bind(o); o[k] = (...a) => { const t = performance.now(), r = f(...a), c = (cost[name] ??= { ms: 0, n: 0, max: 0 }), d = performance.now() - t; c.ms += d; c.n++; if (d > c.max) c.max = d; return r; }; };
+  let cam, time = 0, draw = true, events = [];
+  const trails = game.trails.update.bind(game.trails), parts = game.particles.update.bind(game.particles);
+  game.trails.update = (...a) => { if (draw) trails(...a); }; game.particles.update = (...a) => { if (draw) parts(...a); };
+  const go = () => { cam = game.advance(H, none); time += H; };
+  const take = (label) => {
+    if (!game.sized) game.fit();
+    game.paint(cam); go(); game.paint(cam); // two in a row, so motion blur sees one frame of movement
+    const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d');
+    x.drawImage(canvas, 0, 0, w, h);
+    const R = game.R; x.font = '12px sans-serif'; x.fillStyle = '#000'; x.fillRect(0, h - 17, w, 17); x.fillStyle = '#fff';
+    x.fillText(`${label}  d ${R.d.toFixed(0)}  ${R.mode}  ${(R.speed * 3.6).toFixed(0)} km/h  h ${R.height.toFixed(1)}  spin ${(R.air.spin * 57.3).toFixed(0)}  flip ${(R.air.flip * 57.3).toFixed(0)}  ${R.air.grab ? R.air.grab.name : ''}  t ${time.toFixed(1)}`, 5, h - 5);
+    cells.push(c); if (Q.has("stats")) log.unshift(`-- ${label} at d ${R.d.toFixed(0)}\n${counted()}`);
+  };
+  game.bus.on('*', (name, d) => { if (!['ui', 'combo'].includes(name)) events.push({ name, at: time, d, dist: game.R.d }); });
+  // The same rider with the same dice every time.
+  const begin = () => {
+    game.ride = new Physics(world, game.bus); game.pilot = new Autopilot(world, { seed: num('bot', 1) }); game.bot = true; game.drop();
+    if (Q.has('from')) game.ride.respawn(num('from', 0));
+    time = 0; events = [];
+    if (Q.has('prof')) for (const [o, k, n] of [[game.pilot, 'control', 'autopilot'], [game.ride, 'step', 'physics']]) watch(o, k, n);
+  };
+  if (Q.has('prof')) for (const [o, k, n] of [[game.rider, 'update', 'rider'], [game.trails, 'update', 'trails'], [game.particles, 'update', 'particles'], [game.chase, 'update', 'camera'], [game, 'paint', 'paint']]) watch(o, k, n);
+  // &gpu waits for the GPU after each module and says what it cost.
+  if (Q.has('gpu')) {
+    const { gl } = await import('../js/gl.js'), px = new Uint8Array(4), sync = () => { const f = gl.getParameter(gl.FRAMEBUFFER_BINDING), r = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, f); gl.bindFramebuffer(gl.READ_FRAMEBUFFER, r); };
+    const timed = (o, k, name) => { if (!o || !o[k]) return; const f = o[k].bind(o); o[k] = (...a) => { sync(); const t = performance.now(), r = f(...a); sync(); const n = name + (a[0] && a[0].shadow !== undefined ? ' shadow' + a[0].shadow : ''), c = (cost[n] ??= { ms: 0, n: 0, max: 0 }), d = performance.now() - t; c.ms += d; c.n++; if (d > c.max) c.max = d; return r; }; };
+    const v = game.view; for (const [o, k, n] of [[game.rider, 'draw', 'draw rider'], [game.forest, 'draw', 'draw forest'], [game.props, 'draw', 'draw props'], [game.particles, 'draw', 'draw particles'], [game.particles, 'prepare', 'prepare particles'], [game.forest, 'prepare', 'prepare forest'], [v.terrain, 'draw', 'draw terrain'], [v.atmos, 'draw', 'draw sky'], [v.post, 'air', 'post air'], [v.post, 'present', 'post present'], [game.trails, 'update', 'gpu trails'], [game, 'paint', 'whole frame']]) timed(o, k, n);
+  }
+  // &stats counts what each module asks of the GPU in one frame: a cost that does not depend on this machine.
+  const tally = {};
+  if (Q.has('stats')) {
+    const { gl } = await import('../js/gl.js'); let who = 'other', on = false;
+    const tris = (mode, n) => (mode === gl.TRIANGLES ? n / 3 : mode === gl.TRIANGLE_STRIP ? n - 2 : 0);
+    const count = (k, f) => { const was = gl[k].bind(gl); gl[k] = (...a) => { if (on) { const c = (tally[who] ??= { draws: 0, tris: 0, up: 0 }); f(c, a); } return was(...a); }; };
+    count('drawArrays', (c, a) => { c.draws++; c.tris += tris(a[0], a[2]); }); count('drawElements', (c, a) => { c.draws++; c.tris += tris(a[0], a[1]); });
+    count('drawArraysInstanced', (c, a) => { c.draws++; c.tris += tris(a[0], a[2]) * a[3]; }); count('drawElementsInstanced', (c, a) => { c.draws++; c.tris += tris(a[0], a[1]) * a[4]; });
+    count('bufferSubData', (c, a) => { c.up += (a[4] || a[2].length) * a[2].BYTES_PER_ELEMENT; });
+    const v = game.view, tag = (o, k, name) => { const f = o[k].bind(o); o[k] = (...a) => { const w = who; who = name + (a[0] && a[0].shadow !== undefined ? ' shadow ' + a[0].shadow : ''); const r = f(...a); who = w; return r; }; };
+    for (const [o, n] of [[game.rider, 'rider'], [game.forest, 'forest'], [game.props, 'props'], [game.particles, 'particles'], [v.terrain, 'terrain'], [v.atmos, 'sky']]) { tag(o, 'draw', n); if (o.prepare) tag(o, 'prepare', n); }
+    const paint = game.paint.bind(game); game.paint = (c) => { for (const k in tally) delete tally[k]; on = true; paint(c); on = false; };
+  }
+  const counted = () => Object.entries(tally).map(([n, c]) => `${n}: ${c.draws} draws, ${(c.tris / 1000).toFixed(1)}k triangles, ${(c.up / 1024).toFixed(0)} KB sent`).join('\n') + `\nall: ${Object.values(tally).reduce((a, c) => a + c.draws, 0)} draws, ${(Object.values(tally).reduce((a, c) => a + c.tris, 0) / 1000).toFixed(0)}k triangles`;
+  const over = () => time > 260 || game.state !== 'run';
+
+  // Tracks and spray are only worth drawing shortly before a picture.
+  const ride = (t) => { while (time < t) { draw = time > t - WARM; if (draw && time - H <= t - WARM) game.trails.reset(); go(); } };
+  if (kind === 'title') for (const t of asks.map(Number)) { ride(t); take('title ' + game.cinema.kind); }
+  else {
+    // First ride: nothing drawn, just find out when things happen.
+    draw = false; begin();
+    const at = kind === 'time' ? asks.map(Number) : [], ds = kind === 'run' ? asks.map(Number) : [];
+    while (!over() && !(ds.length && at.length === ds.length)) { go(); while (at.length < ds.length && game.R.d >= ds[at.length]) at.push(time); }
+    const seen = events; let k = 0;
+    if (kind === 'event') for (const a of asks) {
+      const [, n, name, wait] = a.match(/^(\d*)([a-zA-Z]+)(?:\+?(-?[\d.]+))?$/); let left = +(n || 1);
+      for (; k < seen.length; k++) if (seen[k].name === name && --left === 0) { at.push(seen[k++].at + +(wait || 0)); break; }
+    }
+    if (kind === 'results') at.push(...asks.map((t) => time + +t));
+    // photo:0.5 develops the picture of the run's biggest air, as the results screen would, and shows it large
+    if (kind === 'photo') { const c = game.photograph(); c.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;object-fit:contain'; document.body.replaceChildren(c); window.__log = `air ${game.replay.best.air.toFixed(2)} s`; window.__ready = true; return; }
+    log.push(...seen.filter((e) => e.name !== 'near').map((e) => `${e.at.toFixed(2)} s  d ${e.dist.toFixed(0)}  ${e.name} ${JSON.stringify(e.d, (q, v) => (typeof v === 'number' ? +v.toFixed(2) : v)).slice(0, 150)}`));
+    log.push(`near misses: ${seen.filter((e) => e.name === 'near').length}`);
+    // Second ride: the same again, stopping for pictures.
+    begin(); at.sort((a, b) => a - b);
+    for (const t of at) { ride(t); take(kind); }
+  }
+  const out = document.createElement('canvas'), rows = Math.ceil(cells.length / cols);
+  out.width = cols * w; out.height = rows * h; cells.forEach((c, i) => out.getContext('2d').drawImage(c, (i % cols) * w, ((i / cols) | 0) * h));
+  if (!Q.has('keep')) { document.body.replaceChildren(out); out.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;object-fit:contain;background:#000'; }
+  if (Q.has('prof') || Q.has('gpu')) log.unshift(Object.entries(cost).map(([n, c]) => `${n}: ${c.n} calls, ${(c.ms / c.n).toFixed(3)} ms each, ${c.max.toFixed(1)} worst`).join('\n'));
+  window.__log = log.slice(0, num('log', 60)).join('\n');
+  window.__ready = true;
+}

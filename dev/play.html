@@ -1,0 +1,20 @@
+<!DOCTYPE html><meta charset="utf-8"><title>play</title>
+<link rel="stylesheet" href="../js/ui.css">
+<style>html,body{height:100%;margin:0;background:#16302a;overflow:hidden}#view{position:fixed;inset:0;width:100%;height:100%;display:block}#ui{position:fixed;inset:0}</style>
+<canvas id="view"></canvas><div id="ui"></div>
+<script>
+// Until every module has landed, point the missing ones at stand-ins.
+const want = ['forest', 'props', 'particles', 'trails', 'rider', 'autopilot'], imports = {};
+for (const m of want) { const x = new XMLHttpRequest(); x.open('GET', `../js/${m}.js`, false); x.send(); if (x.status !== 200 || (new URLSearchParams(location.search).get('stub') || '').split(',').includes(m)) { imports[new URL(`../js/${m}.js`, location).pathname] = '/dev/stub/stub.js'; console.log('stand-in: ' + m); } }
+document.write(`<script type="importmap">${JSON.stringify({ imports })}<\/script>`);
+</script>
+<script type="module">
+try {
+  if (new URLSearchParams(location.search).has('prof')) {
+    const { UI } = await import('../js/hud.js'), was = UI.prototype.loading; let t = performance.now(), last = '';
+    UI.prototype.loading = function (p, label) { const now = performance.now(); if (label !== last || now - t > 1500) console.log(`${((now - t) / 1000).toFixed(2)} s  ${last} -> ${label} ${(p * 100) | 0}%`); t = now; last = label; return was.call(this, p, label); };
+  }
+  const { game, booted } = await import('../js/main.js'); window.__game = game; await booted;
+  if (new URLSearchParams(location.search).has('film')) await (await import('./film.js')).film(game); else window.__ready = true;
+} catch (e) { window.__error = e.stack || String(e); }
+</script>

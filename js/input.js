@@ -1,0 +1,241 @@
+// Keyboard, gamepad and touch, folded into one small object the game reads once per frame.
+//
+// Grabs sit in the same place on every device, so the hand that learned one knows the others:
+// left indy, down melon, right mute, up tail (J K L I, a four-way slide on touch, X / RB / B / Y on a pad).
+import { clamp } from './math.js';
+
+// Physical key positions (`code`), so WASD is the same shape on every keyboard layout.
+const HOLD = {
+  ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right',
+  ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down',
+  Space: 'jump', ShiftLeft: 'boost', ShiftRight: 'boost',
+  KeyJ: 'indy', KeyK: 'melon', KeyL: 'mute', KeyI: 'tail',
+  KeyZ: 'indy', KeyX: 'melon', KeyC: 'mute', KeyV: 'tail',
+};
+const TAP = { Enter: 'confirm', NumpadEnter: 'confirm', Escape: 'pause', KeyP: 'pause', KeyR: 'reset', KeyQ: 'camera', KeyM: 'mute' };
+const MENU = {
+  ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down',
+  Enter: 'confirm', NumpadEnter: 'confirm', Space: 'confirm', Escape: 'back', KeyP: 'back',
+};
+const GRABS = ['indy', 'melon', 'mute', 'tail'];
+const STEER = { left: 1, right: 1, up: 1, down: 1 };
+
+// Standard gamepad mapping.
+const PAD = { jump: 0, mute: 1, indy: 2, tail: 3, melon: 5, boost: 7, up: 12, down: 13, left: 14, right: 15 };
+const PAD_TAP = [[0, 'confirm'], [9, 'pause'], [8, 'reset'], [4, 'camera']];
+const PAD_MENU = [[0, 'confirm'], [9, 'confirm'], [1, 'back'], [12, 'up'], [13, 'down'], [14, 'left'], [15, 'right']];
+
+// Keyboard steering: full lock in about a tenth of a second, let go in half that.
+const ATTACK = 9, RELEASE = 17;
+
+const curve = (v, dead, full, pow) => {
+  const a = Math.abs(v);
+  return a <= dead ? 0 : Math.sign(v) * Math.min(1, (a - dead) / (full - dead)) ** pow;
+};
+// Thumbs move in arcs, so a hard turn always leaks a little up or down: the dead zone on pitch widens with the turn.
+export const stickSteer = (x) => curve(x, 0.12, 0.94, 1.35);
+export const stickPitch = (x, y) => curve(y, 0.16 + 0.2 * Math.abs(x), 0.94, 1.35);
+
+const larger = (a, b) => (Math.abs(b) > Math.abs(a) ? b : a);
+
+export class Input {
+  // `target` is the element that should own the keyboard. Keys are heard on the window, but inside a page
+  // embedded in another one they only arrive once something in here has been clicked, so a press takes focus.
+  constructor(target = window) {
+    this.out = { steer: 0, pitch: 0, jump: false, grab: null, boost: false, pressed: new Set() };
+    this.stamp = {};             // code -> when it went down (0 = up), so the latest of two opposite keys wins
+    this.count = 0;
+    this.blip = { jump: false, boost: false };  // pressed since the last poll, in case it is already up again
+    this.keySteer = 0; this.keyPitch = 0;
+    this.taps = new Set();       // one-shots since the last poll
+    this.touch = { steer: 0, pitch: 0, jump: false, grab: null, boost: false };
+    this.pads = 0;               // connected gamepads; no polling at all until there is one
+    this.padHeld = 0;            // button bits last seen
+    this.padIgnore = 0;          // buttons still down from a menu: they count again once released
+    this.padNav = { cmd: null, at: 0 };
+    this.last = performance.now();
+    this._menu = null;
+    this._device = matchMedia('(hover: none) and (pointer: coarse)').matches ? 'touch' : 'keyboard';
+    this.wasd = false;           // steering with the left hand (then grabs are J K L I) or on the arrows (then Z X C V)
+    this.onDevice = null;        // called with the new device when the player switches
+
+    const on = (name, fn, opts) => addEventListener(name, fn, opts);
+    on('keydown', (e) => this._down(e));
+    on('keyup', (e) => this._up(e));
+    // Keys released while the page is not looking never send keyup. And nobody can ride without looking, so ask for a pause.
+    on('blur', () => this.away());
+    on('pagehide', () => this.release());
+    document.addEventListener('visibilitychange', () => { if (document.hidden) this.release(); });
+    on('pointerdown', (e) => { this.device = e.pointerType === 'touch' ? 'touch' : 'keyboard'; }, { capture: true, passive: true });
+    target.addEventListener('pointerdown', () => { if (!document.hasFocus()) window.focus(); });
+    const count = () => { this.pads = this._list().filter(Boolean).length; if (this._menu) this._watchPad(); };
+    on('gamepadconnected', count);
+    on('gamepaddisconnected', () => { count(); if (this.device === 'gamepad') this.away(); });
+    count();
+  }
+
+  // The last device used: 'keyboard' (or mouse), 'gamepad' or 'touch'.
+  get device() { return this._device; }
+  set device(d) { if (d !== this._device) { this._device = d; this.onDevice?.(d); } }
+
+  // While a menu is open it receives 'up' 'down' 'left' 'right' 'confirm' 'back', and poll() reports a rider doing nothing.
+  // Whatever is held when it closes has to be let go first, so choosing "Drop in" with Space does not also jump.
+  get menu() { return this._menu; }
+  set menu(fn) {
+    this.release();
+    this._menu = fn;
+    this.padIgnore = this.padHeld;
+    if (fn) this._watchPad();
+  }
+
+  away() { this.release(); if (!this._menu) this.taps.add('pause'); }
+
+  release() {
+    for (const code in this.stamp) this.stamp[code] = 0;
+    this.keySteer = this.keyPitch = 0;
+    this.blip.jump = this.blip.boost = false;
+    this.taps.clear();
+    this.setTouch(null);
+  }
+
+  // From the on-screen controls: the same shape as poll(), or null when every finger is up. `tap` fires a one-shot.
+  setTouch(state, tap) {
+    const t = this.touch;
+    t.steer = state ? state.steer : 0; t.pitch = state ? state.pitch : 0;
+    t.jump = !!state && state.jump; t.boost = !!state && state.boost; t.grab = state ? state.grab : null;
+    if (tap) this.taps.add(tap);
+    if (state) this.device = 'touch';
+  }
+
+  poll() {
+    const now = performance.now(), dt = Math.min(0.05, (now - this.last) / 1000), out = this.out;
+    this.last = now;
+    out.pressed.clear();
+    if (this.taps.size) { for (const t of this.taps) out.pressed.add(t); this.taps.clear(); }
+    if (this._menu) { out.steer = out.pitch = 0; out.jump = out.boost = false; out.grab = null; return out; }
+
+    this.keySteer = this._ease(this.keySteer, this._pair('left', 'right'), dt);
+    this.keyPitch = this._ease(this.keyPitch, this._pair('down', 'up'), dt);
+    out.steer = this.keySteer; out.pitch = this.keyPitch;
+    out.jump = this._held('jump') > 0 || this.blip.jump; out.boost = this._held('boost') > 0 || this.blip.boost; out.grab = this._keyGrab();
+    this.blip.jump = this.blip.boost = false;
+
+    const t = this.touch;
+    out.steer = larger(out.steer, t.steer); out.pitch = larger(out.pitch, t.pitch);
+    out.jump = out.jump || t.jump; out.boost = out.boost || t.boost; out.grab = out.grab || t.grab;
+
+    const pad = this._pad();
+    if (pad) this._readPad(pad, out);
+    return out;
+  }
+
+  // ---- Keyboard --------------------------------------------------------------------
+  _down(e) {
+    if (e.isComposing) return;
+    // Leave browser shortcuts alone. Shift is a game key, so it does not count as one.
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (this._menu) return this._menuKey(e);
+    this._shift(e);
+    const hold = HOLD[e.code], tap = TAP[e.code];
+    if (!hold && !tap) return;
+    e.preventDefault();          // no page scrolling
+    this.device = 'keyboard';
+    if (hold in STEER) this.wasd = !e.code.startsWith('Arrow');
+    if (e.repeat) return;
+    if (hold) { this.stamp[e.code] = ++this.count; if (hold in this.blip) this.blip[hold] = true; }
+    if (tap) this.taps.add(tap);
+  }
+
+  _up(e) {
+    this._shift(e);
+    // macOS sends no keyup for anything released while Command is down.
+    if (e.key === 'Meta') return this.release();
+    // With both Shifts down, Windows reports only one of them coming up.
+    if (e.key === 'Shift') this.stamp.ShiftLeft = this.stamp.ShiftRight = 0;
+    if (e.code in this.stamp) this.stamp[e.code] = 0;
+  }
+
+  // Shift can come up while another window has the keyboard; every later event says whether it is really down.
+  _shift(e) { if (!e.shiftKey && e.key !== 'Shift') this.stamp.ShiftLeft = this.stamp.ShiftRight = 0; }
+
+  _menuKey(e) {
+    const cmd = MENU[e.code];
+    if (!cmd) { if (e.code === 'KeyM' && !e.repeat) this.taps.add('mute'); return; }
+    e.preventDefault();
+    this.device = 'keyboard';
+    if (e.repeat && (cmd === 'confirm' || cmd === 'back')) return;
+    this._menu(cmd);
+  }
+
+  // When the latest key bound to an action went down, or 0.
+  _held(action) { let at = 0; for (const code in this.stamp) if (HOLD[code] === action && this.stamp[code] > at) at = this.stamp[code]; return at; }
+  _pair(neg, pos) { const a = this._held(neg), b = this._held(pos); return a > b ? -1 : b > a ? 1 : 0; }
+  _keyGrab() {
+    let best = null, at = 0;
+    for (let i = 0; i < 4; i++) { const h = this._held(GRABS[i]); if (h > at) { at = h; best = GRABS[i]; } }
+    return best;
+  }
+  _ease(now, want, dt) {
+    const step = (want === 0 || want * now < 0 ? RELEASE : ATTACK) * dt;
+    return now + clamp(want - now, -step, step);
+  }
+
+  // ---- Gamepad ---------------------------------------------------------------------
+  // Embedded pages may be refused gamepads outright, and that throws.
+  _list() { try { return [...navigator.getGamepads()]; } catch { return []; } }
+  // The pad touched most recently, if there is one.
+  _pad() {
+    if (!this.pads) return null;
+    let best = null;
+    for (const p of this._list()) if (p && p.connected && (!best || p.timestamp > best.timestamp)) best = p;
+    return best;
+  }
+
+  _bits(pad) { let bits = 0; for (let i = 0; i < pad.buttons.length && i < 17; i++) if (pad.buttons[i].pressed || pad.buttons[i].value > 0.4) bits |= 1 << i; return bits; }
+
+  _readPad(pad, out) {
+    const raw = this._bits(pad), fresh = raw & ~this.padHeld;
+    this.padHeld = raw;
+    this.padIgnore &= raw;
+    const bits = raw & ~this.padIgnore, on = (i) => (bits >> i) & 1;
+    let x = pad.axes[0] || 0, y = -(pad.axes[1] || 0);
+    if (Math.hypot(x, y) > 0.3 || raw) this.device = 'gamepad';
+    x = on(PAD.left) ? -1 : on(PAD.right) ? 1 : x;
+    y = on(PAD.down) ? -1 : on(PAD.up) ? 1 : y;
+    out.steer = larger(out.steer, stickSteer(x));
+    out.pitch = larger(out.pitch, stickPitch(x, y));
+    if (on(PAD.jump)) out.jump = true;
+    if (on(PAD.boost)) out.boost = true;
+    for (let i = 0; i < 4; i++) if (on(PAD[GRABS[i]])) out.grab = GRABS[i];
+    if (fresh) for (const [i, tap] of PAD_TAP) if (fresh & (1 << i)) out.pressed.add(tap);
+  }
+
+  // Menus open while the game may not be polling, so they watch the pad themselves.
+  _watchPad() {
+    if (this._watching) return;
+    const look = () => {
+      this._watching = !!this._menu && this.pads > 0;
+      if (!this._watching) return;
+      const pad = this._pad();
+      if (pad) this._padMenu(pad);
+      requestAnimationFrame(look);
+    };
+    this._watching = true;
+    requestAnimationFrame(look);
+  }
+
+  _padMenu(pad) {
+    const raw = this._bits(pad), fresh = raw & ~this.padHeld, nav = this.padNav, now = performance.now();
+    this.padHeld = raw;
+    let cmd = null;
+    for (const [i, c] of PAD_MENU) if (fresh & (1 << i)) cmd = c;
+    // The stick, and a held direction, repeat like a held key.
+    const x = pad.axes[0] || 0, y = pad.axes[1] || 0;
+    const lean = Math.max(Math.abs(x), Math.abs(y)) < 0.55 ? null : Math.abs(x) > Math.abs(y) ? (x > 0 ? 'right' : 'left') : (y > 0 ? 'down' : 'up');
+    if (lean !== nav.cmd) { nav.cmd = lean; nav.at = now + 380; if (lean) cmd = lean; }
+    else if (lean && now > nav.at) { nav.at = now + 130; cmd = lean; }
+    if (!cmd) return;
+    this.device = 'gamepad';
+    this._menu(cmd);
+  }
+}
