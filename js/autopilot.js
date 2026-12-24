@@ -15,6 +15,9 @@ const HORIZON = 1.9, SLICE = 0.1, SLICES = Math.round(HORIZON / SLICE);
 const SIDESTEPS = [0, -1.4, 1.4, -2.8, 2.8, -4.4, 4.4, -6.4, 6.4, -9, 9];
 const WAYS_BACK = [0.4, 0.65, 0.85, 1, 1.2, 1.45]; // when far off the line: ways of working back to it, as a share of how far off
 const MAX_NEAR = 160;       // obstacles considered at once
+// Boost: how much of the meter, how many seconds of open run and how little speed it takes to light one. Once lit it burns
+// for at least so long, and then until it is going fast enough or something is close.
+const BURN = { meter: 0.5, open: 3.2, below: 30, least: 0.7, until: 35, close: 1.2 };
 // What to throw, as [half turns, whole flips]. Sized to the air available when the time comes.
 const MENU = [
   [1, 0], [2, 0], [2, 0], [3, 0], [4, 0], [4, 0], [5, 0], [6, 0],
@@ -44,6 +47,7 @@ export class Autopilot {
   reset() {
     this.steer = 0; this.stickX = this.stickY = 0; this.sidestep = 0; this.think = 0; this.trick = null; this.lastD = -1e3; this.was = '';
     this.miss = this.late = 0; this.landedAt = 0; this.idleJump = 0;
+    this.open = 0; this.steady = false; this.burning = 0; // seconds of clear run ahead, going straight, seconds into a boost
     this.planLine();
   }
 
@@ -78,7 +82,10 @@ export class Autopilot {
         let best = rails[i];
         const before = picks.filter((p) => p.d < best.d).sort((a, b) => b.d - a.d)[0];
         const here = before && best.d - before.to < 110 ? before.x1 ?? before.x : w.lineX(best.d);
-        while (i + 1 < rails.length && rails[i + 1].d - best.d < 14) { i++; if (Math.abs(rails[i].x - here) < Math.abs(best.x - here)) best = rails[i]; }
+        while (i + 1 < rails.length && rails[i + 1].d - best.d < 14) {
+          i++;
+          if (Math.abs(rails[i].x - here) < Math.abs(best.x - here)) best = rails[i];
+        }
         if (best.d < last + 8 || Math.abs(best.x - here) > (best.q.kind === 'log' ? 5 : 12) || (best.q.kind === 'log' && r() < 0.25)) continue;
         picks.push({ kind: 'rail', d: best.d, x: best.x, x1: best.x1, from: best.d - 9, to: best.end });
         last = best.end;
@@ -125,6 +132,7 @@ export class Autopilot {
     if (R.mode === 'ground') this.ride(R, dt);
     else if (R.mode === 'air') this.fly(R, dt);
     else if (R.mode === 'grind') this.slide(R);
+    o.boost = this.tricks && this.burn(R, dt);
     if (R.mode !== this.was) {
       if (this.was === 'air') this.landedAt = R.time;
       if (R.mode !== 'air') { this.trick = null; this.idleJump = 0; }
@@ -143,16 +151,33 @@ export class Autopilot {
     // What is coming up?
     let next = null;
     for (const p of this.picks) if (p.d > R.d - 1) { next = p; break; }
-    const gap = next ? next.d - R.d : 1e3, secs = gap / v, { glade, gladeEnd } = this.world.plan.marks;
+    const gap = next ? next.d - R.d : 1e3, secs = gap / v, { glade, gladeEnd, finish } = this.world.plan.marks;
     const trees = R.d > glade - 60 && R.d < gladeEnd - 30, straight = Math.abs(this.sidestep) < 0.1 && Math.abs(o.steer) < 0.35;
+    this.steady = straight; this.open = trees ? 0 : Math.min(gap, (R.d < glade ? glade - 60 : finish) - R.d) / v;
     if (!trees && straight && secs > 0.9) o.pitch = 0.85;           // tuck where it is open
     if (trees && v > 27) o.pitch = -0.35;
     if (this.tricks) {
-      o.boost = R.boost > (R.boosting ? 0.03 : 0.5) && !trees && straight && secs > 2.6 && v < 33;
       const lined = next && next.kind === 'lip' && secs < 0.85 && Math.abs(this.lineAt(next.d) - R.pos[0]) < 5;
       if (lined && !this.idleJump) this.sendIt(R, next, gap, v);
       else { if (!this.idleJump) this.trick = null; this.flourish(R, secs, trees, straight); }
     }
+  }
+
+  // Boost the way a thumb does: a proper burn or none at all. Once lit it is seen through, unless there is braking to do,
+  // something to dodge or a landing to save.
+  burn(R, dt) {
+    const a = R.air, flying = R.mode === 'air';
+    const off = Math.max(Math.abs(wrapPi(a.flip)), Math.abs(wrapPi(2 * a.spin)) / 2); // how far from a good way to land
+    const trouble = flying ? a.eta < 0.45 && off > 0.7
+      : R.mode !== 'ground' || !this.open || this.out.pitch < -0.1 || Math.abs(this.sidestep) > 1.5;
+    if (this.burning) {
+      this.burning += dt;
+      const enough = this.burning > BURN.least && (R.speed > BURN.until || this.open < BURN.close);
+      if (enough || trouble || R.boost <= 0) this.burning = 0;
+    } else if (!flying && !trouble && this.steady && this.open > BURN.open && R.boost > BURN.meter && R.speed < BURN.below) {
+      this.burning = dt;
+    }
+    return this.burning > 0;
   }
 
   // Load up, wind up, and let go at the lip.
@@ -178,7 +203,8 @@ export class Autopilot {
     const fading = R.combo.timer > 0 && R.combo.timer < 0.85 && R.time - this.landedAt > 0.4;
     if (!trees && straight && fading && secs > 3.4 && R.speed > 18 && this.rand() < 0.04 && this.clearAhead(R, 0.6, 2.6, 4)) {
       this.idleJump = 1; this.popAt = R.time + 0.6;
-      this.trick = { half: this.rand() < 0.5 ? 1 : 2, flips: 0, dir: this.rand.sign(), grab: this.rand() < 0.5 ? this.rand.pick(['indy', 'melon', 'mute']) : null };
+      const half = this.rand() < 0.5 ? 1 : 2, dir = this.rand.sign();
+      this.trick = { half, flips: 0, dir, grab: this.rand() < 0.5 ? this.rand.pick(['indy', 'melon', 'mute']) : null };
     }
   }
 
@@ -194,10 +220,15 @@ export class Autopilot {
 
   chooseTrick(air) {
     const r = this.rand, room = air - lerp(0.75, 0.42, this.skill);
-    const time = ([h, f]) => Math.max(h ? h * Math.PI / (RIDE.spin * (f ? 0.86 : 1)) + 0.12 : 0, f ? f * TAU / (RIDE.flip * (h ? 0.9 : 1)) + 0.12 : 0);
+    const spinning = (h, f) => (h ? h * Math.PI / (RIDE.spin * (f ? 0.86 : 1)) + 0.12 : 0); // a cork turns a little slower each way
+    const flipping = (h, f) => (f ? f * TAU / (RIDE.flip * (h ? 0.9 : 1)) + 0.12 : 0);
+    const time = ([h, f]) => Math.max(spinning(h, f), flipping(h, f));
     const fits = MENU.filter((m) => time(m) < room).sort((a, b) => time(b) - time(a));
     const pick = fits.length ? fits[Math.floor(Math.pow(r(), lerp(1, 1.5, this.skill)) * fits.length)] : [0, 0];
-    return { half: pick[0], flips: pick[1] * (r() < 0.7 ? 1 : -1), dir: r.sign(), grab: r() < 0.8 ? r.pick(['indy', 'melon', 'mute', 'tail']) : null };
+    return {
+      half: pick[0], flips: pick[1] * (r() < 0.7 ? 1 : -1), dir: r.sign(),
+      grab: r() < 0.8 ? r.pick(['indy', 'melon', 'mute', 'tail']) : null,
+    };
   }
 
   // --- Air ------------------------------------------------------------------------------------------

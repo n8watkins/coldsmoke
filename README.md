@@ -14,6 +14,7 @@ a terrain park with kickers and rails, a jump over a crevasse, and the ride home
 
 Spin, flip, grab and slide rails to build a combo, and pass close to trees to stretch it. Land it to bank the points; crash and they are gone.
 Every seed is a different mountain with its own name, and each can be ridden at first light, on a bluebird day or under the northern lights.
+There are medals to win and four outfits to win them in, and the biggest jump of every run is played back at the end.
 
 ![Powder hanging in the trees](docs/glades.jpg)
 
@@ -55,5 +56,5 @@ Then open http://localhost:8080. Useful extras in the address: `?seed=42`, `?con
 The parts that need no graphics have tests:
 
 ```bash
-node --test tests/
+node --test
 ```

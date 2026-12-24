@@ -77,11 +77,11 @@ function ride(w, control, limit) {
   const bus = new Bus(), ph = new Physics(w, bus), R = ph.state, dt = 1 / FPS;
   const run = {
     finished: false, broken: false, time: limit, score: 0, medal: null,
-    crashes: [], airs: [], landed: 0, fell: 0, nears: 0, grinds: 0,
+    crashes: [], airs: [], burns: [], landed: 0, fell: 0, nears: 0, grinds: 0,
     floor: 0, stuck: 0,  // the longest time lying in the snow, and without getting 10 m further down
     twitch: [], hop: [], // frame to frame changes of turn rate and of climb rate, on plain snow
   };
-  let from = null, results = null, calm = 9;
+  let from = null, results = null, calm = 9, lit = 0;
   const under = () => { // which kicker are we on the lip of?
     const k = w.kickers.find((q) => Math.abs(-q.z - R.d) < 8 && Math.abs(q.x - R.pos[0]) < q.w / 2 + 1);
     return k ? (k.mega ? 'mega' : k.tone ? 'large' : 'small') : 'other';
@@ -91,6 +91,8 @@ function ride(w, control, limit) {
   bus.on('crash', (e) => { run.crashes.push(`${e.what} at ${R.d.toFixed(0)}`); if (e.what === 'ground') run.fell++; });
   bus.on('near', () => run.nears++);
   bus.on('grindStart', () => run.grinds++);
+  bus.on('boostStart', () => { lit = R.time; });
+  bus.on('boostEnd', () => run.burns.push(R.time - lit));
   bus.on('finish', (e) => { results = e; });
   for (const e of ['takeoff', 'land', 'crash', 'respawn', 'grindStart', 'grindEnd', 'brush', 'pop']) bus.on(e, () => { calm = 0; });
 
@@ -206,6 +208,14 @@ else {
       assert(air.length >= 5);
       const [short, long] = [quantile(air, 0.1), quantile(air, 0.9)];
       assert(short > lo && long < hi, `${from}: ${short.toFixed(2)} to ${long.toFixed(2)} s`);
+    }
+  });
+
+  test('a boost is a burn, not a flutter', () => {
+    for (const who of ['trickster', 'human', 'boost']) {
+      const burns = of(who).flatMap((r) => r.burns), short = burns.filter((s) => s < 0.3).length;
+      assert(burns.length >= of(who).length, `${who} hardly ever boosts`);
+      assert(short <= burns.length * 0.08, `${who}: ${short} of ${burns.length} boosts were over in under 0.3 s`);
     }
   });
 

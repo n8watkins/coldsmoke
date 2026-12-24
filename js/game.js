@@ -316,7 +316,7 @@ export class Game {
         if (this.replay.best && !this.replay.play(t, (name, e) => this.demoBus.emit(name, e))) { this.replay.rewind(); this.R = this.replay.R; this.fresh(); this.cinema.cover(this.replay); }
       } else {
         this.ride.step(this.bot ? this.pilot.control(R, t) : keys, t);
-        if (!this.over) this.replay.update(R, t); else if ((this.over += dt) > 3.1) { this.results(); }
+        if (!this.over) this.replay.update(R, t); else if ((this.over += dt) > 3.6) { this.results(); }
       }
       this.rider.update(this.R, t, this.world);
       this.trails.update(this.R, t, this.world);

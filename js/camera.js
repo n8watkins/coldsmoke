@@ -86,8 +86,15 @@ export class Chase {
     this.place = cut ? place : damp(this.place, place, 2.4, dt);
     const half = this.fov * DEG * 0.5;
     let pitch = Math.atan2(dy, dist) + Math.atan(this.place * Math.tan(half));
+    // In a big air, tilt down to keep the landing in the picture, for that is what the player is timing, but never so far that
+    // the rider leaves the upper middle of it.
+    if (flying && R.air.big) {
+      const [lx, ly, lz] = R.air.landing, see = Math.atan2(ly - y, Math.hypot(lx - px, lz - pz)) + Math.atan(0.78 * Math.tan(half));
+      pitch = Math.min(pitch, Math.max(see, Math.atan2(dy, dist) - Math.atan(0.34 * Math.tan(half))));
+    }
     pitch = clamp(pitch, -58 * DEG, 24 * DEG);
-    this.pitch = cut ? pitch : damp(this.pitch, pitch, 9, dt);
+    this.ease = cut ? 9 : damp(this.ease, flying ? 3.2 : 9, flying ? 20 : 2.5, dt);
+    this.pitch = cut ? pitch : damp(this.pitch, pitch, this.ease, dt);
     const aim = Math.atan2(dx, -dz);
 
     // Edge lean, landing thump, and a trace of vibration at speed.

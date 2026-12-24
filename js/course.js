@@ -110,7 +110,7 @@ export function planCourse(seed) {
   put(36, 20); put(j(180, 10), 28.5);
   put(58, 12);
   const mega = d;
-  kickers.push({ d: mega, u: 0, w: 17, len: 21, lip: 9, tone: 2, mega: true });
+  kickers.push({ d: mega, u: 0, w: 21, len: 21, lip: 9, tone: 2, mega: true });
   put(26, 7); put(136, 33.5); put(46, 24); put(56, 15);
   calm.push([mega - 110, mega + 250]);
   zones.push({ name: 'The gap', d0: parkEnd, d1: mega + 200 });

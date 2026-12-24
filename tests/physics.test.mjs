@@ -102,6 +102,19 @@ test('boost pushes hard, runs out and tops out', () => {
   assert.equal(a.count('boostStart'), 1); assert.equal(a.count('boostEnd'), 1);
 });
 
+test('holding boost with an empty meter waits for a proper burn, pressing it again takes what there is', () => {
+  const a = rider(slope(20)); let since = 0, shortest = 9, lit = 0;
+  a.R.boost = 0;
+  a.go(20, (R, t) => { // a near miss every second or so, the first a second after the key goes down
+    if (t > 0 && Math.floor(t) !== Math.floor(t - 1 / 60)) R.boost = Math.min(1, R.boost + 0.07);
+    if (R.boosting) since += 1 / 60; else { if (since) { shortest = Math.min(shortest, since); lit++; } since = 0; }
+    return { boost: true };
+  });
+  assert(lit >= 3, `lit ${lit} times`); assert(shortest > 0.4, `sputters: ${shortest.toFixed(2)} s`);
+  const b = rider(slope(20)); b.R.boost = 0.07; b.go(0.1, { boost: true });
+  assert.equal(b.count('boostStart'), 1);
+});
+
 test('turns are quick when slow and long when fast, and right is right', () => {
   for (const [speed, want] of [[8, 1.5], [22, 0.95], [32, 0.75]]) for (const way of [1, -1]) {
     const a = rider(slope(20), { speed });
@@ -230,9 +243,15 @@ test('upside down is a crash, soon over and sooner if you ask', () => {
 
 // --- Things to hit -------------------------------------------------------------------------------
 test('trees: square on is a crash, a clip is a wobble, a near miss is worth something', () => {
+  let jerk = 0; // the most the board has turned in one frame
   const past = (offset, start = {}, ...tree) => {
-    const a = rider(slope(20, { trees: [[offset, 40, ...tree]] }), { speed: 22, ...start });
-    a.reckless(); a.go(1.5);
+    const a = rider(slope(20, { trees: [[offset, 40, ...tree]] }), { speed: 22, ...start }); let q = null;
+    a.reckless(); jerk = 0;
+    a.go(1.5, (R) => {
+      if (q) jerk = Math.max(jerk, 2 * Math.acos(Math.min(1, Math.abs(q.reduce((s, c, i) => s + c * R.q[i], 0)))));
+      q = R.q.slice();
+      return REST;
+    });
     return a;
   };
   const body = trunkRadius(15) + 0.22;
@@ -241,6 +260,7 @@ test('trees: square on is a crash, a clip is a wobble, a near miss is worth some
   a = past(body * 0.9);
   assert.equal(a.count('crash'), 0); assert(a.count('brush') >= 1);
   assert(a.R.speed > 16 && Math.abs(a.R.heading) < 0.4, 'knocked aside, not turned round');
+  assert(jerk < 0.1, `the board snaps round by ${jerk.toFixed(2)} rad`);
   a = past(body + 0.9);
   assert.equal(a.count('near'), 1); assert.equal(a.count('brush'), 1); assert.equal(a.heard('near')[0].side, 1);
   between(a.heard('near')[0].dist, 0.6, 1.2, 'metres of daylight');
@@ -374,11 +394,16 @@ test('take the big ramp at 17 m/s or more and you always clear the gap', () => {
     const f = hit(mega, speed);
     assert(!f.crashed && f.d > far + 5, `${speed} m/s: ${(f.d - far).toFixed(0)} m past the far side`);
   }
-  for (const speed of [20, 25]) for (const side of [-1, 1]) for (const angle of [8, 20]) { // and off its shoulder, at an angle
-    const { x, z, fx, fz } = mega, yaw = facing(mega) + side * angle * DEG;
-    const a = rider(w, { x: x - fx * 5 - fz * side * 5, d: -z - 5, yaw, speed });
-    a.go(6, () => (a.count('land') ? null : REST));
-    assert.equal(a.count('crash'), 0, `${speed} m/s, ${angle} degrees off`); assert(a.R.d > far);
+  // And off its shoulder, at an angle, or jumping much too early: so many metres before the lip, so many off the middle.
+  for (const [back, off, angle, pop] of [[5, 5, 8], [6, 8, 20], [9, 7, 15], [20, 0, 25, 1], [18, 5, 15, 0.3], [10, 0, 0, 1], [3, 9, 20, 1]]) {
+    for (const speed of [20, 25]) for (const side of [-1, 1]) {
+      const { x, z, fx, fz } = mega, yaw = facing(mega) + side * angle * DEG;
+      const a = rider(w, { x: x - fx * back - fz * side * off, d: -(z - fz * back), yaw, speed });
+      if (pop) { a.ph.queued = { charge: pop, perfect: false, t: 0 }; a.ph.pop(); }
+      a.go(6, (R) => (R.d > far + 20 ? null : REST));
+      assert.equal(a.count('crash'), 0, `${speed} m/s, ${back} m early, ${angle} degrees off${pop ? ', popped' : ''}`);
+      assert(a.R.d > far + 20);
+    }
   }
 });
 
@@ -398,10 +423,11 @@ test('ramps have sides, and they are kind to you', () => {
     const yaw = facing(k) - side * angle * DEG, half = side * k.w / 2;
     const wall = [k.x - k.fx * 2.5 - k.fz * half, k.z - k.fz * 2.5 + k.fx * half];
     const a = rider(w, { x: wall[0] - Math.sin(yaw) * 9, d: -(wall[1] + Math.cos(yaw) * 9), yaw, speed: 22 });
-    let [x, y, z] = a.R.pos;
-    a.go(1, ({ pos, speed }) => {
+    let [x, y, z] = a.R.pos, [vx, , vz] = a.R.vel;
+    a.go(1, ({ pos, vel, speed }) => {
       assert(pos[1] - y < 0.35 && Math.hypot(pos[0] - x, pos[2] - z) < speed / 60 + 0.12, 'thrown about by the side of a ramp');
-      [x, y, z] = pos;
+      assert(Math.hypot(vel[0] - vx, vel[2] - vz) < 4, 'a thud, not a curve');
+      [x, y, z] = pos; [vx, , vz] = vel;
       return z < k.z ? null : { steer: side };
     });
     assert.equal(a.count('crash'), 0);
@@ -412,6 +438,21 @@ test('fall in the crevasse and you are fished out on the far side', () => {
   const { gap } = plan, x = gap.x + 20, a = rider(w, { x, d: gap.edge(x)[0] - 14, speed: 14 });
   a.go(6, () => (a.count('respawn') ? null : REST));
   assert.equal(a.heard('crash')[0]?.what, 'gap'); assert(a.R.d > gap.edge(gap.x)[1]);
+});
+
+test('you make it across or you do not: the crevasse is never a landing', () => {
+  const { gap } = plan; let over = 0, under = 0;
+  for (let u = -24; u <= 24; u += 4) for (let speed = 12; speed <= 30; speed += 1.5) for (const pop of [false, true]) {
+    if (Math.abs(gap.x + u - mega.x) < mega.w / 2 + 1) continue; // off the bare edge, beside the ramp
+    const x = gap.x + u, edge = gap.edge(x)[0], a = rider(w, { x, d: edge - 12, speed }); let landed = -9;
+    a.go(5, (R) => {
+      if (a.count('land')) landed = landed < 0 ? 0 : landed + 1;
+      return a.count('crash') || R.d > gap.d1 + 12 ? null : { jump: pop && R.d < edge - 1 };
+    });
+    if (a.count('crash')) under++; else over++;
+    assert(!a.count('crash') || !a.count('land') || landed > 20, `clean down on the floor of it at ${speed} m/s`);
+  }
+  assert(over > 20 && under > 40, `${over} over, ${under} in`);
 });
 
 test('lift towers are solid', () => {
@@ -426,9 +467,15 @@ test('stray off the mountain and you are put back on the run', () => {
 });
 
 test('hold a key against the wall of the couloir and you still keep moving', () => {
-  for (const pitch of [0, -1]) {
-    const a = rider(w, { d: 700, speed: 12 }); let d = a.R.d, wait = 0, most = 0;
-    a.go(60, (R) => { if (R.d > d + 10) { d = R.d; wait = 0; } else most = Math.max(most, wait += 1 / 60); return { steer: 1, pitch }; });
-    assert(most < 8, `${most.toFixed(1)} s in one place`);
+  let crawling = 0;
+  for (const steer of [-1, 1]) for (const pitch of [0, -1]) {
+    const a = rider(w, { d: 700, speed: 12 }); let d = a.R.d, wait = 0;
+    a.go(60, (R) => {
+      if (R.d > d + 10) { d = R.d; wait = 0; } else wait += 1 / 60;
+      assert(wait < 8, `${wait.toFixed(1)} s in one place`);
+      if (R.mode === 'ground' && R.speed < 2.5) crawling += 1 / 60;
+      return { steer, pitch };
+    });
   }
+  assert(crawling < 7, `${crawling.toFixed(1)} s out of four minutes at a crawl`);
 });

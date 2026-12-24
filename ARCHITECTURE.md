@@ -169,7 +169,7 @@ From the plan: `plan.gap.edge(x)` gives `[uphill lip d, downhill lip d, depth]` 
 
 ## Tests and tools
 
-`node --test tests/` checks the parts that need no graphics: the mountain, the ride, tricks and scoring, the replay, the governor.
+`node --test` checks the parts that need no graphics: the mountain, the ride, tricks and scoring, the replay, the governor.
 
 The rest drive headless Chromium (Playwright). Its graphics are done in software, so they are slow, and nothing they time says much about a real GPU.
 
