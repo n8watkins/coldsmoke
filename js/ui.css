@@ -129,9 +129,8 @@ kbd svg { width: .72em; height: .72em; margin: -.14em -.1em 0; fill: currentColo
 .slide::-moz-range-track { background: none; }
 
 /* A failed shader brings its whole log along: that scrolls on its board, so the button stays in reach. */
-.trouble .board { flex: 0 1 auto; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; touch-action: pan-y; overflow-wrap: anywhere;
+.trouble > div.board { flex: 0 1 auto; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; touch-action: pan-y; overflow-wrap: anywhere;
   padding: calc(14 * var(--u)) calc(20 * var(--u)) calc(12 * var(--u)); font-size: max(13px, 18 * var(--u)); line-height: 1.35; -webkit-user-select: text; user-select: text; pointer-events: auto; }
-.trouble > :not(.board) { flex: none; }
 .trouble p { margin: 0; text-wrap: balance; }
 .trouble summary { margin-top: calc(10 * var(--u)); width: max-content; font-size: max(13px, 15 * var(--u)); text-decoration: underline; text-underline-offset: .2em; cursor: pointer; }
 .trouble pre { margin: calc(8 * var(--u)) 0 0; font: max(11px, 12 * var(--u))/1.45 ui-monospace, Menlo, Consolas, monospace; white-space: pre-wrap; }
