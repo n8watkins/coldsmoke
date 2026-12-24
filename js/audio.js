@@ -8,7 +8,7 @@
 //   6  Mountain      wind, board, rails, boost and one-shots
 //   7  GameAudio     the class the game talks to
 //
-// Nothing below section 7 cares whether its context is live or offline, so dev/audio.html can render a
+// Sections 3 to 6 do not care whether their context is live or offline, so dev/audio.html can render a
 // whole run faster than real time and we can measure the mix instead of guessing at it.
 import { clamp, sat, lerp, smooth, damp, rng, TAU } from './math.js';
 
@@ -197,9 +197,9 @@ const BASS = {
 // Chopped keys, and how loud a stab is.
 const STAB = 1.45;
 const COMPS = {
-  fall:  ['7..5..7...6.5...', '7..5..7.5...6..4'].map(hits),
-  lift:  ['7.....6...7.....', '..6...7...6..5..'].map(hits),
-  glade: ['..6..4..7.....5.', '6..5...6....5.4.'].map(hits),
+  fall:   ['7..5..7...6.5...', '7..5..7.5...6..4'].map(hits),
+  lift:   ['7.....6...7.....', '..6...7...6..5..'].map(hits),
+  glade:  ['..6..4..7.....5.', '6..5...6....5.4.'].map(hits),
   sparse: ['6.........5.....', '......5.........'].map(hits),
 };
 
@@ -604,7 +604,7 @@ const RECIPES = {
   brk: { len: 2 * BAR, ch: 2, make(p) {
     const out = p.hp(150, 0.6, p.lp(10500, 0.4)), squash = p.comp(-26, 8, 6, 0.004, 0.09, p.drive(1.6, out));
     const dry = p.amp(0.9, squash), wet = p.room(0.32, p.amp(0.10, squash));
-    const both = p.amp(1); both.disconnect(); both.connect(dry); both.connect(wet);
+    const both = p.amp(1, dry); both.connect(wet);
     const play = {
       K(v) {
         p.osc('sine', [[0, 190], [0.02, 95], [0.16, 58]], [[0, 0], [0.002, v], [0.05, v * 0.6], [0.17, 0]], both);
@@ -799,7 +799,7 @@ const RECIPES = {
 const seedOf = (name) => { let h = 7; for (const c of name) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h >>> 0; };
 
 class Bank {
-  constructor(rate) { this.rate = rate; this.raw = rawNoise(rate); this.got = {}; this.turn = {}; }
+  constructor(rate) { this.rate = rate; this.raw = rawNoise(rate); this.got = {}; this.turn = {}; this.since = this.gap = 0; }
 
   // Rendered on the browser's own threads, a few at a time, in the order given.
   async load(names) {
@@ -811,13 +811,21 @@ class Bank {
     if (spec.profile) {
       for (const root of spec.roots) {
         takes.push({ root, loop: true, buf: ensemble(hz(root), spec.profile, seed + root) });
-        await new Promise((ok) => setTimeout(ok)); // breathe: this part is on the main thread
+        await this.breathe();
       }
       return takes;
     }
     if (spec.roots) return Promise.all(spec.roots.map(async (root) => ({ root, loop: !!spec.loop, buf: await this.render(spec, seed + root, hz(root)) })));
     for (let i = 0; i < (spec.variants || 1); i++) takes.push({ root: 0, loop: !!spec.loop, buf: await this.render(spec, seed + i) });
     return takes;
+  }
+  // Ensembles are made on the main thread, so let the page draw in between. On a slow page every breath costs a whole
+  // frame, so there they come further apart, or it would be a long wait for the music.
+  async breathe() {
+    const now = performance.now();
+    if (now - this.since < this.gap / 4) return;
+    await new Promise((ok) => setTimeout(ok));
+    this.since = performance.now(); this.gap = this.since - now;
   }
   async render({ len, ch, make, loop }, seed, f) {
     const { rate } = this, n = Math.round(len * rate), fold = loop === 'exact' ? n : loop ? Math.round(0.4 * rate) : 0;
@@ -881,8 +889,8 @@ class Hall {
       for (let i = 0; i < n; i++) { const x = i / n; d[i] = (r() * 2 - 1) * Math.min(1, x * 9) * (1 - x) ** 1.5 * (r() < 0.25 + x ? 1 : 0.15); }
     }
     this.out = p.amp(1, to);
-    const cloud = ctx.createConvolver(), split = ctx.createChannelSplitter(2), out = ctx.createChannelMerger(2), mix = p.amp(-2 / 8);
-    mix.disconnect(); cloud.buffer = burst; cloud.connect(split); cloud.connect(p.amp(0.5, this.out)); out.connect(this.out);
+    const cloud = ctx.createConvolver(), split = ctx.createChannelSplitter(2), out = ctx.createChannelMerger(2), mix = ctx.createGain();
+    mix.gain.value = -2 / 8; cloud.buffer = burst; cloud.connect(split); cloud.connect(p.amp(0.5, this.out)); out.connect(this.out);
     this.in = p.hp(170, 0.5, cloud);
     // Half of the lines drift, some up while others go down, so the tail never settles into ringing at one pitch.
     const lfo = ctx.createOscillator(), sway = [0.0006, -0.0005].map((x) => { const g = ctx.createGain(); g.gain.value = x; lfo.connect(g); return g; });
@@ -916,7 +924,8 @@ class Mixer {
     // Master: glue, limiter, then a soft ceiling at -1.2 dBFS that nothing gets past.
     // Compressor nodes add make-up gain of their own; the trims take it back out.
     this.out = p.amp(1);
-    const ceiling = p.shaper((x) => { const a = Math.abs(x), k = 0.62, top = 0.87; return Math.sign(x) * (a < k ? a : k + (top - k) * Math.tanh((a - k) / (top - k))); }, this.out, 2);
+    const knee = 0.62, top = 0.87, bend = (a) => (a < knee ? a : knee + (top - knee) * Math.tanh((a - knee) / (top - knee)));
+    const ceiling = p.shaper((x) => Math.sign(x) * bend(Math.abs(x)), this.out, 2);
     const limit = p.comp(-7, 0, 20, 0.001, 0.07, p.amp(dB(-1.2), ceiling));
     this.master = p.comp(-17, 10, 2, 0.018, 0.2, p.amp(dB(-3.2), limit));
     this.mute = knob(this.out.gain, 0.015);
@@ -931,7 +940,7 @@ class Mixer {
     this.echo = p.hp(420, 0.5, L);
     L.connect(p.amp(0.62, R)); R.connect(p.amp(0.5, p.lp(3600, 0.4, L)));
     this.mVerb = p.amp(1, this.verb); this.mEcho = p.amp(1, this.echo); this.sVerb = p.amp(1, this.verb); this.sEcho = p.amp(1, this.echo);
-    this.wash = p.amp(1, this.mVerb);
+    this.wash = p.amp(1, this.mVerb); // opens up when the rider does
 
     // Music: everything with weight goes through `tape` (which can grind to a halt) and `lid` (which shuts in the air).
     this.stage = p.amp(1, this.music);
@@ -951,9 +960,14 @@ class Mixer {
     this.bell = at('bell', this.tape); this.pluck = at('pluck', this.tape); this.arp = at('arp', this.tape);
     this.flicker = [p.pan(-0.5, this.arp), p.pan(0.5, this.arp)]; // the arpeggio's two sides
     this.halo = at('halo', this.music); // never filtered: this is the light above the clouds
-    const send = (from, verb, echo, v = this.wash, e = this.mEcho) => { if (verb) from.connect(p.amp(dB(verb), v)); if (echo) from.connect(p.amp(dB(echo), e)); };
+    // How much of each goes to the hall and to the echo, in dB.
+    const send = (from, verb, echo, v = this.wash, e = this.mEcho) => {
+      if (verb) from.connect(p.amp(dB(verb), v));
+      if (echo) from.connect(p.amp(dB(echo), e));
+    };
     send(this.snare, -17); send(this.ghost, -14); send(this.rim, -10, -14); send(this.crash, -14); send(this.impact, -14);
-    send(this.padCut, -20); send(this.comp, -24, -26); send(this.voice, -8, -12); send(this.bell, -9, -5); send(this.pluck, -12, -8); send(this.arp, -8, -4); send(this.halo, -2, -8);
+    send(this.padCut, -20); send(this.comp, -24, -26); send(this.voice, -8, -12); send(this.halo, -2, -8);
+    send(this.bell, -9, -5); send(this.pluck, -12, -8); send(this.arp, -8, -4);
 
     // Mountain.
     this.wind = at('wind', this.sfx); this.board = at('board', this.sfx); this.grind = at('grind', this.sfx); this.boost = at('boost', this.sfx);
@@ -1027,6 +1041,7 @@ class Band {
     if (this.pending) { this.jump(this.pending); this.pending = null; }
     else if (this.pos / 16 >= this.cutAt) this.jump(this.sec.then || this.follow());
   }
+  // `drop` remembers that the last section ended in silence, which the next one has to answer with a bang.
   jump(name) { this.drop = this.sec.gap; this.name = name; this.sec = SECTIONS[name]; this.pos = 0; this.enter(); }
   // What this part of the mountain wants next. A landing asks for something big, and never what is already playing.
   follow(drop) {
@@ -1048,6 +1063,7 @@ class Band {
   }
   // Tear up what is already written from `t` on and start `name` there, on a downbeat.
   rebar(t, name) {
+    const { mix } = this;
     this.past = this.past.filter((b) => b.t < t);
     for (const v of this.voices) {
       if (v.free) continue;
@@ -1055,8 +1071,8 @@ class Band {
       else if (v.held && v.end > t) this.release(v, t, 0.05);
     }
     this.pads.length = 0;
-    for (const q of [this.subAmp.gain, this.osc.frequency, this.mix.duckBass.gain, this.mix.duckPad.gain, this.mix.drumCut.frequency, this.mix.padCut.frequency, this.mix.reeseCut.frequency]) q.cancelScheduledValues(t);
-    this.subAmp.gain.setTargetAtTime(0, t, 0.01); this.mix.duckBass.gain.setTargetAtTime(1, t, 0.01); this.mix.duckPad.gain.setTargetAtTime(1, t, 0.01);
+    for (const n of [this.osc, mix.drumCut, mix.padCut, mix.reeseCut]) n.frequency.cancelScheduledValues(t);
+    for (const [n, rest] of [[this.subAmp, 0], [mix.duckBass, 1], [mix.duckPad, 1]]) { n.gain.cancelScheduledValues(t); n.gain.setTargetAtTime(rest, t, 0.01); }
     this.changes = this.changes.filter((c) => c.t < t);
     this.t = t; this.pending = null; this.jump(name);
   }
@@ -1081,11 +1097,14 @@ class Band {
     if (s.loop) { src.loop = true; from = this.r() * s.buf.duration; }
     src.start(t, from);
     const v = { src, g, out, t, free, end: s.loop ? Infinity : t + (s.buf.duration - from) / k, held: s.loop || hold !== undefined };
-    if (hold !== undefined) { g.gain.setTargetAtTime(0, t + Math.max(hold, attack), release); v.end = t + Math.max(hold, attack) + release * 7; src.stop(v.end); }
+    if (hold !== undefined) { const off = t + Math.max(hold, attack); g.gain.setTargetAtTime(0, off, release); v.end = off + release * 7; src.stop(v.end); }
     this.voices.push(v);
     return v;
   }
-  hit(name, t, vel, to = this.mix[name], o) { this.play(name, undefined, t, vel ** 1.4 * this.r.range(0.92, 1.05), to, { rate: this.r.range(0.985, 1.015), ...o }); }
+  // A drum: no two are quite as hard, or quite the same size.
+  hit(name, t, vel, to = this.mix[name], o) {
+    this.play(name, undefined, t, vel ** 1.4 * this.r.range(0.92, 1.05), to, { rate: this.r.range(0.985, 1.015), ...o });
+  }
 
   // Filtered noise from one place to another, for risers and falls.
   sweep(t, len, f0, f1, g0, g1, to = this.mix.impact) {
@@ -1131,9 +1150,10 @@ class Band {
     const { pad: lush = 1, loud = 1, root } = this.sec;
     for (const v of this.pads) this.release(v, t, 0.16 * lush);
     this.pads.length = 0;
-    c.pad.forEach((m, i) => { const v = this.play('pad', m, t, (0.36 - i * 0.03) * loud, this.mix.pad, { attack: 0.09 * lush ** 4, dear: true }); if (v) this.pads.push(v); });
-    if (root) { const v = this.play('pad', c.bass + 12, t, root * loud, this.mix.pad, { attack: 0.3 }); if (v) this.pads.push(v); }
-    if (this.on.choir) c.pad.slice(1, 4).forEach((m) => { const v = this.play('voice', m + 12, t, 0.09, this.mix.voice, { attack: 0.5 }); if (v) this.pads.push(v); });
+    const add = (v) => { if (v) this.pads.push(v); };
+    c.pad.forEach((m, i) => add(this.play('pad', m, t, (0.36 - i * 0.03) * loud, this.mix.pad, { attack: 0.09 * lush ** 4, dear: true })));
+    if (root) add(this.play('pad', c.bass + 12, t, root * loud, this.mix.pad, { attack: 0.3 }));
+    if (this.on.choir) for (const m of c.pad.slice(1, 4)) add(this.play('voice', m + 12, t, 0.09, this.mix.voice, { attack: 0.5 }));
   }
 
   drums(s, t) {
@@ -1144,13 +1164,17 @@ class Band {
     const pick = (k) => (on[k] ? (fill && fill[k] ? fill[k][s] : g[k]?.[i]) || 0 : 0);
     const k = pick('kick'), sn = pick('snare'), gh = pick('ghost'), h = pick('hat'), o = pick('open'), r = pick('ride'), rim = pick('rim');
     if (k) { this.hit('kick', t, k, mix.kick, { dear: true }); mix.pump(t, k); }
-    if (sn) { this.hit('snare', t, sn, mix.snare, { dear: true }); mix.duckPad.gain.setTargetAtTime(0.8, t, 0.003); mix.duckPad.gain.setTargetAtTime(1, t + 0.04, 0.05); }
+    if (sn) {
+      this.hit('snare', t, sn, mix.snare, { dear: true });
+      mix.duckPad.gain.setTargetAtTime(0.8, t, 0.003); mix.duckPad.gain.setTargetAtTime(1, t + 0.04, 0.05);
+    }
     if (gh && !sn) this.hit('ghost', t, gh);
     if (rim) this.hit('rim', t, rim);
     if (h) this.hit('hat', t, h);
     if (o) this.hit('open', t, o);
     if (r) this.hit('ride', t, r);
-    if (this.sec.gap && this.b >= this.sec.chords.length - 2) this.hit('snare', t, 0.2 + 0.035 * (this.pos - (this.sec.chords.length - 2) * 16), mix.snare); // roll into the gap
+    const roll = this.pos - (this.sec.chords.length - 2) * 16;
+    if (this.sec.gap && roll >= 0) this.hit('snare', t, 0.2 + 0.035 * roll, mix.snare); // louder and louder, into the gap
     if (on.brk) {
       const chop = fill?.chop;
       if (chop) { const per = 16 / chop.length; if (s % per === 0) this.slice(t, chop[s / per], per); }
@@ -1180,10 +1204,11 @@ class Band {
   // The reese holds under the sub and opens its mouth twice a bar, wider the faster you go.
   reeseBar(t) {
     if (!this.on.reese) return;
-    const root = this.chord.bass, m = root + 12 > 48 ? root : root + 12, wide = (this.sec.dark ? 1.5 : 1) * (0.55 + 1.3 * this.lvl), f = this.mix.reeseCut.frequency;
+    const root = this.chord.bass, m = root + 12 > 48 ? root : root + 12, wide = (this.sec.dark ? 1.5 : 1) * (0.55 + 1.3 * this.lvl);
+    const mouth = (f, step, tc) => this.mix.reeseCut.frequency.setTargetAtTime(f * wide, t + step * STEP, tc);
     this.play('reese', m, t, 0.8, this.mix.reese, { attack: 0.02, hold: 10 * STEP - 0.03, release: 0.02 });
     this.play('reese', m, t + 10 * STEP, 0.7, this.mix.reese, { attack: 0.012, hold: 5 * STEP, release: 0.02 });
-    f.setTargetAtTime(700 * wide, t, 0.12); f.setTargetAtTime(260 * wide, t + 5 * STEP, 0.16); f.setTargetAtTime(900 * wide, t + 10 * STEP, 0.09); f.setTargetAtTime(300 * wide, t + 13 * STEP, 0.1);
+    mouth(700, 0, 0.12); mouth(260, 5, 0.16); mouth(900, 10, 0.09); mouth(300, 13, 0.1);
   }
 
   keys(s, t) {
@@ -1204,16 +1229,18 @@ class Band {
   }
   // Frost: high chord tones flickering in sixteenths when things are fast, or a few stray crystals when they are not.
   frost(s, t) {
-    const up = ladder(this.chord.pad, 76, 8);
-    if (this.sec.frost && !this.on.arp) { if (this.r() < this.sec.frost * 0.16) this.play('bell', up[Math.floor(this.r() * 8)] + 12, t, this.r.range(0.08, 0.3), this.mix.arp, { pan: this.r.range(-0.8, 0.8) }); return; }
-    if (!this.on.arp) return;
+    const { r, mix } = this, up = ladder(this.chord.pad, 76, 8), { frost } = this.sec;
+    if (!this.on.arp) {
+      if (frost && r() < frost * 0.16) this.play('bell', up[Math.floor(r() * 8)] + 12, t, r.range(0.08, 0.3), mix.arp, { pan: r.range(-0.8, 0.8) });
+      return;
+    }
     const order = [0, 2, 4, 1, 3, 5, 2, 4, 6, 3, 5, 7, 4, 2, 5, 3], accent = s % 3 === 0 ? 1 : 0.55;
-    this.play('pluck', up[order[(s + this.b * 5) % 16]], t, accent * this.r.range(0.7, 1), this.mix.flicker[s % 2]);
+    this.play('pluck', up[order[(s + this.b * 5) % 16]], t, accent * r.range(0.7, 1), mix.flicker[s % 2]);
   }
   // In the air: no drums, no bass, a tick to hold on to and bells falling upward.
   drift(s, t) {
     if (s % 2 === 0) this.hit('hat', t, s % 4 ? 0.3 : 0.42, this.mix.halo);
-    if (s % 3 === 0) { const up = ladder(this.chord.pad, 78, 9); this.play('bell', up[Math.min(8, this.airNote++)], t, 0.4, this.mix.halo, { pan: s % 2 ? 0.6 : -0.6 }); }
+    if (s % 3 === 0) this.play('bell', ladder(this.chord.pad, 78, 9)[Math.min(8, this.airNote++)], t, 0.4, this.mix.halo, { pan: s % 2 ? 0.6 : -0.6 });
   }
 
   // ---- Reacting to the ride ----
@@ -1271,24 +1298,36 @@ class Band {
   finish() {
     const t = this.grid(4);
     this.rebar(t, 'summit'); if (this.floating) this.settle(t);
-    for (let i = 0; i < 2; i++) { this.play('impact', undefined, t + i * BAR, 0.7 + i * 0.2, this.mix.impact, { dear: true }); this.hit('crash', t + i * BAR, 0.8 + i * 0.2); }
+    [[0.7, 0.8], [0.9, 1], [1, 1]].forEach(([boom, crash], i) => {
+      this.play('impact', undefined, t + i * BAR, boom, this.mix.impact, { dear: true }); this.hit('crash', t + i * BAR, crash);
+    });
     this.sweep(t, 2 * BAR - 0.05, 300, 4000, 0.003, 0.22);
-    this.play('impact', undefined, t + 2 * BAR, 1, this.mix.impact, { dear: true }); this.hit('crash', t + 2 * BAR, 1);
     this.heat = 0.6;
   }
 
   // Stingers speak the chord of the moment, on the grid, and start higher the bigger the multiplier.
   sting(kind, { points = 0, mult = 1 } = {}, wait = 0) {
-    const { mix } = this, t = this.grid(1) + wait * STEP, up = ladder(this.chordAt(t).pad, 69, 16), k = Math.min(7, Math.max(0, Math.round(mult) - 1)), to = mix.sting;
+    const t = this.grid(1) + wait * STEP, up = ladder(this.chordAt(t).pad, 69, 16), k = clamp(Math.round(mult) - 1, 0, 7), to = this.mix.sting;
     const say = (on, m, dt, v, o) => this.play(on, m, t + dt, v, to, { dear: true, free: true, ...o });
-    const bell = (m, dt, v, pan) => say('bell', m, dt, v, { pan }), pluck = (m, dt, v, pan) => say('pluck', m, dt, v, { pan });
-    if (kind === 'trick') { const n = points > 900 ? 5 : points > 350 ? 4 : 3; for (let i = 0; i < n; i++) { bell(up[k + i + 1], i * STEP, 0.55 + 0.1 * i, i % 2 ? 0.35 : -0.35); pluck(up[k + i], i * STEP, 0.4); } }
-    else if (kind === 'combo') { bell(up[k + 3], 0, 0.5, 0.3); bell(up[k + 5], STEP, 0.6, -0.3); }
-    else if (kind === 'bank') { up.slice(k, k + 6).forEach((m, i) => { bell(m, i * 0.028, 0.75, (i - 2.5) * 0.25); pluck(m - 12, i * 0.028, 0.5); }); bell(up[k + 8], 3 * STEP, 0.6, 0.4); bell(up[k + 9], 6 * STEP, 0.4, -0.4); }
-    else if (kind === 'lost') { say('pluck', up[3], 0, 0.7, { rate: 0.98 }); say('pluck', up[1], 2 * STEP, 0.7, { rate: 0.965 }); say('keys', up[0] - 12, 4 * STEP, 0.6, { rate: 0.95 }); }
-    else if (kind === 'near') bell(up[Math.min(12, 5 + k)] + 12, 0, 0.32, 0);
-    else if (kind === 'ready') { bell(up[4], 0, 0.7, -0.3); bell(up[6], STEP * 2, 0.8, 0.3); this.sweep(t, 0.35, 900, 3800, 0.01, 0.06, to); }
-    else if (kind === 'zone') { bell(up[1], 0, 0.5, -0.4); bell(up[3], 2 * STEP, 0.5, 0.4); bell(up[5], 4 * STEP, 0.6); }
+    const bell = (m, dt, v, pan) => say('bell', m, dt, v, { pan });
+    if (kind === 'trick') { // three to five notes, climbing
+      const n = points > 900 ? 5 : points > 350 ? 4 : 3;
+      for (let i = 0; i < n; i++) { bell(up[k + i + 1], i * STEP, 0.55 + 0.1 * i, i % 2 ? 0.35 : -0.35); say('pluck', up[k + i], i * STEP, 0.4); }
+    } else if (kind === 'combo') {
+      bell(up[k + 3], 0, 0.5, 0.3); bell(up[k + 5], STEP, 0.6, -0.3);
+    } else if (kind === 'bank') { // a harp chord with two sparks after it
+      up.slice(k, k + 6).forEach((m, i) => { bell(m, i * 0.028, 0.75, (i - 2.5) * 0.25); say('pluck', m - 12, i * 0.028, 0.5); });
+      bell(up[k + 8], 3 * STEP, 0.6, 0.4); bell(up[k + 9], 6 * STEP, 0.4, -0.4);
+    } else if (kind === 'lost') { // falling, and going flat as it falls
+      const sigh = [['pluck', up[3], 0.7, 0.98], ['pluck', up[1], 0.7, 0.965], ['keys', up[0] - 12, 0.6, 0.95]];
+      sigh.forEach(([on, m, v, rate], i) => say(on, m, i * 2 * STEP, v, { rate }));
+    } else if (kind === 'near') {
+      bell(up[Math.min(12, 5 + k)] + 12, 0, 0.32);
+    } else if (kind === 'ready') {
+      bell(up[4], 0, 0.7, -0.3); bell(up[6], STEP * 2, 0.8, 0.3); this.sweep(t, 0.35, 900, 3800, 0.01, 0.06, to);
+    } else if (kind === 'zone') {
+      bell(up[1], 0, 0.5, -0.4); bell(up[3], 2 * STEP, 0.5, 0.4); bell(up[5], 4 * STEP, 0.6);
+    }
   }
 }
 
@@ -1303,7 +1342,11 @@ class Mountain {
   constructor(ctx, mix, bank, band) {
     Object.assign(this, { ctx, mix, bank, band, r: rng(8), shots: [] });
     const p = mix.p, k = this.k = {}, knob = (name, param, tc) => { k[name] = new Knob(ctx, param, tc); };
-    const start = (name) => { const s = ctx.createBufferSource(); s.buffer = bank.take(name).buf; s.loop = true; s.start(0, this.r() * s.buffer.duration); return s; };
+    const start = (name) => {
+      const s = ctx.createBufferSource();
+      s.buffer = bank.take(name).buf; s.loop = true; s.start(0, this.r() * s.buffer.duration);
+      return s;
+    };
 
     // Wind: one gale through three windows. The low one is pressure, the middle one speed, the top one height.
     const gale = start('gale'), sway = p.pan(0, mix.wind);
@@ -1316,7 +1359,10 @@ class Mountain {
     // Board on snow: three surfaces into one edge filter, leaning to whichever side the edge is on.
     const lean = p.pan(0, mix.board), edge = p.lp(3000, 0.6, lean);
     knob('lean', lean.pan, 0.08); knob('edge', edge.frequency, 0.05);
-    for (const name of ['hiss', 'rip', 'ice']) { const g = p.amp(0, edge), s = start(name); s.connect(g); knob(name, g.gain, 0.045); knob(name + 'R', s.playbackRate, 0.1); }
+    for (const name of ['hiss', 'rip', 'ice']) {
+      const g = p.amp(0, edge), s = start(name);
+      s.connect(g); knob(name, g.gain, 0.045); knob(name + 'R', s.playbackRate, 0.1);
+    }
 
     const roar = start('roar'), rg = p.amp(0, mix.boost), rf = p.lp(500, 1.2, rg);
     roar.connect(rf); knob('roar', rg.gain, 0.07); knob('roarF', rf.frequency, 0.25);
@@ -1334,9 +1380,12 @@ class Mountain {
     let tail = g;
     src.buffer = s.buf; src.playbackRate.value = rate * this.r.range(0.96, 1.04); g.gain.value = gain; src.connect(g);
     if (lp) { const f = c.createBiquadFilter(); f.frequency.value = lp; f.Q.value = 0.5; g.connect(f); tail = f; }
-    if (pan || glide) { const q = c.createStereoPanner(); q.pan.setValueAtTime(pan, t); if (glide) q.pan.linearRampToValueAtTime(clamp(pan + glide, -1, 1), t + 0.16); tail.connect(q); tail = q; }
+    if (pan || glide) {
+      const q = c.createStereoPanner(); q.pan.setValueAtTime(pan, t); tail.connect(q); tail = q;
+      if (glide) q.pan.linearRampToValueAtTime(clamp(pan + glide, -1, 1), t + 0.16);
+    }
     tail.connect(to); src.start(t);
-    this.shots.push({ g, tail, end: t + s.buf.duration / (rate * 0.95) });
+    this.shots.push({ tail, end: t + s.buf.duration / (rate * 0.95) });
     if (this.shots.length > 40) this.shots.shift().tail.disconnect();
   }
 
@@ -1360,7 +1409,8 @@ class Mountain {
     k.sway.set(0.25 * Math.sin(now * 0.31) - 0.25 * (R0?.edge || 0) * fast);
 
     const ground = mode === 'ground' ? 1 : 0, roll = smooth(0, 16, v), carve = R0?.carve || 0, slip = R0?.slip || 0;
-    const bite = ground * roll * (0.3 + 0.55 * carve + 0.75 * slip), ice = R0?.surface === 'ice', soft = R0 ? (R0.surface === 'powder' ? Math.max(0.6, R0.powder ?? 1) : (R0.powder || 0) * 0.5) : 0;
+    const bite = ground * roll * (0.3 + 0.55 * carve + 0.75 * slip), ice = R0?.surface === 'ice', deep = R0?.powder || 0;
+    const soft = R0?.surface === 'powder' ? Math.max(0.6, deep) : deep * 0.5;
     k.hiss.set(ice ? 0 : bite * soft * 1.1);
     k.rip.set(ice ? bite * 0.2 : bite * (1 - soft) * 0.9);
     k.ice.set(ice ? bite * 0.8 : 0);
@@ -1401,7 +1451,10 @@ class Mountain {
   }
 
   pop({ power = 0.5, perfect }) { this.fire('pop', 0.45 + 0.4 * power, { rate: 1.1 - 0.2 * power }); if (perfect) this.fire('tick', 0.3, { rate: 1.3 }); }
-  takeoff({ speed = 15, big, kicker }) { this.fire('lift', (0.3 + 0.4 * sat(speed / 30)) * (big ? 1.3 : 0.8), { rate: big ? 0.85 : 1.15, to: this.mix.far }); if (kicker) this.fire('slap', 0.3, { rate: 0.9 }); }
+  takeoff({ speed = 15, big, kicker }) {
+    this.fire('lift', (0.3 + 0.4 * sat(speed / 30)) * (big ? 1.3 : 0.8), { rate: big ? 0.85 : 1.15, to: this.mix.far });
+    if (kicker) this.fire('slap', 0.3, { rate: 0.9 });
+  }
   land({ quality = 'clean', impact = 4 }) {
     const w = sat((impact - 1) / 11), { far } = this.mix;
     if (!this.band.floating) this.mix.bow(1 - 0.4 * w, 0.03, 0.09); // after a big air the band makes its own entrance
@@ -1419,14 +1472,19 @@ class Mountain {
     this.fire('slap', on === 'box' ? 0.8 : 0.45, { rate: on === 'box' ? 0.85 : 1.15 });
   }
   // Changing grip in the same air is a smaller sound than catching the board.
-  grab() { const now = this.ctx.currentTime, again = now - this.grabAt < 2; this.grabAt = now; this.fire('glove', again ? 0.8 : 1.5, { rate: this.r.range(0.88, 1.12) * (again ? 1.2 : 1), pan: this.r.range(-0.2, 0.2) }); }
+  grab() {
+    const now = this.ctx.currentTime, again = now - this.grabAt < 2; this.grabAt = now;
+    this.fire('glove', again ? 0.8 : 1.5, { rate: this.r.range(0.88, 1.12) * (again ? 1.2 : 1), pan: this.r.range(-0.2, 0.2) });
+  }
   near({ dist = 1, side = 1, what }) {
     const now = this.ctx.currentTime, close = 1 - sat(dist / 3);
     this.nears = now - this.nearAt < 4 ? this.nears + 1 : 0; this.nearAt = now;
     this.fire('pass', 1.1 + 0.7 * close, { rate: (what === 'rock' ? 0.85 : 1) * (1.06 - 0.15 * close), pan: side * 0.25, glide: side * 0.7, to: this.mix.far });
     this.mix.bow(0.62 - 0.12 * close);
   }
-  brush({ strength = 0.5 }) { this.fire('branch', 0.4 + 0.6 * sat(strength), { rate: this.r.range(0.9, 1.1), pan: this.r.range(-0.4, 0.4), to: this.mix.far }); }
+  brush({ strength = 0.5 }) {
+    this.fire('branch', 0.4 + 0.6 * sat(strength), { rate: this.r.range(0.9, 1.1), pan: this.r.range(-0.4, 0.4), to: this.mix.far });
+  }
   // A tumble is never the same twice: thuds and thrown snow, closer together as the body slows, all of it under a coat of snow.
   crash({ what, impact = 8 }) {
     const { far } = this.mix, w = sat(impact / 18);
@@ -1436,7 +1494,8 @@ class Mountain {
     let t = 0;
     for (let i = 0; i < 5; i++) {
       const v = (0.7 + 0.5 * w) * 0.8 ** i;
-      this.fire('thud', v, { at: t, rate: this.r.range(0.8, 1.15), pan: this.r.range(-0.4, 0.4), to: far, lp: 700 }); this.fire('burst', v * 0.6, { at: t + 0.01, rate: this.r.range(0.75, 1), pan: this.r.range(-0.5, 0.5), to: far, lp: 1500 });
+      this.fire('thud', v, { at: t, rate: this.r.range(0.8, 1.15), pan: this.r.range(-0.4, 0.4), to: far, lp: 700 });
+      this.fire('burst', v * 0.6, { at: t + 0.01, rate: this.r.range(0.75, 1), pan: this.r.range(-0.5, 0.5), to: far, lp: 1500 });
       t += this.r.range(0.2, 0.34) * (1 - i * 0.12);
     }
   }
@@ -1462,7 +1521,7 @@ export class GameAudio {
   constructor(bus) {
     this.vol = { music: 0.7, sfx: 0.8 }; this.muted = false; this.scene = 'title'; this.ctx = null; this.ready = null; this.errors = 0;
     this.heat = 0.3; this.force = null; // set `force` to 0..1 to hold the intensity still (dev/audio.html)
-    this.airborne = false; this.eta = 0; this.pace = 1; this.said = this.down = null; this.full = false; this.mult = 1;
+    this.airborne = false; this.eta = this.clock = this.fell = this.took = 0; this.said = this.down = null; this.full = false; this.mult = 1;
     const on = (name, fn) => bus.on(name, (d) => this.safe(() => { if (this.mountain && this.awake()) fn(d || {}, this.mountain, this.band); }));
     on('start', (e, m, b) => { b.start(); this.airborne = false; this.heat = 0.3; this.mult = 1; });
     on('pop', (e, m) => m.pop(e));
@@ -1584,14 +1643,23 @@ export class GameAudio {
     this.heat = damp(this.heat, want, want > this.heat ? 1.4 : 0.3, dt);
     band.cap = Math.min(1, band.cap + dt * (mode === 'crash' ? 0 : 0.09));
 
-    if (air && R.air?.big && !this.airborne && band.sec.groove) { this.airborne = true; this.eta = eta; this.pace = 1; band.float(); }
+    const now = this.ctx.currentTime;
+    if (air && R.air?.big && !this.airborne && band.sec.groove) {
+      this.airborne = true; this.eta = eta; this.clock = now; this.fell = this.took = 1 / 6;
+      band.float();
+    }
     if (band.floating && air) {
-      // Big airs run in slow motion that lets go just before touchdown. Watch how fast the time to landing really shrinks.
-      if (dt > 0) this.pace = damp(this.pace, clamp((this.eta - eta) / dt, 0.4, 1.2), 6, dt);
-      this.eta = eta; band.touch = this.ctx.currentTime + this.eta / lerp(1, this.pace, sat(this.eta / 1.2));
+      // When will we touch down? Big airs run in slow motion that lets go just before landing, and a slow machine
+      // stretches them further, so compare how fast the time to landing shrinks with how fast the audio clock runs.
+      const lap = now - this.clock, keep = Math.exp(-6 * lap);
+      if (lap < 0.25) { this.fell = this.fell * keep + clamp(this.eta - eta, 0, 0.05); this.took = this.took * keep + lap; }
+      const pace = clamp(this.fell / this.took, 0.4, 1.2);
+      this.eta = eta; this.clock = now;
+      band.touch = now + eta / lerp(1, pace, sat(eta / 1.2));
     }
 
-    // Safety nets, for when an event never came or came while the sound was asleep.
+    // Safety nets, for when an event never came, or came before there was anyone to hear it.
+    if (R.zone) band.enterZone(R.zone);
     if (band.floating && !air) { this.airborne = false; band.land({}); }
     if (band.name === 'snowed' && mode !== 'crash' && v > 3) band.respawn();
     if ((band.name === 'title' || band.name === 'results') && mode !== 'ready' && mode !== 'finish' && !band.pending) band.go('intro');

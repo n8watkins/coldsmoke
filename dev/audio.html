@@ -1,41 +1,57 @@
-<!DOCTYPE html><meta charset="utf-8"><title>Coldsmoke sound desk</title>
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Coldsmoke sound desk</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
   :root { color-scheme: dark; font: 14px/1.45 system-ui, sans-serif; background: #0d131c; color: #dfe8f2; }
   body { margin: 0 auto; max-width: 980px; padding: 24px 20px 60px; }
-  h1 { font-size: 20px; margin: 0 0 2px; } p { margin: 0 0 16px; color: #8fa3b8; }
-  section { border-top: 1px solid #223044; padding: 12px 0; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-  section > b { width: 84px; font-weight: 600; color: #8fa3b8; }
+  h1 { font-size: 20px; margin: 0 0 2px; }
+  p { margin: 0 0 16px; color: #8fa3b8; }
+  canvas { width: 100%; height: 150px; display: block; background: #080c12; border-radius: 6px; margin-bottom: 12px; }
+  section { border-top: 1px solid #223044; padding: 12px 0; display: grid; grid-template-columns: 76px 1fr; align-items: start; }
+  section > b { font-weight: 600; color: #8fa3b8; padding-top: 6px; }
+  section > div { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
   button { font: inherit; color: inherit; background: #1a2635; border: 1px solid #2c3f56; border-radius: 6px; padding: 6px 11px; cursor: pointer; }
-  button:hover { background: #24364b; } button.on { background: #2f6fa8; border-color: #4b93d1; }
-  label { display: grid; grid-template-columns: 70px 130px 44px; gap: 8px; align-items: center; } input[type=range] { width: 100%; }
-  output { color: #8fa3b8; font-variant-numeric: tabular-nums; } canvas { width: 100%; height: 150px; display: block; background: #080c12; border-radius: 6px; }
+  button:hover { background: #24364b; }
+  button.on { background: #2f6fa8; border-color: #4b93d1; }
+  label { display: grid; grid-template-columns: 70px 130px 44px; gap: 8px; align-items: center; min-height: 34px; }
+  input[type=range] { width: 100%; }
+  output { color: #8fa3b8; font-variant-numeric: tabular-nums; }
 </style>
+
 <h1>Sound desk</h1>
 <p>Click anything to start. Every event the ride can emit, the numbers it streams, and a scripted run that uses them all.</p>
-<canvas id="scope" width="960" height="150"></canvas>
-<section id="scenes"><b>Scene</b></section>
-<section id="ride"><b>Ride</b></section>
-<section id="surface"><b>Surface</b></section>
-<section id="moves"><b>Riding</b></section>
-<section id="scoring"><b>Scoring</b></section>
-<section id="course"><b>Course</b></section>
-<section id="ui"><b>Interface</b></section>
-<section id="desk"><b>Mix</b></section>
+<canvas id="scope" height="150"></canvas>
+<section><b>Scene</b><div id="scenes"></div></section>
+<section><b>Ride</b><div id="ride"></div></section>
+<section><b>Surface</b><div id="surface"></div></section>
+<section><b>Riding</b><div id="moves"></div></section>
+<section><b>Rails</b><div id="rails"></div></section>
+<section><b>Crashes</b><div id="crashes"></div></section>
+<section><b>Scoring</b><div id="scoring"></div></section>
+<section><b>Course</b><div id="course"></div></section>
+<section><b>Interface</b><div id="ui"></div></section>
+<section><b>Mix</b><div id="mix"></div></section>
+
 <script type="module">
 import { GameAudio } from '../js/audio.js';
 import { Bus } from '../js/bus.js';
-import { damp, sat, TAU } from '../js/math.js';
+import { clamp, damp, sat, TAU } from '../js/math.js';
 
 // ---- A rider made of numbers -------------------------------------------------------------------
+
 const blank = () => ({
-  mode: 'ready', t: 0, time: 0, speed: 0, height: 0, edge: 0, carve: 0, slip: 0, crouch: 0, absorb: 0, tuck: 0, brake: 0, surface: 'powder', powder: 1,
-  air: { t: 0, eta: 9, apex: 0, spin: 0, flip: 0, spinRate: 0, flipRate: 0, grab: null, big: false }, grind: { kind: 'rail', t: 0, style: '50-50', balance: 0 },
-  crash: { t: 0, what: 'tree', impact: 0, spin: 0 }, boost: 0, boosting: false, score: 0, combo: { points: 0, mult: 1, timer: 0, names: [] }, zone: 'Summit bowl',
+  mode: 'ready', t: 0, time: 0, speed: 0, height: 0, surface: 'powder', powder: 1, zone: 'Summit bowl',
+  edge: 0, carve: 0, slip: 0, crouch: 0, absorb: 0, tuck: 0, brake: 0,
+  air: { t: 0, eta: 9, apex: 0, spin: 0, flip: 0, spinRate: 0, flipRate: 0, grab: null, big: false },
+  grind: { kind: 'rail', t: 0, style: '50-50', balance: 0 },
+  crash: { t: 0, what: 'tree', impact: 0, spin: 0 },
+  boost: 0, boosting: false, score: 0, combo: { points: 0, mult: 1, timer: 0, names: [] },
 });
 
 // Rides a fixed script through everything that can happen on the mountain in about two and a half minutes.
-// Every line is [seconds, move, details].
+// Every line is [seconds, move, details], and every move is a method of ScriptedRide.
 const SCRIPT = [
   [1, 'go', { speed: 15 }],
   [8.5, 'jump', { air: 0.7, power: 0.4 }],
@@ -43,67 +59,134 @@ const SCRIPT = [
   [14.2, 'jump', { air: 1.2, trick: 'Backside 180', points: 180 }],
   [21.6, 'jump', { air: 2.1, grab: 'indy', trick: 'Frontside 360 Indy', points: 620, quality: 'perfect' }],
   [26.5, 'bank'],
-  [31, 'zone', 'Couloir'], [31.2, 'cruise', { speed: 26 }], [33, 'snow', { surface: 'ice', powder: 0 }], [36.4, 'snow', { surface: 'powder', powder: 0.8 }],
+
+  [31, 'zone', 'Couloir'],
+  [31.2, 'cruise', { speed: 26 }],
+  [33, 'snow', { surface: 'ice', powder: 0 }],
+  [36.4, 'snow', { surface: 'powder', powder: 0.8 }],
   [38, 'jump', { air: 1.8, kicker: false, trick: 'Method', points: 420, grab: 'melon' }],
-  [44, 'zone', 'Glades'], [44.2, 'cruise', { speed: 21 }],
-  [47, 'near', { what: 'tree', dist: 0.7, side: -1 }], [48.2, 'near', { what: 'tree', dist: 1.3, side: 1 }], [49.3, 'near', { what: 'tree', dist: 0.4, side: -1 }],
+
+  [44, 'zone', 'Glades'],
+  [44.2, 'cruise', { speed: 21 }],
+  [47, 'near', { what: 'tree', dist: 0.7, side: -1 }],
+  [48.2, 'near', { what: 'tree', dist: 1.3, side: 1 }],
+  [49.3, 'near', { what: 'tree', dist: 0.4, side: -1 }],
   [52, 'brush', { strength: 0.6 }],
-  [54.6, 'jump', { air: 0.5, power: 0.6 }], [55.1, 'grind', { kind: 'log', len: 1.4 }], [56.6, 'near', { what: 'tree', dist: 1, side: 1 }],
+  [54.6, 'jump', { air: 0.5, power: 0.6 }],
+  [55.1, 'grind', { kind: 'log', len: 1.4 }],
+  [56.6, 'near', { what: 'tree', dist: 1, side: 1 }],
   [60, 'bank'],
-  [66, 'crash', { what: 'tree', impact: 14, len: 2.4 }], [68.6, 'cruise', { speed: 20 }],
+  [66, 'crash', { what: 'tree', impact: 14, len: 2.4 }],
+  [68.6, 'cruise', { speed: 20 }],
   [78, 'near', { what: 'rock', dist: 0.9, side: 1 }],
-  [82, 'zone', 'Terrain park'], [82, 'snow', { surface: 'groomed', powder: 0.1 }], [82.2, 'cruise', { speed: 22 }],
+
+  [82, 'zone', 'Terrain park'],
+  [82, 'snow', { surface: 'groomed', powder: 0.1 }],
+  [82.2, 'cruise', { speed: 22 }],
   [84.6, 'jump', { air: 2.1, kicker: true, grab: 'mute', trick: 'Backside 540 Mute', points: 900 }],
-  [89.8, 'jump', { air: 0.4, power: 0.7 }], [90.2, 'grind', { kind: 'rail', len: 1.3, style: 'boardslide' }], [91.5, 'jump', { air: 0.5, power: 0.5, trick: '270 out', points: 260 }],
+  [89.8, 'jump', { air: 0.4, power: 0.7 }],
+  [90.2, 'grind', { kind: 'rail', len: 1.3, style: 'boardslide' }],
+  [91.5, 'jump', { air: 0.5, power: 0.5, trick: '270 out', points: 260 }],
   [96, 'jump', { air: 2.4, kicker: true, grab: 'tail', trick: 'Backflip Tail', points: 1150, quality: 'perfect' }],
-  [101.6, 'jump', { air: 0.4, power: 0.7 }], [102, 'grind', { kind: 'box', len: 1.2 }], [104, 'ready'],
-  [106, 'boost', 3], [110, 'jump', { air: 2.6, kicker: true, grab: 'stale', trick: 'Cab 720 Stalefish', points: 1400, quality: 'sketchy' }], [115, 'bank'],
-  [118, 'zone', 'The gap'], [118, 'cruise', { speed: 27 }], [121, 'boost', 4.4],
-  [125.6, 'jump', { air: 3.6, kicker: true, grab: 'japan', trick: 'Double cork 1080 Japan', points: 3200, quality: 'perfect' }], [131.8, 'bank'],
-  [133, 'zone', 'Home run'], [134, 'cruise', { speed: 24 }],
-  [141, 'finish'], [144, 'results'],
+  [101.6, 'jump', { air: 0.4, power: 0.7 }],
+  [102, 'grind', { kind: 'box', len: 1.2 }],
+  [104, 'ready'],
+  [106, 'boost', 3],
+  [110, 'jump', { air: 2.6, kicker: true, grab: 'stale', trick: 'Cab 720 Stalefish', points: 1400, quality: 'sketchy' }],
+  [115, 'bank'],
+
+  [118, 'zone', 'The gap'],
+  [118, 'cruise', { speed: 27 }],
+  [121, 'boost', 4.4],
+  [125.6, 'jump', { air: 3.6, kicker: true, grab: 'japan', trick: 'Double cork 1080 Japan', points: 3200, quality: 'perfect' }],
+  [131.8, 'bank'],
+
+  [133, 'zone', 'Home run'],
+  [134, 'cruise', { speed: 24 }],
+  [141, 'finish'],
+  [144, 'results'],
 ];
 
 class ScriptedRide {
-  constructor(audio, bus) { Object.assign(this, { audio, bus, R: blank(), i: 0, target: 0, chain: null }); }
+  constructor(audio, bus) { Object.assign(this, { audio, bus, R: blank(), i: 0, target: 0 }); }
+
   frame(t, dt) {
     const { R, bus } = this;
     while (this.i < SCRIPT.length && SCRIPT[this.i][0] <= t) { const [, move, d] = SCRIPT[this.i++]; this[move](d || {}, t); }
     R.t += dt; R.time = t;
-    const grounded = R.mode === 'ground';
-    R.speed = damp(R.speed, R.mode === 'crash' ? 0 : this.target + (R.boosting ? 7 : 0), R.mode === 'crash' ? 2.6 : 0.6, dt);
+    const rolling = R.mode === 'ground', down = R.mode === 'crash';
+    R.speed = damp(R.speed, down ? 0 : this.target + (R.boosting ? 7 : 0), down ? 2.6 : 0.6, dt);
+
+    // Turn after turn, no two quite the same, with a skid now and then and a crouch before every jump.
     const swing = Math.sin(t * TAU / 3.4) * 0.8 + Math.sin(t * TAU / 5.3) * 0.2;
-    R.edge = damp(R.edge, grounded ? swing : 0, 6, dt); R.carve = grounded ? sat(Math.abs(R.edge) * 1.25 - 0.15) : 0; R.slip = grounded ? sat(0.7 * Math.sin(t * 0.77) ** 9) : 0;
-    const next = SCRIPT.slice(this.i).find((s) => s[1] === 'jump'); R.crouch = grounded && next && next[0] - t < 0.45 ? 1 - (next[0] - t) / 0.45 : 0;
-    if (R.mode === 'air') {
-      const a = this.jumping, x = R.t; R.air.t = x; R.air.eta = Math.max(0, a.air - x); R.height = Math.max(0, 4.9 * x * (a.air - x));
-      if (a.grab && !R.air.grab && x > a.air * 0.25) { R.air.grab = { id: a.grab, name: a.grab, t: 0, tweak: 1 }; bus.emit('grab', { id: a.grab, name: a.grab }); }
-      if (x >= a.air) this.touch(a);
-    }
-    if (R.mode === 'grind') { R.grind.t = R.t; R.grind.balance = 0.4 * Math.sin(t * 7); if (R.t >= this.sliding.len) { R.mode = 'ground'; bus.emit('grindEnd', { ...this.sliding, t: R.t }); this.score(200); } }
-    if (R.mode === 'crash' && R.t >= this.down) { R.mode = 'ground'; R.speed = 2; R.t = 0; bus.emit('respawn'); }
+    R.edge = damp(R.edge, rolling ? swing : 0, 6, dt);
+    R.carve = rolling ? sat(Math.abs(R.edge) * 1.25 - 0.15) : 0;
+    R.slip = rolling ? sat(0.7 * Math.sin(t * 0.77) ** 9) : 0;
+    const next = SCRIPT.slice(this.i).find((s) => s[1] === 'jump');
+    R.crouch = rolling && next && next[0] - t < 0.45 ? 1 - (next[0] - t) / 0.45 : 0;
+
+    if (R.mode === 'air') this.fly();
+    if (R.mode === 'grind') this.slide(t);
+    if (R.mode === 'crash' && R.t >= this.lying) { R.mode = 'ground'; R.speed = 2; R.t = 0; bus.emit('respawn'); }
     if (R.boosting && t >= this.burnUntil) { R.boosting = false; bus.emit('boostEnd'); }
   }
-  go({ speed }) { this.R.mode = 'ground'; this.R.t = 0; this.target = speed; this.bus.emit('start'); this.bus.emit('zone', { name: 'Summit bowl' }); }
+  fly() {
+    const { R, jumping: a } = this, x = R.t;
+    R.air.t = x; R.air.eta = Math.max(0, a.air - x); R.height = Math.max(0, 4.9 * x * (a.air - x));
+    if (a.grab && !R.air.grab && x > a.air * 0.25) {
+      R.air.grab = { id: a.grab, name: a.grab, t: 0, tweak: 1 };
+      this.bus.emit('grab', { id: a.grab, name: a.grab });
+    }
+    if (x >= a.air) this.touch(a);
+  }
+  slide(t) {
+    const { R } = this;
+    R.grind.t = R.t; R.grind.balance = 0.4 * Math.sin(t * 7);
+    if (R.t >= this.sliding.len) { R.mode = 'ground'; this.bus.emit('grindEnd', { ...this.sliding, t: R.t }); this.score(200); }
+  }
+
+  // The moves.
+  go({ speed }) { this.R.mode = 'ground'; this.R.t = 0; this.target = speed; this.bus.emit('start'); this.zone('Summit bowl'); }
   cruise({ speed }) { this.target = speed; }
   snow(s) { Object.assign(this.R, s); }
   zone(name) { this.R.zone = name; this.bus.emit('zone', { name }); }
   jump(a) {
-    const { R, bus } = this, big = a.air >= 1.6; this.jumping = a; R.mode = 'air'; R.t = 0; R.crouch = 0;
+    const { R, bus } = this, big = a.air >= 1.6;
+    this.jumping = a; R.mode = 'air'; R.t = 0; R.crouch = 0;
     Object.assign(R.air, { t: 0, eta: a.air, big, grab: null });
-    bus.emit('pop', { power: a.power ?? 0.9, perfect: a.quality === 'perfect' }); bus.emit('takeoff', { speed: R.speed, kicker: !!a.kicker, big });
+    bus.emit('pop', { power: a.power ?? 0.9, perfect: a.quality === 'perfect' });
+    bus.emit('takeoff', { speed: R.speed, kicker: !!a.kicker, big });
   }
   touch(a) {
-    const { R, bus } = this; R.mode = 'ground'; R.t = 0; R.height = 0; R.air.big = false; R.air.grab = null;
+    const { R, bus } = this;
+    R.mode = 'ground'; R.t = 0; R.height = 0; R.air.big = false; R.air.grab = null;
     if (a.trick) { this.score(a.points); bus.emit('trick', { name: a.trick, points: a.points, detail: '', air: a.air }); }
     bus.emit('land', { quality: a.quality || 'clean', impact: 2 + a.air * 3, air: a.air, height: 1.2 * a.air ** 2 });
   }
-  score(points) { const c = this.R.combo; c.points += points; c.mult = Math.min(8, c.mult + 1); c.timer = 1; this.bus.emit('combo', { points, mult: c.mult, total: c.points * c.mult }); }
-  bank() { const c = this.R.combo; this.bus.emit('bank', { points: c.points, mult: c.mult, total: c.points * c.mult }); c.points = 0; c.mult = 1; }
-  grind(g) { const { R, bus } = this; this.sliding = { style: '50-50', ...g }; R.mode = 'grind'; R.t = 0; R.height = 0; Object.assign(R.grind, { kind: g.kind, t: 0, style: g.style || '50-50' }); bus.emit('grindStart', { kind: g.kind, style: R.grind.style, t: 0 }); }
+  grind({ kind, len, style = '50-50' }) {
+    const { R } = this;
+    this.sliding = { kind, len, style }; R.mode = 'grind'; R.t = 0; R.height = 0; Object.assign(R.grind, { kind, style, t: 0 });
+    this.bus.emit('grindStart', { kind, style, t: 0 });
+  }
   near(n) { this.score(50); this.bus.emit('near', { ...n, points: 50 }); }
   brush(b) { this.bus.emit('brush', { x: 0, y: 0, z: 0, ...b }); }
-  crash(c) { const { R, bus } = this; R.mode = 'crash'; R.t = 0; this.down = c.len; if (R.combo.mult > 1) bus.emit('comboLost', { ...R.combo, total: 0 }); R.combo.mult = 1; R.combo.points = 0; bus.emit('crash', c); }
+  crash(c) {
+    const { R, bus } = this, { combo } = R;
+    R.mode = 'crash'; R.t = 0; this.lying = c.len;
+    if (combo.mult > 1) bus.emit('comboLost', { ...combo, total: 0 });
+    combo.mult = 1; combo.points = 0;
+    bus.emit('crash', c);
+  }
+  score(points) {
+    const { combo } = this.R;
+    combo.points += points; combo.mult = Math.min(8, combo.mult + 1); combo.timer = 1;
+    this.bus.emit('combo', { points, mult: combo.mult, total: combo.points * combo.mult });
+  }
+  bank() {
+    const { combo } = this.R;
+    this.bus.emit('bank', { points: combo.points, mult: combo.mult, total: combo.points * combo.mult });
+    combo.points = 0; combo.mult = 1;
+  }
   ready() { this.R.boost = 1; this.bus.emit('boostReady'); }
   boost(len, t) { this.R.boosting = true; this.burnUntil = t + len; this.bus.emit('boostStart'); }
   finish() { this.R.mode = 'finish'; this.target = 0; this.bus.emit('finish', { score: 12000, time: 141, medal: 'gold' }); }
@@ -111,13 +194,18 @@ class ScriptedRide {
 }
 
 // ---- Offline ------------------------------------------------------------------------------------
-// Runs the real engine against an OfflineAudioContext, frame by frame: `frame(t, dt, audio, bus)` stands in for the game loop.
+
+// Runs the real engine against an OfflineAudioContext, frame by frame: `frame(t, dt, audio, bus)` stands in for the
+// game loop. A whole ride renders in a few seconds, ready to be measured.
 async function renderOffline({ seconds, rate = 48000, fps = 60, setup, frame }) {
   const ctx = new OfflineAudioContext(2, seconds * rate, rate), bus = new Bus(), audio = new GameAudio(bus);
   await audio.attach(ctx);
   await setup?.(audio, bus);
   let k = 0;
-  const pump = () => { const t = k / fps; if (t < seconds - 0.02) ctx.suspend(t).then(() => { frame?.(t, 1 / fps, audio, bus); k++; pump(); ctx.resume(); }); };
+  const pump = () => {
+    const t = k / fps;
+    if (t < seconds - 0.02) ctx.suspend(t).then(() => { frame?.(t, 1 / fps, audio, bus); k++; pump(); ctx.resume(); });
+  };
   pump();
   const t0 = performance.now(), buffer = await ctx.startRendering();
   return { buffer, audio, ms: performance.now() - t0 };
@@ -125,50 +213,122 @@ async function renderOffline({ seconds, rate = 48000, fps = 60, setup, frame }) 
 window.dev = { GameAudio, Bus, ScriptedRide, SCRIPT, blank, renderOffline };
 
 // ---- The desk -----------------------------------------------------------------------------------
-const bus = new Bus(), audio = new GameAudio(bus), R = blank(); let script = null, began = 0;
-window.audio = audio; R.mode = 'ground';
+
+const bus = new Bus(), audio = window.audio = new GameAudio(bus), R = blank();
+let script = null, began = 0, rail = null;
+R.mode = 'ground';
+
 const $ = (id) => document.getElementById(id);
-const button = (to, text, fn) => { const b = document.createElement('button'); b.textContent = text; b.onclick = () => { audio.unlock(); fn(b); }; $(to).append(b); return b; };
-const slider = (to, text, min, max, v, fn) => {
-  const l = document.createElement('label'), i = document.createElement('input'), o = document.createElement('output');
-  Object.assign(i, { type: 'range', min, max, step: (max - min) / 200, value: v }); i.oninput = () => { o.value = (+i.value).toFixed(2); fn(+i.value); }; o.value = (+v).toFixed(2); l.append(text, i, o); $(to).append(l);
+const button = (to, text, fn) => {
+  const b = document.createElement('button');
+  b.textContent = text; b.onclick = () => { audio.unlock(); fn(b); };
+  $(to).append(b);
+  return b;
 };
-const choose = (to, names, now, fn) => { const all = names.map((n) => button(to, n, (b) => { all.forEach((x) => x.classList.toggle('on', x === b)); fn(n); })); all[names.indexOf(now)]?.classList.add('on'); };
+const slider = (to, text, min, max, now, fn) => {
+  const row = document.createElement('label'), input = document.createElement('input'), out = document.createElement('output');
+  Object.assign(input, { type: 'range', min, max, step: (max - min) / 200, value: now });
+  input.oninput = () => { out.value = (+input.value).toFixed(2); fn(+input.value); };
+  out.value = now.toFixed(2);
+  row.append(text, input, out); $(to).append(row);
+};
+const choose = (to, names, fn) => { // one of these is always on, the first to begin with
+  const all = names.map((n) => button(to, n, (b) => { for (const x of all) x.classList.toggle('on', x === b); fn(n); }));
+  all[0].classList.add('on');
+};
 
-choose('scenes', ['title', 'run', 'pause', 'results'], 'title', (n) => { script = null; audio.setScene(n); });
-button('scenes', 'Play the scripted run', () => { audio.setScene('title'); audio.setScene('run'); script = new ScriptedRide(audio, bus); began = performance.now(); });
-slider('ride', 'speed', 0, 36, 0, (v) => { R.speed = v; }); slider('ride', 'edge', -1, 1, 0, (v) => { R.edge = v; R.carve = sat(Math.abs(v) * 1.2 - 0.1); });
-slider('ride', 'slip', 0, 1, 0, (v) => { R.slip = v; }); slider('ride', 'height', 0, 12, 0, (v) => { R.height = v; R.mode = v > 0.1 ? 'air' : 'ground'; R.air.big = v > 4; R.air.eta = 1; });
-slider('ride', 'intensity', -0.01, 1, -0.01, (v) => { audio.force = v < 0 ? null : v; }); slider('ride', 'multiplier', 1, 8, 1, (v) => { R.combo.mult = Math.round(v); });
-choose('surface', ['powder', 'groomed', 'ice'], 'powder', (n) => { R.mode = 'ground'; R.surface = n; R.powder = n === 'powder' ? 1 : 0.1; });
-choose('surface', ['no rail', 'rail', 'box', 'log'], 'no rail', (n) => { R.mode = n === 'no rail' ? 'ground' : 'grind'; R.grind.kind = n; });
-const fire = (to, text, name, data) => button(to, text, () => bus.emit(name, typeof data === 'function' ? data() : data));
-fire('moves', 'pop', 'pop', { power: 0.6 }); fire('moves', 'perfect pop', 'pop', { power: 1, perfect: true }); fire('moves', 'takeoff', 'takeoff', { speed: 20, big: false }); fire('moves', 'big takeoff', 'takeoff', { speed: 26, big: true, kicker: true });
-for (const q of ['perfect', 'clean', 'sketchy']) fire('moves', `land ${q}`, 'land', { quality: q, impact: 7, air: 2, height: 5 });
-fire('moves', 'heavy landing', 'land', { quality: 'clean', impact: 13, air: 3, height: 9 }); fire('moves', 'grab', 'grab', { id: 'indy', name: 'Indy' });
-fire('moves', 'near left', 'near', { what: 'tree', dist: 0.6, side: -1 }); fire('moves', 'near right', 'near', { what: 'tree', dist: 0.6, side: 1 }); fire('moves', 'near rock', 'near', { what: 'rock', dist: 1, side: 1 });
-fire('moves', 'brush', 'brush', { strength: 0.7 }); fire('moves', 'grind start', 'grindStart', { kind: 'rail', style: '50-50', t: 0 }); fire('moves', 'grind end', 'grindEnd', { kind: 'rail', style: '50-50', t: 1 });
-for (const w of ['tree', 'rock', 'ground', 'gap']) fire('moves', `crash ${w}`, 'crash', { what: w, impact: 12 });
-fire('moves', 'respawn', 'respawn');
-fire('scoring', 'trick', 'trick', () => ({ name: 'Indy', points: 200, mult: R.combo.mult })); fire('scoring', 'huge trick', 'trick', { name: 'Double cork', points: 2400 });
-fire('scoring', 'combo', 'combo', () => ({ points: 200, mult: R.combo.mult, total: 900 })); fire('scoring', 'bank', 'bank', () => ({ points: 900, mult: R.combo.mult, total: 3600 })); fire('scoring', 'combo lost', 'comboLost', { points: 900, mult: 3, total: 0 });
-button('scoring', 'boost', (b) => { R.boosting = !R.boosting; b.classList.toggle('on', R.boosting); bus.emit(R.boosting ? 'boostStart' : 'boostEnd'); }); fire('scoring', 'boost ready', 'boostReady');
-fire('course', 'start', 'start'); for (const z of ['Summit bowl', 'Couloir', 'Glades', 'Terrain park', 'The gap', 'Home run']) fire('course', z, 'zone', { name: z }); fire('course', 'finish', 'finish', { score: 9000, time: 140, medal: 'gold' });
-for (const k of ['hover', 'click', 'back', 'start']) fire('ui', k, 'ui', { kind: k });
-slider('desk', 'music', 0, 1, 0.7, (v) => audio.setVolume({ music: v })); slider('desk', 'effects', 0, 1, 0.8, (v) => audio.setVolume({ sfx: v })); button('desk', 'mute', (b) => { audio.setMuted(!audio.muted); b.classList.toggle('on', audio.muted); });
+for (const name of ['title', 'run', 'pause', 'results']) button('scenes', name, () => { script = null; audio.setScene(name); });
+button('scenes', 'Play the scripted run', () => {
+  audio.setScene('title'); audio.setScene('run');
+  script = new ScriptedRide(audio, bus); began = performance.now();
+});
 
-let an = null, last = performance.now(), peak = 0; const g = $('scope').getContext('2d'), bins = new Uint8Array(2048), wave = new Float32Array(2048);
+// Where the sliders put the rider: on a rail, in the air or on the snow.
+const place = () => { R.mode = rail ? 'grind' : R.height > 0.1 ? 'air' : 'ground'; };
+slider('ride', 'speed', 0, 36, 0, (v) => { R.speed = v; });
+slider('ride', 'edge', -1, 1, 0, (v) => { R.edge = v; R.carve = sat(Math.abs(v) * 1.2 - 0.1); });
+slider('ride', 'slip', 0, 1, 0, (v) => { R.slip = v; });
+slider('ride', 'height', 0, 12, 0, (v) => { R.height = v; R.air.big = v > 4; R.air.eta = 1; place(); });
+slider('ride', 'intensity', -0.01, 1, -0.01, (v) => { audio.force = v < 0 ? null : v; }); // all the way left: let the ride decide
+slider('ride', 'multiplier', 1, 8, 1, (v) => { R.combo.mult = Math.round(v); });
+choose('surface', ['powder', 'groomed', 'ice'], (n) => { R.surface = n; R.powder = n === 'powder' ? 1 : 0.1; });
+choose('surface', ['no rail', 'rail', 'box', 'log'], (n) => { rail = n === 'no rail' ? null : n; R.grind.kind = rail || 'rail'; place(); });
+button('surface', 'boost', (b) => {
+  R.boosting = !R.boosting; b.classList.toggle('on', R.boosting);
+  bus.emit(R.boosting ? 'boostStart' : 'boostEnd');
+});
+
+// Every event, as [button, event, details]. Details that follow the multiplier slider are functions.
+const EVENTS = {
+  moves: [
+    ['pop', 'pop', { power: 0.6 }],
+    ['perfect pop', 'pop', { power: 1, perfect: true }],
+    ['takeoff', 'takeoff', { speed: 20, big: false }],
+    ['big takeoff', 'takeoff', { speed: 26, big: true, kicker: true }],
+    ['grab', 'grab', { id: 'indy', name: 'Indy' }],
+    ['land perfect', 'land', { quality: 'perfect', impact: 7, air: 2, height: 5 }],
+    ['land clean', 'land', { quality: 'clean', impact: 7, air: 2, height: 5 }],
+    ['land sketchy', 'land', { quality: 'sketchy', impact: 7, air: 2, height: 5 }],
+    ['heavy landing', 'land', { quality: 'clean', impact: 13, air: 3, height: 9 }],
+    ['near left', 'near', { what: 'tree', dist: 0.6, side: -1 }],
+    ['near right', 'near', { what: 'tree', dist: 0.6, side: 1 }],
+    ['near rock', 'near', { what: 'rock', dist: 1, side: 1 }],
+    ['brush', 'brush', { strength: 0.7 }],
+  ],
+  rails: [
+    ...['rail', 'kink', 'box', 'rainbow', 'log'].map((kind) => [`onto ${kind}`, 'grindStart', { kind, style: '50-50', t: 0 }]),
+    ['grind end', 'grindEnd', { kind: 'rail', style: '50-50', t: 1 }],
+  ],
+  crashes: [
+    ...['tree', 'rock', 'ground', 'gap'].map((what) => [`crash ${what}`, 'crash', { what, impact: 12 }]),
+    ['respawn', 'respawn'],
+  ],
+  scoring: [
+    ['trick', 'trick', () => ({ name: 'Indy', points: 200, mult: R.combo.mult })],
+    ['huge trick', 'trick', { name: 'Double cork', points: 2400 }],
+    ['combo', 'combo', () => ({ points: 200, mult: R.combo.mult, total: 900 })],
+    ['bank', 'bank', () => ({ points: 900, mult: R.combo.mult, total: 3600 })],
+    ['combo lost', 'comboLost', { points: 900, mult: 3, total: 0 }],
+    ['boost ready', 'boostReady'],
+  ],
+  course: [
+    ['start', 'start'],
+    ...['Summit bowl', 'Couloir', 'Glades', 'Terrain park', 'The gap', 'Home run'].map((name) => [name, 'zone', { name }]),
+    ['finish', 'finish', { score: 9000, time: 140, medal: 'gold' }],
+  ],
+  ui: ['hover', 'click', 'back', 'start'].map((kind) => [kind, 'ui', { kind }]),
+};
+for (const [row, list] of Object.entries(EVENTS)) {
+  for (const [text, name, data] of list) button(row, text, () => bus.emit(name, typeof data === 'function' ? data() : data));
+}
+
+slider('mix', 'music', 0, 1, 0.7, (music) => audio.setVolume({ music }));
+slider('mix', 'effects', 0, 1, 0.8, (sfx) => audio.setVolume({ sfx }));
+button('mix', 'mute', (b) => { audio.setMuted(!audio.muted); b.classList.toggle('on', audio.muted); });
+
+// The game loop, a spectrum from 25 Hz to 20 kHz, and what the band is up to.
+const g = $('scope').getContext('2d'), bins = new Uint8Array(2048), wave = new Float32Array(2048);
+let ears = null, last = performance.now(), peak = 0;
 requestAnimationFrame(function draw(now) {
-  const dt = Math.min(0.1, (now - last) / 1000); last = now;
-  if (script) { script.frame((now - began) / 1000, dt); audio.update(script.R, dt); } else audio.update(audio.scene === 'title' ? null : R, dt);
-  if (audio.mix && !an) { an = audio.ctx.createAnalyser(); an.fftSize = 4096; audio.mix.out.connect(an); }
-  g.clearRect(0, 0, 960, 150);
-  if (an) {
-    an.getByteFrequencyData(bins); an.getFloatTimeDomainData(wave); let m = 0; for (const x of wave) m = Math.max(m, Math.abs(x)); peak = Math.max(m, peak * 0.97);
-    g.fillStyle = '#4b93d1'; for (let x = 0; x < 960; x += 3) { const f = 25 * 800 ** (x / 960), h = bins[Math.min(2047, f / audio.ctx.sampleRate * 4096 | 0)] / 255 * 130; g.fillRect(x, 150 - h, 2, h); }
-    g.fillStyle = '#dfe8f2'; g.font = '12px system-ui'; const b = audio.band;
-    g.fillText(`${(20 * Math.log10(peak + 1e-6)).toFixed(1)} dB peak   ${b ? `${b.name} bar ${(b.b | 0) + 1}   heat ${b.heat.toFixed(2)}   ${b.voices.length} voices` : 'tuning up'}`, 10, 16);
-  }
   requestAnimationFrame(draw);
+  const dt = clamp((now - last) / 1000, 0, 0.1); last = now;
+  if (script) script.frame((now - began) / 1000, dt);
+  audio.update(script ? script.R : audio.scene === 'title' ? null : R, dt);
+
+  for (const b of $('scenes').children) b.classList.toggle('on', b.textContent === audio.scene);
+  if (audio.mix && !ears) { ears = audio.ctx.createAnalyser(); ears.fftSize = 4096; audio.mix.out.connect(ears); }
+  const width = g.canvas.width = g.canvas.clientWidth; // which also wipes it clean
+  if (!ears) return;
+  ears.getByteFrequencyData(bins); ears.getFloatTimeDomainData(wave);
+  peak = wave.reduce((m, x) => Math.max(m, Math.abs(x)), peak * 0.97);
+  g.fillStyle = '#4b93d1';
+  for (let x = 0; x < width; x += 3) {
+    const f = 25 * 800 ** (x / width), h = bins[Math.min(2047, f / audio.ctx.sampleRate * 4096 | 0)] / 255 * 130;
+    g.fillRect(x, 150 - h, 2, h);
+  }
+  const b = audio.band, doing = b ? `${b.name} bar ${(b.b | 0) + 1}   heat ${b.heat.toFixed(2)}   ${b.voices.length} voices` : 'tuning up';
+  g.fillStyle = '#dfe8f2'; g.font = '12px system-ui';
+  g.fillText(`${(20 * Math.log10(peak + 1e-6)).toFixed(1)} dB peak   ${doing}`, 10, 16);
 });
 </script>
+</html>

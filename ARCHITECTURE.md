@@ -46,7 +46,7 @@ tools can ride a run without drawing it.
 - `Governor` keeps the frame rate by changing the render resolution, from GPU timer queries where the browser has them and from frame times where it
   has not. When even the lowest resolution is too slow it drops a quality tier, but only behind the title, never during a run.
 - Quality tiers (`low`, `medium`, `high`) change shaders, meshes and texture sizes, so changing one rebuilds the picture on a fresh canvas.
-- `pace()` slows time a little at the top of a big jump and after a crash. Sound and spray get the slowed time, menus the real one.
+- `pace()` slows time a little at the top of a big jump and after a crash. The ride and the spray get the slowed time, menus and music the real one.
 
 ## Rider state `R`
 
