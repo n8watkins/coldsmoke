@@ -60,7 +60,9 @@ if (part === 'ride') {
   await check('a phone, upright and on its side', async () => { const seen = []; for (const [w, h] of [[390, 844], [844, 390], [960, 540]]) { await page.setViewportSize({ width: w, height: h }); await page.waitForFunction(([a, b]) => window.__g.w === a && window.__g.h === b, [w, h]); must(await button('Drop in').isVisible(), `no Drop in button at ${w}x${h}`); const b = await button('Drop in').boundingBox(); must(b.x >= 0 && b.y >= 0 && b.x + b.width <= w + 1 && b.y + b.height <= h + 1, `Drop in is off the screen at ${w}x${h}: ${JSON.stringify(b)}`); seen.push(`${w}x${h}`); } return seen.join(', '); });
 } else {
   await check('changing the quality rebuilds the picture', async () => { await G((g) => { g.query.delete('q'); g.action('quality', 'medium'); }); await until((g) => g.tier === 'medium' && g.state === 'title' && !g.busy, 90000); return picture(); });
-  await check('losing the graphics card says so', async () => { await page.evaluate(() => window.__gl().getExtension('WEBGL_lose_context').loseContext()); await until((g) => g.dead); await page.waitForTimeout(200); must(/graphics/i.test(await page.locator('.cs').first().innerText()), 'no message'); trouble.length = 0; });
+  const lose = () => page.evaluate(() => window.__gl().getExtension('WEBGL_lose_context').loseContext());
+  await check('losing the graphics card brings back the title', async () => { await G((g) => { g.gone = g.view; }); await lose(); await until((g) => g.view !== g.gone && g.state === 'title' && !g.busy, 90000); trouble.length = 0; return picture(); });
+  await check('losing it again and again says so', async () => { await G((g) => { g.losses = 3; }); await lose(); await until((g) => g.dead); await page.waitForTimeout(200); must(/graphics/i.test(await page.locator('.cs').first().innerText()), 'no message'); trouble.length = 0; });
 }
 console.log(`${failed ? failed + ' FAILED' : 'all passed'} in ${((Date.now() - t0) / 1000).toFixed(0)} s`);
 await browser.close(); server.close(); process.exit(failed ? 1 : 0);

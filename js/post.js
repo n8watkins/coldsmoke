@@ -35,7 +35,7 @@ vec3 air(vec3 c, float z){
   // The cloud sea: far below at the summit, a valley mist by the time you ride through it.
   float deckY=uDeck.x, dw=uDeck.y;
   float above=smoothstep(20.0,190.0,cam.y-deckY)*min(uDeck.z*1.8,1.0);
-  if (above>0.001 && rd.y<0.002) {
+  if (above>0.001 && rd.y<0.002 && (sky || wp.y<deckY+dw*4.0)) {
     float dy=min(rd.y,-0.0006), t=(deckY+dw*0.55-cam.y)/dy; vec2 p=cam.xz+rd.xz*t; vec2 wind=vec2(uCam.w*1.1,uCam.w*0.45);
     float n=0.5; float amp=dw*1.25*smoothstep(26000.0,4000.0,t);
     for(int i=0;i<4;i++){ n=fbm2((p+wind)/3900.0); t=mix(t,(deckY+dw*0.55+(n-0.5)*amp*2.0-cam.y)/dy,0.8); p=cam.xz+rd.xz*t; }

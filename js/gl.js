@@ -17,6 +17,8 @@ export function initGL(canvas) {
   gl.getExtension('OES_texture_half_float_linear');
   const an = gl.getExtension('EXT_texture_filter_anisotropic');
   if (an) { caps.anisoExt = an; caps.aniso = Math.min(8, gl.getParameter(an.MAX_TEXTURE_MAX_ANISOTROPY_EXT)); }
+  // Direct3D takes `flat` values from a triangle's first corner. Asking for that saves it an extra pass over every mesh that has any.
+  gl.getExtension('WEBGL_provoking_vertex')?.provokingVertexWEBGL(0x8E4D);
   caps.timer = gl.getExtension('EXT_disjoint_timer_query_webgl2');
   caps.parallel = gl.getExtension('KHR_parallel_shader_compile');
   if (caps.hdr) {

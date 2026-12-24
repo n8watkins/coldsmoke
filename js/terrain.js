@@ -303,15 +303,16 @@ export class Terrain {
         if (p[0] * (p[0] > 0 ? x + size : x) + p[1] * (p[1] > 0 ? y1 : y0) + p[2] * (p[2] > 0 ? z + size : z) + p[3] < 0) return;
       }
       if (lv > 0 && dist < r0 * (1 << (lv - 1))) {
-        const h = size / 2;
-        visit(lv - 1, x, z); visit(lv - 1, x + h, z); visit(lv - 1, x, z + h); visit(lv - 1, x + h, z + h);
+        // Nearest quarter first: what it hides then costs next to nothing.
+        const h = size / 2, nx = cam[0] > x + h ? h : 0, nz = cam[2] > z + h ? h : 0;
+        visit(lv - 1, x + nx, z + nz); visit(lv - 1, x + h - nx, z + nz); visit(lv - 1, x + nx, z + h - nz); visit(lv - 1, x + h - nx, z + h - nz);
         return;
       }
       if (n >= this.max) return;
       out[n * 4] = x; out[n * 4 + 1] = z; out[n * 4 + 2] = s0 * (1 << lv); out[n * 4 + 3] = r0 * (1 << lv); n++;
     };
     const root = N * s0 * (1 << top);
-    for (let z = zMin; z < REG_Z0; z += root) for (let x = REG_X0; x < REG_X0 + REG_SPAN; x += root) visit(top, x, z);
+    for (let z = REG_Z0 - root; z >= zMin; z -= root) for (let x = REG_X0; x < REG_X0 + REG_SPAN; x += root) visit(top, x, z);
     this.count = n;
     this.buf.upload(out, n * 4);
     return n;

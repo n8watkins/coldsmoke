@@ -89,7 +89,8 @@ vec3 snowBase(vec3 n, vec3 v, float shadow, float ao, vec3 alb){
 }
 vec3 snowShade(vec3 wp, vec3 n, vec3 v, float shadow, float ao){
   vec3 c = snowBase(n,v,shadow,ao,vec3(0.885,0.915,0.955));
-  c += uSunCol.rgb*shadow*glints(wp,n,v,uSunDir.xyz,distance(wp,uCam.xyz))*3.2;
+  float far = distance(wp,uCam.xyz);
+  if (shadow > 0.004 && far < 350.0) c += uSunCol.rgb*shadow*glints(wp,n,v,uSunDir.xyz,far)*3.2;
   c += vec3(0.90,0.94,0.97)*lampLight(wp,n);
   return c;
 }

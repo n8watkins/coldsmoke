@@ -7,7 +7,7 @@ const BIAS = new Float32Array([0.5, 0, 0, 0, 0, 0.5, 0, 0, 0, 0, 0.5, 0, 0.5, 0.
 export class Shadows {
   constructor(size) {
     this.size = size;
-    this.tex = new Tex({ w: size, h: size, layers: 3, ifmt: gl.DEPTH_COMPONENT24, filter: gl.LINEAR, compare: true });
+    this.tex = new Tex({ w: size, h: size, layers: 3, ifmt: gl.DEPTH_COMPONENT16, filter: gl.LINEAR, compare: true });
     this.fbs = [0, 1, 2].map((i) => {
       const fb = gl.createFramebuffer();
       gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
