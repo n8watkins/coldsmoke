@@ -166,6 +166,12 @@ const VIEWS = {
 // The game may name its conditions differently; match on what it calls them.
 const viewOf = (c) => VIEWS[c.id] || (/north|aurora|night/i.test(c.id + c.name) ? VIEWS.aurora : /blue|noon|day/i.test(c.id + c.name) ? VIEWS.bluebird : VIEWS.dawn);
 
+// An outfit, as the rider wears it from the waist up.
+const bust = (o) => `<svg viewBox="0 -1 64 35" aria-hidden="true"><g fill="${o.ink}" stroke="${o.ink}" stroke-width="2.6" stroke-linejoin="round"><path d="M9 35c0-11 6-15.5 16-15.5h14c10 1 16 5.5 16 15.5z"/><path d="M21 14.5C21 6 25.5 2 32 2s11 4 11 12.5l-3 1.5H24z"/></g>
+<path fill="${o.main}" d="M9 34c0-10 6-14.5 16-15.5h14c10 1 16 5.5 16 15.5z"/>
+<path fill="${o.second}" d="M12.5 25.5c2.5-4.5 7-6.5 12.5-7h14c5.5.5 10 2.5 12.5 7z"/><path fill="${o.pack}" d="M21 18.6h4.2V34H21zm17.8 0H43V34h-4.2z"/><path fill="${o.neck}" d="M25.5 13h13v7h-13z"/>
+<path fill="${o.shell}" d="M21 14.5C21 6 25.5 2 32 2s11 4 11 12.5l-3 1.5H24z"/><path fill="${o.shell2}" d="M29.5 2.2 32 2l2.5.2V8h-5z"/><rect fill="${o.ink}" x="22.5" y="8" width="19" height="7.6" rx="3.4"/><rect fill="${o.lensA}" x="24" y="9.3" width="16" height="5" rx="2.3"/></svg>`;
+
 const METAL = { gold: ['#ffc21a', '#c98d00'], silver: ['#d5dfe5', '#8fa1ac'], bronze: ['#d79a63', '#94592a'] };
 function medalDisc(m) {
   const [face, line] = METAL[m] || ['none', '#c3d9d6'];
@@ -396,11 +402,15 @@ export class UI {
 
   // Keep the switches honest when something else changes a setting, such as the M key.
   setSettings(s) {
-    const { quality, music, effects, muted } = Object.assign(this.settings, s);
+    const { quality, music, effects, muted, outfit } = Object.assign(this.settings, s);
     for (const b of this.qualities) b.setAttribute('aria-checked', b.value === quality);
     for (const b of this.sounds) b.setAttribute('aria-checked', b.value === (muted ? 'off' : 'on'));
+    for (const b of this.outfits.children) { const on = +b.value === (outfit || 0); b.setAttribute('aria-checked', on); if (on) this.wearing.textContent = b.getAttribute('aria-label'); }
     for (const [el, v] of [[this.music, music], [this.effects, effects]]) { el.value = Math.round(v * 100); el.style.setProperty('--at', v); }
   }
+
+  // What there is to wear: a list of names with their colours.
+  wardrobe(list) { this.outfits.replaceChildren(...list.map(this._outfit)); this.setSettings({}); }
 
   // A line of news that belongs to no screen: note('Sound off').
   note(text) {
@@ -480,9 +490,12 @@ export class UI {
     this.effects = slider('effects', 'Effects volume');
     // New shaders and meshes mean starting the picture again, and a run does not survive that.
     this.warning = h('p', '', 'Changing this ends the run');
-    const row = (label, ...control) => h('div', 'board option', h('div', '', label), ...control);
+    const row = (label, ...control) => h('div', 'board option', h('div', '', ...[label].flat()), ...control);
     const group = (label, kids) => h('div', 'choices', { role: 'radiogroup', 'aria-label': label }, ...kids);
-    return [row('Graphics', group('Graphics quality', this.qualities), this.warning), row('Music', this.music), row('Effects', this.effects), row('Sound', group('Sound', this.sounds))];
+    this.outfits = group('Outfit', []); this.wearing = h('span');
+    this._outfit = (o, i) => { const b = choice(i, picture(bust(o)), () => set({ outfit: i }, 'outfit', i)); b.setAttribute('aria-label', o.name); return b; };
+    const sound = row('Sound', group('Sound', this.sounds)); sound.classList.add('flat');
+    return [row(['Outfit', this.wearing], this.outfits), row('Graphics', group('Graphics quality', this.qualities), this.warning), row('Music', this.music), row('Effects', this.effects), sound];
   }
 
   _conditions(list) {
@@ -497,7 +510,7 @@ export class UI {
     this._opener = e.currentTarget;
     this.warning.hidden = this.screen !== 'pause';
     this._raise('settings');
-    this._menu(this.sign, this.qualities.find((q) => q.getAttribute('aria-checked') === 'true'));
+    this._menu(this.sign, this.sheets.settings.querySelector('[aria-checked="true"]'));
   }
   _closeSettings() {
     this.sound('back');

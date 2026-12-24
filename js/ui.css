@@ -111,10 +111,16 @@ kbd svg { width: .72em; height: .72em; margin: -.14em -.1em 0; fill: currentColo
 
 .option { display: grid; gap: calc(8 * var(--u)); padding: calc(13 * var(--u)) calc(20 * var(--u)) calc(15 * var(--u)); }
 .option p { color: var(--frost); font-size: max(12px, 15 * var(--u)); line-height: 1.2; padding-top: .1em; }
+.option > div:first-child { display: flex; justify-content: space-between; gap: calc(10 * var(--u)); }
+.option span { color: var(--frost); }
+.option.flat { grid-template-columns: 1fr 1fr; align-items: center; }
 .choices { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: calc(3 * var(--u)); }
 .choices button { background: var(--spruce-lit); padding: calc(9 * var(--u)) 0 calc(6 * var(--u)); text-align: center; font-size: calc(16 * var(--u)); line-height: 1.2; position: relative; }
 .choices button:hover { background: #276b56; }
 .choices button[aria-checked="true"] { background: var(--yellow); color: var(--ink); }
+.choices button:has(svg) { background: var(--frost); padding: calc(5 * var(--u)) 0 0; }
+.choices button:has(svg):hover:not([aria-checked="true"]) { background: var(--snow); }
+.choices svg { display: block; height: calc(38 * var(--u)); margin: 0 auto; }
 
 /* Volume: a stake lying on its side. */
 .slide { -webkit-appearance: none; appearance: none; display: block; width: 100%; height: calc(24 * var(--u)); min-height: 24px; background: linear-gradient(var(--yellow) 0 0) 0 / calc(var(--at) * 100%) 38% no-repeat, linear-gradient(var(--ink) 0 0) 0 / 100% 38% no-repeat; cursor: pointer; pointer-events: auto; border-radius: 0; touch-action: pan-y; }
@@ -298,8 +304,12 @@ kbd svg { width: .72em; height: .72em; margin: -.14em -.1em 0; fill: currentColo
 .cs[data-form="pane"] .front .keys { grid-area: 6 / 2 / 8 / 3; }
 .cs[data-form="pane"] .halted .go { grid-area: 6 / 1; align-self: end; }
 .cs[data-form="pane"] .halted .keys { grid-area: 4 / 2 / 8 / 3; }
-.cs[data-form="pane"] .tuning .option:nth-of-type(even) { grid-row: 4; } /* the first two in one column, the others beside them */
-.cs[data-form="pane"] .tuning .option:nth-of-type(odd) { grid-row: 5; }
+/* Two columns. The first of these is a gap, so the outfits are the second. */
+.cs[data-form="pane"] .tuning .option:nth-of-type(2) { grid-area: 4 / 1; }
+.cs[data-form="pane"] .tuning .option:nth-of-type(3) { grid-area: 5 / 1; }
+.cs[data-form="pane"] .tuning .option:nth-of-type(4) { grid-area: 4 / 2; }
+.cs[data-form="pane"] .tuning .option:nth-of-type(5) { grid-area: 5 / 2; }
+.cs[data-form="pane"] .tuning .option:nth-of-type(6) { grid-area: 6 / 2 / 8 / 3; align-self: start; }
 .cs[data-form="pane"] .tuning .go { grid-area: 6 / 1 / 8 / 2; }
 .cs[data-form="pane"] .trouble { right: 50%; }
 .cs[data-form="pane"] .coach { bottom: calc(76 * var(--u)); }
@@ -352,6 +362,8 @@ kbd svg { width: .72em; height: .72em; margin: -.14em -.1em 0; fill: currentColo
 .cs[data-form="short"] .option { grid-template-columns: calc(84 * var(--u)) 1fr; align-items: center; padding-block: calc(8 * var(--u)); }
 .cs[data-form="short"] .option > :first-child { padding-top: .1em; }
 .cs[data-form="short"] .option p { grid-column: 2; }
+.cs[data-form="short"] .option span { display: none; }
+.cs[data-form="short"] .choices svg { height: calc(27 * var(--u)); }
 .cs[data-form="short"] .callout .line { font-size: calc(17 * var(--u)); padding-block: calc(7 * var(--u)) calc(5 * var(--u)); }
 .cs[data-form="short"] .now:not(:empty) + .past { display: none; }
 .cs[data-form="short"] .photo img, .cs[data-form="short"] .photo canvas { aspect-ratio: 21 / 9; }

@@ -279,7 +279,7 @@ for (const k in FIELDS) FIELDS[k].f = S[k];
 
 // ---- outfits ------------------------------------------------------------------------------------------
 // Each is one designed set: colours by role, a jacket layout (`cut`) and a board graphic to match.
-const OUTFITS = [
+export const OUTFITS = [
   { name: 'Alpenglow', cut: 0,
     main: '#f24b33', second: '#f6e7ca', accent: '#07606c', pant: '#1c2a4a', pant2: '#111a30', shell: '#f1e7d3', shell2: '#ee4f3a', neck: '#0d626d',
     pack: '#085864', pack2: '#efa83a', mitt: '#e8cf9d', palm: '#85532d', boot: '#d8ccb6', boot2: '#272d39', lensA: '#ff7412', lensB: '#8a1fe0',
@@ -716,4 +716,3 @@ export class Rider {
     this.mesh.draw();
   }
 }
-export const OUTFIT_NAMES = OUTFITS.map((o) => o.name);

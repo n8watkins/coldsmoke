@@ -9,7 +9,7 @@ import { Forest } from './forest.js';
 import { Props } from './props.js';
 import { Particles } from './particles.js';
 import { Trails } from './trails.js';
-import { Rider } from './rider.js';
+import { Rider, OUTFITS } from './rider.js';
 import { Physics } from './physics.js';
 import { Autopilot } from './autopilot.js';
 import { MEDALS } from './tricks.js';
@@ -99,12 +99,12 @@ export class Game {
     this.state = 'boot'; this.chase = new Chase(bus); this.cinema = new Cinema(); this.replay = new Replay(bus);
     this.time = 1; this.bot = query.has('bot');
     this.saved = store.get('settings', {});
-    this.settings = { quality: 'auto', music: 0.7, effects: 0.8, muted: false, ...this.saved };
+    this.settings = { quality: 'auto', music: 0.7, effects: 0.8, muted: false, outfit: 0, ...this.saved };
     this.condition = (query.has('cond') && CONDITIONS[+query.get('cond')]) || CONDITIONS.find((c) => c.id === this.settings.condition) || CONDITIONS[0];
     this.seed = +query.get('seed') || this.settings.seed || 7;
     this.bests = store.get('bests', {});
     audio.setVolume({ music: this.settings.music, sfx: this.settings.effects }); audio.setMuted(this.settings.muted);
-    ui.onAction((name, value) => this.action(name, value));
+    ui.wardrobe(OUTFITS); ui.onAction((name, value) => this.action(name, value));
     bus.on('finish', (r) => this.finished(r));
     bus.on('respawn', () => { this.dip = 1; });
     for (const b of [bus, this.demoBus]) b.on('brush', (e) => this.forest.shake(e.x, e.y, e.z, e.strength));
@@ -127,7 +127,7 @@ export class Game {
     this.gov = new Governor(/low/.test(this.query.get('q') || this.settings.auto) ? 0.4 : 0.5);
     const quality = this.tier = this.query.get('q') || (this.settings.quality === 'auto' ? this.settings.auto || guessTier() : this.settings.quality);
     const view = this.view = new View({ quality });
-    this.forest = new Forest({ quality }); this.props = new Props({ quality }); this.rider = new Rider({ quality });
+    this.forest = new Forest({ quality }); this.props = new Props({ quality }); this.rider = new Rider({ quality }); this.rider.wear = this.settings.outfit;
     this.trails = new Trails({ quality }); this.particles = new Particles({ quality });
     this.regionP = makeRegionProgram(+this.query.get('res') || TIERS[quality].region);
     await compileAll((p) => say(0.03 + 0.30 * p, 'Lighting the lifts'));
@@ -231,6 +231,7 @@ export class Game {
     } else if (name === 'condition') {
       const c = CONDITIONS.find((k) => k.id === value);
       if (c && c !== this.condition) { this.condition = c; this.recolour = c; this.save(); }
+    } else if (name === 'outfit') { this.settings.outfit = value; this.rider.setOutfit(value); this.save();
     } else if (name === 'quality') { this.settings.quality = value; this.save(); this.requality(value); }
     else if (name === 'mute') { this.settings.muted = value; this.audio.setMuted(value); this.save(); }
     else if (name === 'volume') { Object.assign(this.settings, value); this.audio.setVolume({ music: value.music, sfx: value.effects }); this.save(); }
