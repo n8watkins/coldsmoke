@@ -100,7 +100,7 @@ export class Game {
     this.time = 1; this.bot = query.has('bot');
     this.saved = store.get('settings', {});
     this.settings = { quality: 'auto', music: 0.7, effects: 0.8, muted: false, ...this.saved };
-    this.condition = CONDITIONS[+query.get('cond')] || CONDITIONS.find((c) => c.id === this.settings.condition) || CONDITIONS[0];
+    this.condition = (query.has('cond') && CONDITIONS[+query.get('cond')]) || CONDITIONS.find((c) => c.id === this.settings.condition) || CONDITIONS[0];
     this.seed = +query.get('seed') || this.settings.seed || 7;
     this.bests = store.get('bests', {});
     audio.setVolume({ music: this.settings.music, sfx: this.settings.effects }); audio.setMuted(this.settings.muted);

@@ -558,7 +558,9 @@ export class UI {
     if (this.screen !== 'title' || this.sheets.title.hidden) return;
     // Offsets, not client rectangles: the boards may still be in the air.
     const { sign, mark, go } = this, below = mark.offsetTop + mark.offsetHeight, above = this.nameText.parentNode.offsetTop;
-    this.opening = upright ? [0, 1 - (2 * sign.offsetTop + below + above) / this.height] : [(sign.offsetLeft + go.offsetLeft + go.offsetWidth) / this.width, 0];
+    // On a short page the controls stand in the far corner, so the room is above them.
+    const lift = this.form === 'short' ? (this.controls.offsetHeight + 14) / this.height : 0;
+    this.opening = upright ? [0, 1 - (2 * sign.offsetTop + below + above) / this.height] : [(sign.offsetLeft + go.offsetLeft + go.offsetWidth) / this.width, lift];
   }
 
   // Leaving the signpost: every board drops off it, bottom one first.
