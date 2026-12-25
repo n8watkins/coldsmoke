@@ -96,7 +96,7 @@ if (q.has('device')) { // pretend: what the media query and the last event would
 }
 if (q.has('fresh')) try { localStorage.removeItem('coldsmoke.learned'); } catch { /* no storage here */ }
 else if (!(q.get('state') || '').startsWith('coach')) try { localStorage.setItem('coldsmoke.learned', '{"steer":1,"jump":1,"spin":1,"grab":1,"boost":1}'); } catch { /* fine */ }
-const input = new Input(root), ui = new UI(root, bus, input); ui.wardrobe(OUTFITS);
+const input = new Input(root), ui = new UI(root, bus, input); ui.wardrobe(OUTFITS); if (q.has('gear')) ui.setSettings({ gear: q.get('gear') });
 const R = {
   mode: 'ground', t: 1, time: 62, speed: 24.4, d: 1420, u: 0, altitude: 2310, height: 0, edge: 0, boost: 0.62, boosting: false, score: +(q.get('score') || 84250), zone: 'Glades',
   combo: { points: 0, mult: 1, timer: 0, names: [] }, crash: { t: 0 }, air: { t: 0, eta: 0, spin: 0, flip: 0, big: false, grab: null },

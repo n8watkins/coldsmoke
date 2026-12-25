@@ -1911,6 +1911,9 @@ class Mountain {
     // Somebody else's edge, close by: the same snow, duller, from their side.
     const beside = p.pan(0, mix.board), theirs = p.amp(0, beside), dull = p.lp(1500, 0.5, theirs), other = start('rip');
     other.connect(dull); knob('other', theirs.gain, 0.08); knob('otherP', beside.pan, 0.08); knob('otherR', other.playbackRate, 0.1); this.other = null;
+    // The second ski, never quite in step with the first.
+    const left = p.pan(0, mix.board), second = p.amp(0, left), thin = p.bp(3400, 0.6, second), ski = start('rip');
+    ski.connect(thin); knob('twin', second.gain, 0.05); knob('twinP', left.pan, 0.08); knob('twinR', ski.playbackRate, 0.1); knob('twinF', thin.frequency, 0.05);
 
     const roar = start('roar'), rg = p.amp(0, mix.boost), rf = p.lp(500, 1.2, rg);
     roar.connect(rf); knob('roar', rg.gain, 0.07); knob('roarF', rf.frequency, 0.25); knob('roarR', roar.playbackRate, 0.09);
@@ -1968,6 +1971,12 @@ class Mountain {
     k.hissR.set((0.8 + 0.35 * roll) * pace); k.ripR.set((0.72 + 0.45 * roll + 0.12 * carve - 0.16 * slip) * pace); k.iceR.set((0.75 + 0.5 * roll) * pace);
     k.edge.set((900 + 2400 * roll + 1900 * carve - 900 * slip) * lull);
     k.lean.set(0.3 * (R0?.edge || 0));
+    // Two narrow edges in place of one long one: thinner, brighter, and one a little behind the other.
+    const skis = R0?.gear === 'ski' ? 1 : 0; k.twin.set(skis * bite * (ice ? 0.35 : 0.75 - 0.35 * soft));
+    if (skis) {
+      k.hiss.set(ice ? 0 : bite * soft * 0.85); k.rip.set(ice ? bite * 0.2 : bite * (1 - soft) * 0.65); k.ripR.set((0.86 + 0.52 * roll + 0.14 * carve - 0.14 * slip) * pace); k.hissR.set((0.95 + 0.4 * roll) * pace);
+      k.edge.set((1300 + 3000 * roll + 2300 * carve - 1100 * slip) * lull); k.twinR.set((1.02 + 0.60 * roll + 0.10 * carve + 0.03 * Math.sin(now * 2.7)) * pace); k.twinF.set((2300 + 2200 * roll + 1200 * carve) * lull); k.twinP.set(-0.28 + 0.2 * (R0.edge || 0)); k.lean.set(0.22 + 0.2 * (R0.edge || 0));
+    }
 
     const O = ride && this.other; k.other.set(O ? O.gain * 0.55 * lull : 0); if (O && O.gain > 0) { k.otherP.set(O.pan); k.otherR.set((0.66 + 0.4 * smooth(0, 16, O.speed)) * (1 - 0.3 * O.soft) * pace); }
 
@@ -1981,7 +1990,7 @@ class Mountain {
     k.rush.set(near ** 2 * 0.55, near ? 0.05 : 0.02); k.rushF.set(500 + 2300 * near * near);
 
     const c = R0?.crouch || 0;
-    if (c > 0.35 && this.crouch <= 0.35 && ground) this.fire('creak', 0.2 + 0.15 * this.r(), { rate: this.r.range(0.85, 1.1) });
+    if (c > 0.35 && this.crouch <= 0.35 && ground) this.fire('creak', 0.2 + 0.15 * this.r(), { rate: this.r.range(0.85, 1.1) * (skis ? 1.3 : 1) });
     this.crouch = c;
   }
 
@@ -1999,10 +2008,12 @@ class Mountain {
     }
     if (this.scrape && R) {
       const wob = Math.abs(R.grind.balance || 0), side = R.grind.style === 'boardslide' ? 1.2 : 1;
-      this.scrape.level.set((0.45 + 0.5 * smooth(2, 18, v)) * side * (1 + 0.2 * wob)); this.scrape.rate.set(0.8 + 0.4 * smooth(2, 24, v) + 0.08 * wob);
+      this.scrape.level.set((0.45 + 0.5 * smooth(2, 18, v)) * side * (1 + 0.2 * wob)); this.scrape.rate.set(0.8 + 0.4 * smooth(2, 24, v) + 0.08 * wob + (R.gear === 'ski' ? 0.09 : 0));
     }
   }
 
+  // The tip of a pole on the snow: a tick on something hard, hardly more than a breath in powder.
+  pole({ side = 1, hard = 0.6 }) { this.fire('clack', 0.05 + 0.13 * hard, { rate: this.r.range(2.0, 2.5), pan: side * 0.35, lp: 2200 + 7000 * hard }); this.fire('burst', 0.05, { rate: 2, pan: side * 0.35 }); }
   pop({ power = 0.5, perfect }) { this.fire('pop', 0.45 + 0.4 * power, { rate: 1.1 - 0.2 * power }); if (perfect) this.fire('tick', 0.3, { rate: 1.3 }); }
   takeoff({ speed = 15, big, kicker }) {
     this.fire('lift', (0.3 + 0.4 * sat(speed / 30)) * (big ? 1.3 : 0.8), { rate: big ? 0.85 : 1.15, to: this.mix.far });
@@ -2111,6 +2122,7 @@ export class GameAudio {
     const on = (name, fn) => bus.on(name, (d) => this.safe(() => { if (this.mountain && this.awake()) fn(d || {}, this.mountain, this.band); }));
     on('start', (e, m, b) => { b.start(); this.airborne = false; this.lesson = null; this.heat = 0.3; this.mult = 1; });
     on('pop', (e, m) => m.pop(e));
+    on('plant', (e, m) => m.pole(e));
     on('takeoff', (e, m) => m.takeoff(e));
     on('land', (e, m, b) => { this.down = e; b.land(e); this.airborne = false; });
     on('plop', (e, m) => m.plop(e));

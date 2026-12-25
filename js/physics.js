@@ -156,6 +156,7 @@ export function blankState() {
     score: 0, combo: { points: 0, mult: 1, timer: 0, names: [] },
     zone: '',
     heading: 0, wobble: 0, immune: 0,
+    gear: 'board', // or 'ski': what is under their feet. Nothing here cares, only whoever draws, names or plays it
     wave: 0, cheer: 0, look: null, // to somebody else: an arm up, both of them, and the point they look at
   };
 }

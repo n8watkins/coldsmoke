@@ -14,6 +14,7 @@ import { Pipework } from './pipework.js';
 import { Particles } from './particles.js';
 import { Trails } from './trails.js';
 import { Rider, OUTFITS } from './rider.js';
+import { known as onFoot } from './gear.js';
 import { Bears } from './bears.js';
 import { Physics } from './physics.js';
 import { Autopilot } from './autopilot.js';
@@ -118,7 +119,8 @@ export class Game {
     this.state = 'boot'; this.chase = new Chase(bus); this.cinema = new Cinema(); this.replay = new Replay(bus);
     this.time = 1; this.bot = query.has('bot');
     this.saved = store.get('settings', {});
-    this.settings = { quality: 'auto', music: 0.7, effects: 0.8, muted: false, station: 'front', outfit: 0, keys: true, seed: 7, condition: 'bluebird', ...this.saved };
+    this.settings = { quality: 'auto', music: 0.7, effects: 0.8, muted: false, station: 'front', outfit: 0, gear: 'board', keys: true, seed: 7, condition: 'bluebird', ...this.saved };
+    this.settings.gear = onFoot(this.query.get('gear') || this.settings.gear);
     this.bests = store.get('bests', {});      // by mountain, for free rides
     this.record = store.get('levels', {});    // by level: which goals were ever reached, and the best score
     this.known = store.get('moves', []);      // moves that need no teaching any more
@@ -207,7 +209,7 @@ export class Game {
     const quality = this.tier = this.query.get('q') || (this.settings.quality === 'auto' ? this.settings.auto || guessTier() : this.settings.quality);
     this.gov = new Governor(quality === 'low' ? 0.4 : 0.5);
     const view = this.view = new View({ quality });
-    this.forest = new Forest({ quality }); this.props = new Props({ quality }); this.pipework = new Pipework({ quality }); this.signs = new Signs({ quality }); this.rider = new Rider({ quality }); this.rider.wear = this.settings.outfit;
+    this.forest = new Forest({ quality }); this.props = new Props({ quality }); this.pipework = new Pipework({ quality }); this.signs = new Signs({ quality }); this.rider = new Rider({ quality }); this.rider.wear = this.settings.outfit; this.rider.wax();
     this.trails = new Trails({ quality }); this.particles = new Particles({ quality }); this.bears = new Bears({ quality });
     this.others = new Others({ body: this.rider, trails: this.trails, particles: this.particles, quality, hidden: () => this.state === 'results' });
     this.company = new Company(this.others, { quality, wears: () => this.settings.outfit });
@@ -216,7 +218,7 @@ export class Game {
     await say(0.34, 'Packing the snow'); view.init(); this.recolour = null; if (this.condition !== view.cond) view.setCondition(this.condition);
     await say(0.37, 'Growing trees'); await this.forest.bake(view.tex);
     await say(0.42, 'Building the park'); await this.props.bake(view.tex); this.signs.bake();
-    await say(0.45, 'Waxing the board'); this.trails.bake(view.tex); this.particles.bake(view.tex); await this.rider.build((p) => say(0.45 + 0.1 * p, 'Waxing the board')); this.others.build();
+    const wax = this.settings.gear === 'ski' ? 'Waxing the skis' : 'Waxing the board'; await say(0.45, wax); this.trails.bake(view.tex); this.particles.bake(view.tex); await this.rider.build((p) => say(0.45 + 0.1 * p, wax)); this.others.build(); this.rider.mount(this.settings.gear, true);
     this.life.length = 0; await this.bears.build();
     view.casters.push(this.rider, this.forest, this.props, this.pipework, this.signs, this.bears); view.solids.push(this.rider, this.bears, this.signs, this.props, this.pipework, this.forest); view.clouds.push(this.particles);
     this.life.push(this.company, this.others, this.bears); this.others.join(view); // in this order: first they move, then they are drawn
@@ -242,9 +244,9 @@ export class Game {
     const field = await sculpt(plan, region, (p) => say(0.25 + 0.15 * p, 'Letting it snow'));
     const world = this.world = await buildWorld(plan, field, region, (p) => say(0.42 + 0.23 * p, 'Planting the forest'));
     await say(0.68, 'Finding the sun'); view.setWorld(plan, field, region, world.trees);
-    await say(0.85, 'Hanging the lifts'); this.forest.setWorld(world); await breathe(); this.props.setWorld(world); this.pipework.setWorld(world); await breathe(); this.signs.setWorld(world);
+    await say(0.85, 'Hanging the lifts'); this.forest.setWorld(world); await breathe(); this.props.setWorld(world); this.pipework.setWorld(world); await breathe(); this.signs.gear = this.settings.gear; this.signs.setWorld(world);
     await say(0.97, 'Opening the gate');
-    this.ride = new Physics(world, this.bus); this.demo = new Physics(world, this.demoBus); this.pilot = new Autopilot(world, { seed });
+    this.ride = new Physics(world, this.bus); this.demo = new Physics(world, this.demoBus); this.ride.state.gear = this.demo.state.gear = this.settings.gear; this.pilot = new Autopilot(world, { seed });
     this.chase.setWorld(world); this.cinema.setWorld(world); this.trails.reset(); this.R = this.demo.state;
     for (const l of this.life) l.setWorld?.(world, level);
     this.mountain = mountainName(seed);
@@ -314,7 +316,7 @@ export class Game {
   drop() {
     const { ride, goals, lessons, level, world } = this;
     this.audio.unlock();
-    this.state = 'run'; this.R = ride.state; ride.reset(); this.pilot.reset(); this.replay.reset(); this.fresh(); this.forest.reset();
+    this.state = 'run'; this.R = ride.state; this.R.gear = this.settings.gear; ride.reset(); this.pilot.reset(); this.replay.reset(); this.fresh(); this.forest.reset();
     this.judges.start(level.judged ? world.plan : null);
     goals.set(level.goals, this.entry().done, world.plan); lessons.set(world, this.known);
     this.ui.ride(world.plan, { level: this.card(level), goals: goals.report() }); this.audio.setScene('run');
@@ -376,7 +378,8 @@ export class Game {
       const c = CONDITIONS.find((k) => k.id === value);
       if (c && c !== this.condition) { this.condition = c; this.recolour = c; this.settings.condition = c.id; this.save(); }
     } else if (name === 'outfit') { this.settings.outfit = value; this.rider.setOutfit(value); this.save();
-    } else if (name === 'quality') {
+    } else if (name === 'gear') this.equip(value);
+    else if (name === 'quality') {
       if (value === 'auto' && this.settings.quality !== 'auto') this.settings.auto = null; // chosen afresh: look at the device again
       this.settings.quality = value; this.save(); this.requality();
     }
@@ -386,6 +389,14 @@ export class Game {
     else if (name === 'station') this.tune(value);
     else if (name === 'songs') { this.ui.dial.stock(this.audio.shelf.fill(value)); this.tune('own'); if (!this.ui.dial.has) this.ui.dial.write('No songs in those files'); }
     else if (name === 'shuffle') { this.audio.shelf.shuffle = value; this.audio.shelf.sort(); }
+  }
+
+  // Board or skis, at any moment. In a paused run the picture stands still, so the rider is posed again where they are.
+  equip(gear) {
+    gear = this.settings.gear = onFoot(gear); this.save();
+    for (const p of [this.ride, this.demo]) if (p) p.state.gear = gear;
+    if (!this.loaded || this.busy) return; // while a mountain goes up nobody is drawn, and climb() reads the setting
+    this.rider.mount(gear, true); this.tapped = this.rider.pose.taps || 0; this.signs.wear(gear); if (this.state === 'pause') this.rider.update(this.R, 0, this.world);
   }
 
   // The radio. What the player brought along is gone with the page, so the station before it is the one that is remembered.
@@ -496,6 +507,8 @@ export class Game {
         if (!this.over) this.replay.update(R, t); else if ((this.over += dt) > 3.6) { this.results(); }
       }
       this.rider.update(this.R, t, this.world);
+      const { pose } = this.rider; if (pose.taps > this.tapped && this.state === 'run') this.bus.emit('plant', { side: pose.plant.side ? 1 : -1, hard: 1 - 0.8 * (this.R.powder || 0) }); // the tip of a ski pole
+      this.tapped = pose.taps || 0;
       this.trails.update(this.R, t, this.world); this.signs.update(this.R, t);
       for (const l of this.life) l.step?.(t, this.R, this);
     }

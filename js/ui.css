@@ -145,6 +145,9 @@ kbd.thumb { padding-inline: .8em; border-radius: 9em; gap: .35em; }
 .choices button:has(svg) { background: var(--frost); padding: calc(5 * var(--u)) 0 0; }
 .choices button:has(svg):hover:not([aria-checked="true"]) { background: var(--snow); }
 .choices svg { display: block; height: calc(38 * var(--u)); margin: 0 auto; }
+/* Board or skis: two pictures of somebody riding by, each filling its button. */
+.gear .choices button { padding: calc(3 * var(--u)); }
+.gear .choices svg { width: 100%; }
 
 /* Volume: a stake lying on its side. */
 .slide { -webkit-appearance: none; appearance: none; display: block; width: 100%; height: calc(24 * var(--u)); min-height: 24px; background: linear-gradient(var(--yellow) 0 0) 0 / calc(var(--at) * 100%) 38% no-repeat, linear-gradient(var(--ink) 0 0) 0 / 100% 38% no-repeat; cursor: pointer; pointer-events: auto; border-radius: 0; touch-action: pan-y; }
@@ -616,12 +619,14 @@ kbd.thumb { padding-inline: .8em; border-radius: 9em; gap: .35em; }
 .cs[data-form="pane"] .halted .go { grid-area: 4 / 1; }
 .cs[data-form="pane"] .halted .stand { grid-area: 5 / 1; }
 .cs[data-form="pane"] .halted > .aid { grid-area: 4 / 2 / 8 / 3; position: static; align-self: end; max-width: none; }
+.cs[data-form="pane"] .sheet.tuning { grid-template-rows: auto auto 1fr repeat(3, auto) auto; }
 .cs[data-form="pane"] .tuning .wear { grid-area: 4 / 1; }
-.cs[data-form="pane"] .tuning .picture { grid-area: 5 / 1; }
+.cs[data-form="pane"] .tuning .gear { grid-area: 5 / 1; }
+.cs[data-form="pane"] .tuning .picture { grid-area: 6 / 1; }
 .cs[data-form="pane"] .tuning .loud { grid-area: 4 / 2; }
 .cs[data-form="pane"] .tuning .hear { grid-area: 5 / 2; }
 .cs[data-form="pane"] .tuning .help { grid-area: 6 / 2; }
-.cs[data-form="pane"] .tuning .go { grid-area: 6 / 1 / 8 / 2; align-self: start; }
+.cs[data-form="pane"] .tuning .go { grid-area: 7 / 1; }
 .cs[data-form="pane"] .trouble { right: 50%; }
 .cs[data-form="pane"] .coach { bottom: calc(76 * var(--u)); }
 /* There is no room beside the lesson for the speed, and with thumbs on the corners it goes to the top. */
@@ -766,6 +771,9 @@ kbd.thumb { padding-inline: .8em; border-radius: 9em; gap: .35em; }
 .cs[data-form="short"] .option p { grid-column: 2; }
 .cs[data-form="short"] .option span { display: none; }
 .cs[data-form="short"] .choices svg { height: calc(27 * var(--u)); }
+.cs[data-form="short"] .gear .choices button { display: flex; align-items: center; justify-content: center; gap: calc(9 * var(--u)); padding: 0; color: var(--ink); }
+.cs[data-form="short"] .gear .choices button::after { content: attr(aria-label); padding-top: .15em; }
+.cs[data-form="short"] .gear .choices svg { width: calc(50 * var(--u)); margin: 0; }
 .cs[data-form="short"] .option.loud { grid-template-columns: calc(84 * var(--u)) 1fr auto 1fr; }
 /* The list has the left to itself: how it works, and the rest, stand in the far corner. */
 .cs[data-form="short"] .sheet:is(.front, .brief) > * { width: calc(460 * var(--u)); }
@@ -869,6 +877,7 @@ kbd.thumb { padding-inline: .8em; border-radius: 9em; gap: .35em; }
 .cs[data-form="short"][data-touch] .tasks { right: var(--aside); }
 .cs[data-form="tall"] .tuned { gap: calc(9 * var(--u)); padding-inline: calc(9 * var(--u)); }
 .cs[data-form="tall"] .tuned b { font-size: calc(21 * var(--u)); }
+.cs:is([data-form="wide"], [data-form="tall"]) .tuning > .option:not(.loud) { padding-block: calc(9 * var(--u)) calc(10 * var(--u)); }
 /* Ten more points of height would push the button off a laptop's screen. */
 .cs[data-form="wide"] .tuning > .loud { padding-block: calc(7 * var(--u)); row-gap: calc(3 * var(--u)); }
 .cs[data-form="wide"] .radio .twist { min-height: 38px; }

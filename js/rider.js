@@ -3,6 +3,8 @@ import { gl, Program, Mesh, Tex, FRAME_GLSL } from './gl.js';
 import { SHADE_GLSL, SHADOW_FS, shared } from './shading.js';
 import * as S from './sdf.js';
 import { Pose, B, BONES, STANCE, BOARD } from './pose.js';
+import { SkiPose, SKI_BONES } from './skipose.js';
+import * as Ski from './skis.js';
 import { norm, add, sub, mul, mad, dot, cross, len, mix3, reject, qaxis, qrot, rng, sat, damp } from './math.js';
 
 const { PART, sstep } = S;
@@ -10,7 +12,7 @@ const { sin, cos, abs, min, max, sqrt, PI } = Math;
 
 // ---- skin weights --------------------------------------------------------------------------------
 // Each garment knows which bones move it. Weights are gathered here, then cut to the strongest four.
-const acc = new Float32Array(BONES.length), hit = [];
+const acc = new Float32Array(SKI_BONES.length), hit = [];
 const put = (bone, w) => { if (w > 0.002) { if (!acc[bone]) hit.push(bone); acc[bone] += w; } };
 const side = (x, l, r) => (x >= 0 ? l : r);
 
@@ -71,6 +73,13 @@ class Builder {
     this.pos = new Float32Array(verts * 3); this.nrm = new Int16Array(verts * 4); this.uv = new Float32Array(verts * 2);
     this.info = new Uint8Array(verts * 4); this.bone = new Uint8Array(verts * 4); this.wt = new Uint8Array(verts * 4);
     this.idx = new Uint16Array(tris * 3); this.n = 0; this.i = 0;
+  }
+  // Everything so far, but for what was added between two marks: the clothes without the boots, say.
+  without({ from, to }, verts = this.n + 14000, tris = this.i / 3 + 16000) {
+    const b = new Builder(verts, tris), gone = to.n - from.n;
+    for (const [k, w] of [['pos', 3], ['nrm', 4], ['uv', 2], ['info', 4], ['bone', 4], ['wt', 4]]) { b[k].set(this[k].subarray(0, from.n * w)); b[k].set(this[k].subarray(to.n * w, this.n * w), from.n * w); }
+    b.idx.set(this.idx.subarray(0, from.i)); for (let i = to.i; i < this.i; i++) b.idx[i - to.i + from.i] = this.idx[i] - (this.idx[i] >= to.n ? gone : 0);
+    b.n = this.n - gone; b.i = this.i - to.i + from.i; return b;
   }
   tri(a, b, c) { const { idx } = this; idx[this.i++] = a; idx[this.i++] = b; idx[this.i++] = c; }
   // info: part id, open sky 0..1, how freely the cloth flutters, one value the part's paint can use
@@ -278,6 +287,12 @@ const FIELDS = { // bounds, cell size, whether a mirrored twin is needed, what l
   hood: { lo: [-0.20, 1.19, -0.33], hi: [0.20, 1.54, 0.12], cell: 0.0130, near: 'hood jacket pack~' },
   pack: { lo: [-0.17, 0.91, -0.33], hi: [0.17, 1.34, -0.10], cell: 0.0135, near: 'pack hood~ jacket' },
 };
+// A ski boot gives a little at the ankle; the skis are part of the boots.
+const weighSki = {
+  boot(x, y) { const k = sstep(0.095, 0.150, y) * 0.8; put(side(x, B.bootL, B.bootR), 1 - k); put(side(x, B.shinL, B.shinR), k); },
+  cuffL() { put(B.bootL, 0.3); put(B.shinL, 0.7); }, cuffR() { put(B.bootR, 0.3); put(B.shinR, 0.7); },
+  skiL() { put(B.bootL, 1); }, skiR() { put(B.bootR, 1); }, poleL() { put(BONES.length, 1); }, poleR() { put(BONES.length + 1, 1); },
+};
 weigh.helmet = weigh.pads = weigh.head;
 for (const k in FIELDS) FIELDS[k].f = S[k];
 
@@ -337,7 +352,7 @@ function ridge(c, r, y, rough, step, from, to) { // a jagged skyline from left t
   let h = 0; for (let x = from; x <= to; x += step) { h = h * 0.62 + (r() - 0.5) * rough; c.lineTo(x, y + h); c.lineTo(x + step * (0.35 + 0.3 * r()), y + h * 0.45 - rough * 0.55 * r()); }
   c.lineTo(to, 4000); c.closePath(); c.fill();
 }
-function paintArt(canvas, o) {
+function paintArt(canvas, o, skis = false) {
   const c = canvas.getContext('2d'), k = canvas.width / ART.w, W = ART.wide, L = ART.long, [c0, c1, c2, c3, c4] = o.board, r = rng(9 + o.cut);
   c.setTransform(k, 0, 0, k, 0, 0); c.clearRect(0, 0, ART.w, ART.h);
   // Topsheet, drawn upright with the nose at the top: from behind the rider it reads as a poster.
@@ -364,15 +379,18 @@ function paintArt(canvas, o) {
     c.fillStyle = c3; for (let i = 0; i < 6; i++) c.fillRect(0, 650 + i * 30, W, 5 + i * 3.2);
     c.fillStyle = o.ink; ridge(c, r, 960, 260, 66, -40, W + 60); c.fillStyle = c2; c.fillRect(0, 1240, W, 14);
   }
-  c.fillStyle = c.strokeStyle = o.cut === 2 ? o.ink : c4; const small = 176 / wordWidth('COLDSMOKE'); letter(c, 'COLDSMOKE', W / 2 - 88, L - 150, small, 1.3); badge(c, W / 2 - 34, L - 240, 68);
+  if (skis) Ski.signs(c, o, { letter, badge, wordWidth }, W, L);
+  else { c.fillStyle = c.strokeStyle = o.cut === 2 ? o.ink : c4; const small = 176 / wordWidth('COLDSMOKE'); letter(c, 'COLDSMOKE', W / 2 - 88, L - 150, small, 1.3); badge(c, W / 2 - 34, L - 240, 68); }
   c.restore();
 
   // Base: the wordmark, as large as it goes.
   c.save(); c.translate(0, ART.base); c.beginPath(); c.rect(0, 0, L, W); c.clip();
+  if (skis) Ski.bases(c, o, { letter, wordWidth }, W, L); else {
   const [bg, fg, flash] = [[c1, c4, o.ink], [c1, o.ink, c0], [c0, o.ink, c1], [c2, c0, c3]][o.cut];
   c.fillStyle = bg; c.fillRect(0, 0, L, W); c.fillStyle = flash;
   for (const [x, w] of [[-70, 150], [118, 54], [204, 20]]) for (const m of [0, 1]) { const q = (v) => (m ? L - v : v); c.beginPath(); c.moveTo(q(x + 160), 0); c.lineTo(q(x + w + 160), 0); c.lineTo(q(x + w), W); c.lineTo(q(x), W); c.fill(); }
   const big = 1500 / wordWidth('COLDSMOKE'); c.fillStyle = c.strokeStyle = fg; letter(c, 'COLDSMOKE', 262, (W - big * 1.95) / 2, big, 1.95, 0.10);
+  }
   c.restore();
 
   // Logos, white on nothing: the shader tints them.
@@ -386,7 +404,12 @@ const f = (x) => x.toFixed(5), v3 = (v) => `vec3(${v.map(f)})`;
 const FLEX0 = 0.35, FLEXL = BOARD.half - FLEX0;
 const VS = FRAME_GLSL + `
 layout(location=0) in vec3 aPos; layout(location=1) in vec3 aNrm; layout(location=2) in uvec4 aBone; layout(location=3) in vec4 aWt; layout(location=4) in uvec4 aInfo; layout(location=5) in vec2 aUV;
-uniform vec4 uBones[${BONES.length * 3}]; uniform vec3 uOrg; uniform vec4 uFlex, uWind;
+#ifdef SKI
+uniform vec4 uBones[${SKI_BONES.length * 3}], uSki;
+#else
+uniform vec4 uBones[${BONES.length * 3}];
+#endif
+uniform vec3 uOrg; uniform vec4 uFlex, uWind;
 #ifdef SHADOW
 uniform mat4 uVP;
 #else
@@ -398,11 +421,15 @@ void main(){
   vec4 r1 = uBones[b.x+1]*aWt.x + uBones[b.y+1]*aWt.y + uBones[b.z+1]*aWt.z + uBones[b.w+1]*aWt.w;
   vec4 r2 = uBones[b.x+2]*aWt.x + uBones[b.y+2]*aWt.y + uBones[b.z+2]*aWt.z + uBones[b.w+2]*aWt.w;
   vec3 p = aPos, n = aNrm;
+#ifdef SKI
+${Ski.SKI_VS}
+#else
   // The board bends beyond the bindings: nose and tail each follow their own curve.
   if (part >= ${PART.top}) {
     float a = max(abs(p.x)-${f(FLEX0)}, 0.0)/${f(FLEXL)}, k = p.x > 0.0 ? uFlex.x : uFlex.y, sl = 2.0*k*a/${f(FLEXL)}*sign(p.x);
     p.y += k*a*a; n = normalize(vec3(n.x-sl*n.y, n.y+sl*n.x, n.z));
   }
+#endif
   vec3 w = vec3(dot(r0,vec4(p,1.0)), dot(r1,vec4(p,1.0)), dot(r2,vec4(p,1.0)));
   vec3 wn = vec3(dot(r0.xyz,n), dot(r1.xyz,n), dot(r2.xyz,n));
   // Loose cloth shivers in the airflow, most at hems and on the lee side.
@@ -585,6 +612,9 @@ void deck(inout Surf s){
   else if (vPart == ${PART.base}) { vec2 F = vec2(K.x,-K.y); s.a = art(P.xz*F+0.5,dBx.xz*F,dBy.xz*F,${f(ART.base / ART.h)}).rgb; s.coat = 0.35; s.h += 0.00012*micro*sin(P.z*5200.0); }
   else { float up = vX.w; s.metal = 1.0-up; s.a = mix(vec3(0.62,0.63,0.65),uPal[13]*0.5,up); s.rough = mix(0.32,0.5,up); }
 }
+#ifdef SKI
+${Ski.skiFS(ART.wide / ART.h, ART.base / ART.h)}
+#endif
 
 // How much the rest of the body blocks the sky here: a handful of spheres that follow the pose.
 float bodyShade(vec3 n){
@@ -609,7 +639,14 @@ void main(){
     case ${PART.collar}: collarPart(s); break;
     case ${PART.hood}: hoodPart(s); break;
     case ${PART.pants}: pants(s); break;
+#ifdef SKI
+    case ${PART.boot}: skiBoot(s); break;
+    case ${Ski.POLE_PART}: polePart(s); break;
+    case ${PART.top}: case ${PART.base}: case ${PART.edge}: skiDeck(s); break;
+#else
     case ${PART.boot}: boot(s); break;
+    case ${PART.top}: case ${PART.base}: case ${PART.edge}: deck(s); break;
+#endif
     case ${PART.mitt}: mitt(s); break;
     case ${PART.helmet}: helmet(s); break;
     case ${PART.pads}: { s.a = vec3(0.030,0.032,0.037); s.sheen = 0.5; s.rough = 0.95; float e = rbox(vec2(P.z+0.010,P.y-1.565),vec2(0.040,0.040),0.025); seam(s,e,P.y+P.z); s.h += 0.0025*raised(e)+crinkle(7.0)*0.002; } break;
@@ -618,9 +655,13 @@ void main(){
     case ${PART.strap}: webbing(s,uPal[8]*1.15,uPal[4]*0.7); break;
     case ${PART.band}: webbing(s,uCut == 2 ? MAIN : ACCENT,uCut == 0 ? SECOND : uPal[6]); s.rough = 0.7; break;
     case ${PART.frame}: s.a = uCut == 3 ? uPal[5] : vec3(0.030,0.031,0.035); s.rough = 0.42; s.spec = 0.05; s.sheen = 0.0; if (vX.x > 1.5) { s.a = vec3(0.62,0.64,0.66); s.rough = 0.12; s.coat = 0.9; } break;
-    case ${PART.plate}: { s.a = vec3(0.040,0.042,0.048); s.rough = 0.52; s.sheen = 0.0; s.spec = 0.045; s.a = mix(s.a,uCut == 1 ? SECOND : uCut == 2 ? SECOND : uCut == 3 ? ACCENT : MAIN,band(0.205,0.232,P.y)); } break;
-    case ${PART.buckle}: { float u = fract(vX.x), e = min(u,1.0-u); s.a = vec3(0.045,0.047,0.052); s.rough = 0.6; s.sheen = 0.1; s.h += 0.0012*step(e,0.24)*sin(u*420.0)*fine; s.h -= 0.0016*groove((vX.y-0.5)*0.04,0.004)*step(0.3,e); s.a = mix(s.a,uPal[13]*0.8+0.02,step(0.30,e)); } break;
-    case ${PART.top}: case ${PART.base}: case ${PART.edge}: deck(s); break;
+    case ${PART.plate}: { s.a = vec3(0.040,0.042,0.048); s.rough = 0.52; s.sheen = 0.0; s.spec = 0.045;
+#ifdef SKI
+      s.a = mix(s.a,uCut == 1 || uCut == 2 ? SECOND : uCut == 3 ? ACCENT : MAIN,vX.x); s.coat = 0.3*vX.x; } break;
+#else
+      s.a = mix(s.a,uCut == 1 ? SECOND : uCut == 2 ? SECOND : uCut == 3 ? ACCENT : MAIN,band(0.205,0.232,P.y)); } break;
+#endif
+    case ${PART.buckle}: { if (vX.x > 3.5) { s.a = vec3(0.50,0.51,0.53); s.metal = 0.9; s.rough = 0.34; s.sheen = 0.0; break; } float u = fract(vX.x), e = min(u,1.0-u); s.a = vec3(0.045,0.047,0.052); s.rough = 0.6; s.sheen = 0.1; s.h += 0.0012*step(e,0.24)*sin(u*420.0)*fine; s.h -= 0.0016*groove((vX.y-0.5)*0.04,0.004)*step(0.3,e); s.a = mix(s.a,uPal[13]*0.8+0.02,step(0.30,e)); } break;
     default: break;
   }
 #endif
@@ -630,7 +671,13 @@ void main(){
   if (vPart != ${PART.base} && vPart != ${PART.edge}) amt = max(amt,uSnow.y*(board ? 1.0 : smoothstep(0.55,0.05,P.y)*float(vPart == ${PART.pants} || vPart == ${PART.boot})));
   if (amt > 0.001) {
     vec4 far = cloud(2.3), near = cloud(9.0); float grain = 0.5*(far.a+near.a);
-    float lie = vPart == ${PART.top} ? 0.30*smoothstep(0.09,0.145,abs(P.z))+0.26*smoothstep(0.17,0.05,abs(abs(P.x)-0.27))-0.30 : 0.75*(1.0-vX.z)-clamp(s.h*60.0,-0.30,0.30);
+    float lie =
+#ifdef SKI
+      vPart == ${PART.top} ? 0.30*smoothstep(0.030,0.056,abs(skiAt(P).y))+0.26*smoothstep(0.34,0.10,abs(skiAt(P).x))-0.30 : vPart == ${Ski.POLE_PART} ? -0.45+0.5*smoothstep(0.35,0.08,vX.y) :
+#else
+      vPart == ${PART.top} ? 0.30*smoothstep(0.09,0.145,abs(P.z))+0.26*smoothstep(0.17,0.05,abs(abs(P.x)-0.27))-0.30 :
+#endif
+      0.75*(1.0-vX.z)-clamp(s.h*60.0,-0.30,0.30);
     float cover = amt*(1.05-0.38*amt)-0.86+0.8*(far.r-0.5)+0.9*(near.g-0.5)+0.40*g.y+lie, cake = smoothstep(-0.42,0.42,cover-1.1*(grain-0.5))*0.93;
     s.a = mix(s.a,vec3(0.86,0.90,0.95),cake); s.h += cake*0.0022*(0.5+grain); s.rough = mix(s.rough,0.9,cake); s.metal *= 1.0-cake; s.coat *= 1.0-cake; snowed = cake;
   }
@@ -669,10 +716,11 @@ export class Rider {
   // like: a rider that has been built already. Whoever is made like them shares their body and shaders, which take a while to make, and
   // has a pose and clothes of their own. shrink: halvings of the artwork on the board, for people who are only seen from a distance.
   constructor({ quality = 'high', clay = false, like = null, shrink = 0 } = {}) {
+    this.clay = clay;
     this.like = like; this.low = like ? like.low : quality === 'low'; this.shrink = shrink + (this.low ? 1 : 0);
     this.main = like ? like.main : new Program('rider', VS, FS, { CLAY: clay });
     this.shadow = like ? like.shadow : new Program('rider-shadow', VS, SHADOW_FS, { SHADOW: 1 });
-    this.pose = new Pose();
+    this.gear = 'board'; this.poses = { board: new Pose() }; this.pose = this.poses.board;
     this.points = this.pose.points;
     this.snowed = 0; this.dust = 0.3;
     this.wind = new Float32Array(4); this.flex = new Float32Array(4); this.fold = new Float32Array(4); this.snow = new Float32Array(4); this.pal = new Float32Array(ROLES.length * 3);
@@ -680,27 +728,53 @@ export class Rider {
   }
   async build(tick) {
     const b = new Builder(), { low } = this, names = Object.keys(FIELDS), steps = names.length + 1;
+    const boot = {}, mark = () => ({ n: b.n, i: b.i });
     for (const [i, name] of names.entries()) {
+      if (name === 'boot') boot.from = mark();
       this.skin(b, name, low ? 1.45 : 1, low ? 0.006 : 0.0034, low ? 0.07 : 0.05);
+      if (name === 'boot') boot.to = mark();
       if (tick) await tick((i + 1) / steps);
     }
-    goggles(b); straps(b); board(b); bindings(b);
+    goggles(b); straps(b); this.clothes = b.without(boot); board(b); bindings(b);
     this.tris = b.i / 3; this.verts = b.n;
     this.mesh = this.upload(b);
     this.setOutfit(this.wear);
     if (tick) await tick(1);
   }
-  skin(b, name, k, tol, edge) {
-    const { f, lo, hi, cell, mirror, near } = FIELDS[name], mesh = S.simplify(S.surfaceNets(f, lo, hi, cell * k), tol, edge);
-    b.field(mesh, PART[name], weigh[name], { mirror, near: near.split(' ').map((k) => ({ ...FIELDS[k.replace('~', '')], loose: k.endsWith('~') })), paint: paint[name], sway: flutter[name] });
+  skin(b, name, k, tol, edge, F = FIELDS, w = weigh) {
+    const { f, lo, hi, cell, mirror, near } = F[name], mesh = S.simplify(S.surfaceNets(f, lo, hi, cell * k), tol, edge);
+    b.field(mesh, PART[name], w[name], { mirror, near: near.split(' ').map((k) => ({ ...(F[k] || FIELDS[k.replace('~', '')]), loose: k.endsWith('~') })), paint: paint[name], sway: flutter[name] });
   }
   // The same body from a coarser net, for people further off: about 7,500 triangles, and 3,400 for somebody who is only a figure on the hill.
   lighten() {
     this.lite = [[2.2, 0.012, 0.12], [3.6, 0.03, 0.25]].map(([k, tol, edge]) => {
-      const b = new Builder(8000, 12000); for (const name in FIELDS) this.skin(b, name, k, tol, edge);
-      goggles(b, true); board(b, true); bindings(b, true);
-      const mesh = this.upload(b); mesh.tris = b.i / 3; return mesh;
+      const b = new Builder(8000, 12000), boot = {}; for (const name in FIELDS) { if (name === 'boot') boot.from = { n: b.n, i: b.i }; this.skin(b, name, k, tol, edge); if (name === 'boot') boot.to = { n: b.n, i: b.i }; }
+      goggles(b, true); const clothes = b.without(boot, 8000, 12000); board(b, true); bindings(b, true);
+      const mesh = this.upload(b); mesh.tris = b.i / 3; mesh.clothes = clothes; mesh.cut = [k, tol, edge]; return mesh;
     });
+  }
+  // The shaders of somebody on skis. Asked for early, they go through the compiler together with all the others.
+  wax() {
+    const def = { SKI: 1, CLAY: this.clay };
+    return this.ski ||= { main: new Program('skier', VS, FS, def), shadow: new Program('skier-shadow', VS, SHADOW_FS, { SHADOW: 1, SKI: 1 }), mesh: null, lite: null, ms: 0 };
+  }
+  // The same clothes on somebody with skis: made the first time anybody wants them, by whoever owns the body. A twentieth of a second.
+  // whole: the body to be seen from close by, not only the lighter ones.
+  skier(whole = true) {
+    const { low } = this, ski = this.wax(), F = { boot: Ski.FIELD }, t = performance.now(), make = (b, few, k, tol, edge) => {
+      this.skin(b, 'boot', k, tol, edge, F, weighSki); Ski.skis(b, weighSki, webbing, few); Ski.poles(b, weighSki, few);
+      const mesh = this.upload(b); mesh.tris = b.i / 3; mesh.verts = b.n; return mesh;
+    };
+    if (whole && !ski.mesh) { ski.mesh = make(this.clothes, 0, low ? 2.2 : 1.42, low ? 0.014 : 0.0054, low ? 0.13 : 0.07); this.clothes = null; ski.ms += performance.now() - t; }
+    if (this.lite && !ski.lite) ski.lite = this.lite.map((m, i) => { const c = m.clothes; m.clothes = null; return make(c, i + 1, ...(i ? m.cut : [2.4, 0.015, 0.14])); });
+    return ski;
+  }
+  // What they ride is up to R.gear. Until the skier's shader is through the compiler, they stay what they were.
+  mount(gear, wait = false) {
+    if (gear === this.gear) return true;
+    if (gear === 'ski') { const { main } = (this.like || this).skier(!this.like || !this.low); if (!wait && !main.ready && !main.compiled()) return false; }
+    this.gear = gear; this.pose = this.poses[gear] ||= new SkiPose(); this.points = this.pose.points; this.pose.reset();
+    this.setOutfit(this.wear); return true;
   }
   upload(b) {
     const u8 = { size: 4, int: true };
@@ -718,9 +792,10 @@ export class Rider {
     this.cut = o.cut;
     ROLES.forEach((r, k) => this.pal.set(linear(o[r]), k * 3));
     this.art?.free();
-    this.art = new Tex({ data: paintArt(c, o), ifmt: gl.SRGB8_ALPHA8, fmt: gl.RGBA, type: gl.UNSIGNED_BYTE, mips: true, aniso: true });
+    this.art = new Tex({ data: paintArt(c, o, this.gear === 'ski'), ifmt: gl.SRGB8_ALPHA8, fmt: gl.RGBA, type: gl.UNSIGNED_BYTE, mips: true, aniso: true });
   }
   update(R, dt, env = {}) {
+    if ((R.gear || 'board') !== this.gear) this.mount(R.gear || 'board');
     const { pose } = this; pose.solve(R, dt, env);
     const v = R.vel, s = len(v), on = R.mode === 'ground' ? 1 : 0;
     s > 0.1 ? this.wind.set([-v[0] / s, -v[1] / s, -v[2] / s, min(1, s / 26)]) : this.wind.fill(0);
@@ -733,9 +808,9 @@ export class Rider {
   }
   // coarse: 0 the whole body, 1 or 2 one of the lighter ones, if they have been made.
   draw(pass, coarse = 0) {
-    const { pose } = this, main = pass === 'main', p = (main ? this.main : this.shadow).use();
+    const { pose } = this, main = pass === 'main', ski = this.gear === 'ski', body = this.like || this, kit = ski ? body.ski : body, p = (main ? kit.main : kit.shadow).use();
     if (main) p.set(shared()).set({ uPal: this.pal, uCut: this.cut, uArt: this.art, uSnow: this.snow, uFold: this.fold, uBody: pose.balls }); else p.set({ uVP: pass.viewProj });
-    p.set({ uBones: pose.m, uOrg: pose.origin, uFlex: this.flex, uWind: this.wind });
-    const body = this.like || this; (coarse && body.lite ? body.lite[coarse - 1] : body.mesh).draw();
+    p.set({ uBones: pose.m, uOrg: pose.origin, uFlex: this.flex, uWind: this.wind }); if (ski) p.set({ uSki: pose.bends });
+    (kit.lite && (coarse || !kit.mesh) ? kit.lite[Math.max(coarse, 1) - 1] : kit.mesh).draw();
   }
 }

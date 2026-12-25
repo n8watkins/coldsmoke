@@ -32,7 +32,8 @@ export class Others {
     this.at = new Float32Array(4); this.size = [0, 0]; this.u = { uAt: this.at, uSize: this.size, uTag: null, uDepth: null, uProj: null };
     this.sound = { gain: 0, pan: 0, speed: 0, soft: 0 }; // the nearest of them on the snow, for audio.js
   }
-  build() { this.body.lighten(); this.sample = new Tex({ w: 1, h: 1, ifmt: gl.SRGB8_ALPHA8, fmt: gl.RGBA, type: gl.UNSIGNED_BYTE }); }
+  // Anybody may come on skis, and nobody should have to wait for that in the middle of a ride: those bodies are made now.
+  build() { this.body.lighten(); this.body.skier(this.quality !== 'low'); this.sample = new Tex({ w: 1, h: 1, ifmt: gl.SRGB8_ALPHA8, fmt: gl.RGBA, type: gl.UNSIGNED_BYTE }); }
   join(view) { this.view = view; view.casters.push(this); view.solids.push(this); view.clouds.push(this); }
   setWorld(world) { this.world = world; for (const p of this.list) { this.enlist(p); this.trails?.forget(p.path); } }
   enlist(p) { const { movers } = this.world; if (!movers.includes(p.mover)) movers.push(p.mover); }
@@ -64,8 +65,8 @@ export class Others {
 
   // Somebody has set off, or the picture has cut elsewhere.
   reset() { for (const p of this.list) { p.posed = false; if (p.path) this.trails.forget(p.path); if (p.snow) p.snow.started = false; } }
-  warm() { // draw each of the bodies once, close by
-    if (!this.list.length || !this.view) return; const p = this.list[0], f = this.view.fwd, c = this.view.cam?.pos; if (!c) return;
+  warm() { // draw each of the bodies once, close by, everybody in turn: some are on skis
+    if (!this.list.length || !this.view) return; const p = this.list[this.beat++ % this.list.length], f = this.view.fwd, c = this.view.cam?.pos; if (!c) return;
     const keep = p.R.pos.slice(), was = p.shown; p.shown = true; for (let i = 0; i < 3; i++) p.R.pos[i] = c[i] + f[i] * 6; p.rider.update(p.R, 1 / 60, this.world); p.R.pos.splice(0, 3, ...keep); p.shown = was; p.posed = false; this.trial = p;
   }
 

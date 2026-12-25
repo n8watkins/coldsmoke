@@ -6,6 +6,7 @@
 // Everything signs.js builds, on the real mountain in the real light, mostly seen from where the chase camera is.
 //   ?sheet=gates all close states brush arch arch2 night names jump jump2 fork fork2 lesson lesson2 flag run art budget
 //   &level=first-tracks or &seed=7 &cond=0..2 &q=high|medium|low &cols=2 &w=960 &h=540 &only=0,3 (pick cells) &fov=62
+//   &gear=ski (the lesson boards of somebody on skis)
 //   &n=1 (which arch, gate or fork) &far=100 (metres to the arches of sheet=names) &forest=1 &props=1 (with the trees, with everything else) &font=0 (as if the typeface never came)
 //   &at=d,u,h,yaw,pitch,fov (one view: metres down the run, right of the middle, above the snow; degrees)
 // Prints load times, then for each view the draw calls (picture + three shadow passes) and thousands of triangles.
@@ -32,7 +33,7 @@ try {
   if (query.get('font') !== '0') await document.fonts.load('800 60px Anybody');
   const other = async (key, file, name) => (has(key) ? new ((await import(file))[name])({ quality: query.get('q') || 'high' }) : null);
   const st = await stage(c, { setup: async (view) => {
-    signs = new Signs({ quality: view.quality });
+    signs = new Signs({ quality: view.quality }); signs.gear = query.get('gear') || 'board';
     props = await other('props', '../js/props.js', 'Props'); forest = await other('forest', '../js/forest.js', 'Forest');
   } });
   const { view, plan, world, yAt } = st;

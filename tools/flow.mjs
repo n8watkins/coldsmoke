@@ -4,6 +4,8 @@
 //   node tools/flow.mjs menus           every briefing, Free Ride's mountains and lights, phone sizes
 //   node tools/flow.mjs lessons [touch] a beginner who does what the boards of First Tracks say, and nothing else
 //   node tools/flow.mjs levels [id..]   a bot rides every level to the end, with the screen watched all the way
+//   node tools/flow.mjs gear            board or skis: from the title, in the middle of a run, and after coming back another day
+//   GEAR=ski node tools/flow.mjs ...     any of them on skis
 //   node tools/flow.mjs card            quality change, lost graphics card
 import { createRequire } from 'node:module';
 import { serve } from './serve.mjs';
@@ -43,7 +45,7 @@ const choose = async (level) => { await click(level.name); await until((g) => g.
 const dropIn = async () => { await click('Drop in'); await until((g) => g.state === 'run' && g.R.mode !== 'ready'); };
 
 await check('the page loads and shows the title', async () => {
-  await page.goto(`http://localhost:${server.address().port}/index.html?q=low&res=512`);
+  await page.goto(`http://localhost:${server.address().port}/index.html?q=low&res=512${process.env.GEAR ? '&gear=' + process.env.GEAR : ''}`);
   await page.evaluate(async () => { const m = await import('/js/main.js'), k = await import('/js/gl.js'); window.__g = m.game; window.__gl = () => k.gl; window.__ev = []; m.game.bus.on('*', (n) => window.__ev.push(n)); m.game.fixedScale = 0.3; });
   await until((g) => g.state === 'title' && !g.busy, 90000); for (const l of LEVELS) must(await button(l.name).isVisible(), `${l.name} is not on the title`); return picture();
 });
@@ -129,6 +131,20 @@ if (part === 'ride') {
     return `${s.t.toFixed(0)} s, ${done.goals.map((g) => g.join(' ')).join(', ')}, medal ${done.medal}`;
   });
   await check('the results show what was reached', async () => { must(/six moves|6 moves/i.test(await read()), 'the first goal is missing'); return picture(); });
+} else if (part === 'gear') {
+  const pick = async (name) => { const b = page.locator(`[aria-label="Board or skis"] [aria-label="${name}"]:visible`); await page.waitForTimeout(720); await b.click(); await until(`(g) => g.settings.gear === '${name === 'Skis' ? 'ski' : 'board'}'`); must(await b.getAttribute('aria-checked') === 'true', `${name} is not marked`); };
+  const feet = () => G((g) => [g.settings.gear, g.R.gear, g.rider.gear, g.signs.gear].join(' '));
+  await check('skis from the title', async () => { await click('Settings'); await pick('Skis'); await until((g) => g.rider.gear === 'ski'); must(await feet() === 'ski ski ski ski', await feet()); await click('Done'); return picture(); });
+  await check('a level on skis says nothing of a board', async () => { await choose(LEVELS[0]); await dropIn(); must(await feet() === 'ski ski ski ski', await feet()); await G((g) => { window.__g.held = false; }); return picture(); });
+  await check('back to the board while paused, and on', async () => {
+    await page.keyboard.press('Escape'); await until((g) => g.state === 'pause'); await click('Settings'); await pick('Board'); must(await feet() === 'board board board board', await feet());
+    const d = await G((g) => g.R.d); await pick('Skis'); must((await G((g) => g.R.d)) === d, 'the rider moved'); await click('Done'); await click('Resume'); await until((g) => g.state === 'run'); must(await feet() === 'ski ski ski ski', await feet()); return picture();
+  });
+  await check('starting again, and down to the results', async () => { await page.keyboard.press('r'); await until((g) => g.state === 'run'); must(await feet() === 'ski ski ski ski', await feet()); await finish(); must(!/\bboard/i.test(await read()), 'the results talk of a board'); return picture(); });
+  await check('skis are still there the next day', async () => {
+    await page.reload(); await page.evaluate(async () => { const m = await import('/js/main.js'), k = await import('/js/gl.js'); window.__g = m.game; window.__gl = () => k.gl; m.game.fixedScale = 0.3; });
+    await until((g) => g.state === 'title' && !g.busy, 90000); must(await feet() === 'ski ski ski ski', await feet()); return picture();
+  });
 } else if (part === 'levels') {
   for (const level of LEVELS.filter((l) => !only.length || only.includes(l.id))) await check(level.name, async () => {
     if (await G((g) => g.state) !== 'title') { await click('All levels'); await until((g) => g.state === 'title'); }

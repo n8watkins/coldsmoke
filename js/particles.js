@@ -573,7 +573,8 @@ export class Particles {
     if (k > 0.012) { // the sheet off the working edge
       const ice = R.surface === 'ice';
       if (ice) { for (let i = this.due(16, 260 * hard, dt); i > 0; i--) this.grain(SHARD, R.pos[0] + sr(0.5), R.pos[1] + 0.03, R.pos[2] + sr(0.5), R.vel[0] * 0.6 + O[0] * rr(1, 5) + sr(1), R.vel[1] * 0.6 + rr(0.3, 2.4), R.vel[2] * 0.6 + O[2] * rr(1, 5) + sr(1), rr(0.003, 0.011), rr(0.3, 0.8), 0.4); }
-      this.throwSnow(R, dt, k, 0.58, -0.72, -0.08, O, 0.40 + 0.22 * slip, (1.4 + sp * (0.09 + 0.17 * hard)), (1.1 + sp * (0.09 + 0.19 * hard)) * (0.28 + 0.72 * soft), 150 * (0.35 + 0.65 * soft), 84 * (1.5 - 0.5 * soft), 3600 * (1.7 - 0.7 * soft), 46 * (0.3 + 0.7 * soft), sz, 0, ice ? 0.06 : 0.22 + 0.78 * soft);
+      const sheet = (u, off, idx, size) => this.throwSnow(R, dt, k * u, 0.58, -0.72, off, O, 0.40 + 0.22 * slip, (1.4 + sp * (0.09 + 0.17 * hard)), (1.1 + sp * (0.09 + 0.19 * hard)) * (0.28 + 0.72 * soft), 150 * (0.35 + 0.65 * soft), 84 * (1.5 - 0.5 * soft), 3600 * (1.7 - 0.7 * soft), 46 * (0.3 + 0.7 * soft), size, idx, ice ? 0.06 : 0.22 + 0.78 * soft);
+      if (R.gear !== 'ski') sheet(1, -0.08, 0, sz); else { sheet(0.64, 0.12, 0, sz * 0.94); sheet(0.36, -0.20, 20, sz * 0.8); } // two edges share it, the outside ski more
     }
     this.plough *= Math.exp(-3.4 * dt); // a hard landing buries the board: it throws snow to both sides until it has climbed out
     const b = pw * smooth(5, 19, sp), pl = this.plough > 0.06 ? this.plough * Math.min(1.3, sp / 14) : 0;

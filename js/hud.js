@@ -8,7 +8,8 @@ import { stickSteer, stickPitch } from './input.js';
 import { planCourse } from './course.js';
 import { ZONES, levelOf } from './levels.js';
 import { medalFor } from './goals.js';
-import { MOVES, SCENE, moveOf, scene, tile } from './moves.js';
+import { MOVES, SCENE, moveOf, riding, scene, tile } from './moves.js';
+import { GEARS, NAMES, known, said } from './gear.js';
 import { RunMap } from './runmap.js';
 import { Dial, radioMark } from './dial.js';
 import { h, picture, flag, num, clock, count, units, CODE_COLOUR, GRADE, codeSvg, codeOf, viewOf, bust, medalDisc, tick, ARROW, ARROWS, key, stickCap, LEFT_HAND, ON_ARROWS, ON_PAD, UNDER_THUMB, PUSH,
@@ -211,7 +212,7 @@ export class UI {
   constructor(root, bus, input) {
     Object.assign(this, { root, bus, input });
     root.classList.add('cs');
-    this.settings = { quality: 'auto', music: 0.7, effects: 0.8, muted: false, keys: true };
+    this.settings = { quality: 'auto', music: 0.7, effects: 0.8, muted: false, keys: true, gear: 'board' };
     this.info = { mountain: '', conditions: [], condition: null };
     this.fn = () => {};
     this.open = null;            // the menu that has the keys, or null while riding
@@ -453,13 +454,21 @@ export class UI {
 
   // Keep the switches honest when something else changes a setting, such as the M key.
   setSettings(s) {
-    const { quality, music, effects, muted, outfit, keys } = Object.assign(this.settings, s), check = (buttons, value) => { for (const b of buttons) b.setAttribute('aria-checked', b.value === value); };
+    const { gear: was } = this.settings, { quality, music, effects, muted, outfit, keys } = Object.assign(this.settings, s), gear = this.settings.gear = known(this.settings.gear), check = (buttons, value) => { for (const b of buttons) b.setAttribute('aria-checked', b.value === value); };
     check(this.qualities, quality); check(this.sounds, muted ? 'off' : 'on'); check(this.airKeys, keys === false ? 'off' : 'on');
     for (const b of this.outfits.children) { const on = +b.value === (outfit || 0); b.setAttribute('aria-checked', on); if (on) this.wearing.textContent = b.getAttribute('aria-label'); }
     for (const [el, v] of [[this.music, music], [this.effects, effects]]) { el.value = Math.round(v * 100); el.style.setProperty('--at', v); }
+    check(this.gears.children, gear); this.under.textContent = GEARS.find((g) => g.id === gear).name; if (gear !== was) this._shod(gear);
     // The rider on the plates wears what the player wears.
     const o = this.clothes?.[outfit || 0];
     if (o) for (const [part, colour] of Object.entries({ ink: o.ink, jacket: o.main, pants: o.pant, boots: o.boot, mitts: o.mitt, helmet: o.shell, lens: o.lensA, top: o.board[0], base: o.board[3] })) this.root.style.setProperty(`--fig-${part}`, colour);
+  }
+
+  // Board or skis: the pictures and the words that show or say which.
+  _shod(gear) {
+    for (const t of this.goals.querySelectorAll('[data-move]')) t.firstChild.replaceWith(picture(tile(t.dataset.move, gear)));
+    this.book.shod(gear); this.rideHud.hands.shod(gear); this.thumbs.shod(gear);
+    this.rideHud.coach.reword(); this.rideHud.lesson.reword();
   }
 
   // What there is to wear: a list of names with their colours.
@@ -571,7 +580,9 @@ export class UI {
     const group = (label, kids) => h('div', 'choices', { role: 'radiogroup', 'aria-label': label }, ...kids);
     this.outfits = group('Outfit', []); this.wearing = h('span');
     this._outfit = (o, i) => { const b = choice(i, picture(bust(o)), () => set({ outfit: i }, 'outfit', i)); b.setAttribute('aria-label', o.name); return b; };
-    return [row('wear', ['Outfit', this.wearing], this.outfits), row('picture', 'Graphics', group('Graphics quality', this.qualities), this.warning),
+    // Board or skis. All of it: whoever builds a better place for clothes can put this row there.
+    this.gears = group('Board or skis', GEARS.map(({ id, name }) => { const b = choice(id, picture(riding(id)), () => set({ gear: id }, 'gear', id)); b.setAttribute('aria-label', name); return b; })); this.under = h('span');
+    return [row('flat gear', ['Ride', this.under], this.gears), row('wear', ['Outfit', this.wearing], this.outfits), row('picture', 'Graphics', group('Graphics quality', this.qualities), this.warning),
       row('loud', 'Music', this.music, h('div', '', 'Effects'), this.effects, this.dial.row), row('flat hear', 'Sound', group('Sound', this.sounds)), row('flat help', 'Keys in the air', group('Keys in the air', this.airKeys))];
   }
 
@@ -605,7 +616,7 @@ export class UI {
 
   // The goals of a level, each with how to go about it. Three of the same kind need telling only once.
   _goals(goals) {
-    const same = alike(goals), show = (g) => h('span', 'tile', picture(tile(g.move)), h('span', '', 'Show me')), open = (g) => ({ type: 'button', onclick: (e) => this._moves(g.move, e.currentTarget) });
+    const same = alike(goals), show = (g) => h('span', 'tile', { 'data-move': g.move }, picture(tile(g.move, this.settings.gear)), h('span', '', 'Show me')), open = (g) => ({ type: 'button', onclick: (e) => this._moves(g.move, e.currentTarget) });
     flag(this.goals, 'same', same);
     this.goals.replaceChildren(...goals.map((g) => {
       const lamp = tick(g.done && 'done'), word = (text, more) => h('span', 'word', h('span', 'let', text), h('span', 'tell', more));
@@ -1297,7 +1308,7 @@ class Coach {
       spin: { keyboard: '{left} {right} to spin, {up} {down} to flip', gamepad: 'Push the left stick to spin and flip', touch: 'Slide your left thumb to spin and flip' }[device],
       grab: { keyboard: 'Hold {indy} {melon} {mute} {tail} to grab the board', gamepad: 'Hold {indy} {tail} {mute} {melon} to grab the board', touch: 'Hold Grab, slide to pick one' }[device],
     }[lesson];
-    return this.ui.words(text).filter((w) => w !== ' ').map((w) => (typeof w === 'string' ? h('span', '', w.trim()) : w));
+    return this.ui.words(said(text, this.ui.settings.gear)).filter((w) => w !== ' ').map((w) => (typeof w === 'string' ? h('span', '', w.trim()) : w));
   }
 }
 
@@ -1350,11 +1361,11 @@ class Lesson {
   }
 
   say(again) {
-    const { ui, id, state, way } = this, { device } = ui.input, part = this.part && state === 'hold' ? this.part : state, said = [id, part, way, device].join();
-    if (said === this.said && !again) return;
-    const first = this.said?.split(',')[1] !== part; this.said = said;
+    const { ui, id, state, way } = this, { device } = ui.input, part = this.part && state === 'hold' ? this.part : state, now = [id, part, way, device].join();
+    if (now === this.said && !again) return;
+    const first = this.said?.split(',')[1] !== part; this.said = now;
     const t = TEACH[id], [line, more] = part === 'done' ? ["That's it!", t.done] : part === 'again' ? ['Not quite', 'Another one is coming'] : t[part] || t.hold || t.now;
-    const words = (text) => ui.words((typeof text === 'string' ? text : text[device]).replace('[push]', PUSHES[device]).replace('{way}', `{${way || 'left'}}`)).filter((w) => w !== ' ').map((w) => (typeof w === 'string' ? h('span', '', w.trim()) : w));
+    const words = (text) => ui.words(said(typeof text === 'string' ? text : text[device], ui.settings.gear).replace('[push]', PUSHES[device]).replace('{way}', `{${way || 'left'}}`)).filter((w) => w !== ' ').map((w) => (typeof w === 'string' ? h('span', '', w.trim()) : w));
     this.line.replaceChildren(...words(line)); this.more.replaceChildren(...words(more)); this.more.hidden = !more;
     this.board.dataset.state = part;
     if (first) bump(this.board, part === 'release' || part === 'now' ? 1.14 : 1.05);
@@ -1392,7 +1403,7 @@ class Hands {
       return act;
     });
     this.turns = set('turns'); this.grabs = set('grabs');
-    const rail = set('rail'), snow = set('snow'), fallen = set('fallen'), rest = set('rest'), row = (name, acts) => h('div', name, ...acts.map((a) => a.el));
+    const rail = this.ends = set('rail'), snow = set('snow'), fallen = set('fallen'), rest = set('rest'), row = (name, acts) => h('div', name, ...acts.map((a) => a.el));
     this.jump = snow[0]; [this.sit, this.hop] = rest;
     this.left = h('div', 'side'); this.right = h('div', 'side');
     this.go = h('span', '', 'Let go: '); this.lead = new Text('Landing'); this.word = new Text('');
@@ -1400,6 +1411,9 @@ class Hands {
     this.el = h('div', 'hands', h('div', 'aloft', this.left, this.light, this.right), row('rail', rail), row('snow', snow), row('fallen', fallen), row('rest', rest));
     this.reset();
   }
+
+  // Board or skis: grabs and the ends of a rail trick go by other names.
+  shod(gear) { const { grabs, ends } = NAMES[gear]; for (const a of this.grabs) a.word.data = a.text = grabs[a.ids[0]]; for (const a of this.ends) if (ends[a.ids[0]]) a.word.data = a.text = ends[a.ids[0]]; }
 
   reset() { this.show('none'); this.bits = -1; this.now = null; this.told = null; }
 
@@ -1502,8 +1516,8 @@ class Book {
 
   show(id, again) {
     if (this.move?.id === id && !again) return;
-    const m = this.move = moveOf(id);
-    this.act = scene(id);
+    const { gear } = this.ui.settings, m = this.move = moveOf(id, gear);
+    this.act = scene(id, gear);
     for (const b of this.plates.children) { const on = b.value === id; b.setAttribute('aria-selected', on); if (on) this.plate = b; }
     this.centre();
     this.code.innerHTML = codeSvg(m.grade); this.hard.textContent = GRADE[m.grade];
@@ -1515,6 +1529,8 @@ class Book {
     this.play(0);
   }
   reword() { if (this.move) this.steps.replaceChildren(...this.move.steps.map(([text]) => h('li', '', ...this.ui.words(text)))); this.held = null; }
+
+  shod(gear) { for (const b of this.plates.children) b.firstChild.replaceWith(picture(tile(b.value, gear))); }
 
   // One moment of the picture, and with it the steps and controls that belong to that moment. The cut back to the start is a blink.
   play(t) {
@@ -1564,6 +1580,8 @@ class Thumbs {
     // Without this, iOS still offers the magnifier and Android the long-press menu.
     for (const type of ['touchstart', 'touchmove', 'contextmenu']) on(type, (e) => { if (e.cancelable) e.preventDefault(); });
   }
+
+  shod(gear) { for (const p of this.picks) p.textContent = NAMES[gear].grabs[p.dataset.grab]; }
 
   show(on) {
     if (this.el.hidden !== on) return;

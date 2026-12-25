@@ -9,6 +9,7 @@ import { REST } from './rest.js';
 
 const N = 1024;
 const BASE = 0.27, CONTACT = 1.12;             // board width and running length, metres
+const SKI = 0.13, APART = [0.125, 0.165], LONG = 1.25; // the same of a ski, and how far each runs from the middle: straight on, in a carve
 const MARGIN = 1.25;                           // how far crumbs are thrown beyond the edge of the cut
 const MAX = 96, STRIDE = 26;
 const QUEUE = 160;                             // cross-sections remembered of somebody else's track, half a metre apart
@@ -90,8 +91,8 @@ export class Trails {
     this.rMesh = new Mesh({ attrs: [0, 1, 2, 3, 4, 5].map((i) => a(this.rBuf.b, i, 4, STRIDE, i * 4)).concat(a(this.rBuf.b, 6, 2, STRIDE, 24)), ...strip });
     this.sMesh = new Mesh({ attrs: [0, 1, 2].map((i) => a(this.sBuf.b, i, 4, 12, i * 4)), ...strip });
     this.win = [0, 0, this.size, 1 / this.size]; this.out = { tex: this.rt.tex, win: this.win };
-    this.a = new Float64Array(12); this.b = new Float64Array(12); // cross-sections: x, z, right xz, half width, depth, tilt, mess, rims, debris, distance
-    this.a2 = new Float64Array(12); this.b2 = new Float64Array(12); // the same for somebody else's track
+    this.a = new Float64Array(13); this.b = new Float64Array(13); // cross-sections: x, z, right xz, half width, depth, tilt, mess, rims, debris, distance, and on skis how far each track is from the middle
+    this.a2 = new Float64Array(13); this.b2 = new Float64Array(13); // the same for somebody else's track
     this.dir = [0, -1]; this.lo = [0, 0]; this.v = [0, 0, 0]; this.reset();
   }
   bake(tex) { this.noise = tex.noise; this.U = { uNoiseTex: tex.noise, uInv: 1 / this.size }; this.wipe(); }
@@ -123,7 +124,7 @@ export class Trails {
   }
   // Somebody else's track, who: what is remembered of it (see `path`). Snow is only kept for the window round the player, so what they cut
   // further down the hill waits in a queue until the window comes to it.
-  path() { return { q: new Float32Array(QUEUE * 15), at: 0, n: 0, x: 1e9, z: 0, s: 0, air: 0, v: [0, 0, 0], last: new Float64Array(12), open: false }; }
+  path() { return { q: new Float32Array(QUEUE * 16), at: 0, n: 0, x: 1e9, z: 0, s: 0, air: 0, v: [0, 0, 0], last: new Float64Array(13), open: false }; }
   forget(who) { who.n = 0; who.at = 0; who.x = 1e9; who.open = false; who.air = 0; }
   // Remember where they have been. Cheap, and needs no drawing: call it for everybody every frame.
   note(who, R, dt) {
@@ -132,7 +133,7 @@ export class Trails {
     const far = Math.hypot(R.pos[0] - who.x, R.pos[2] - who.z); if (far < 0.45) return;
     const keep = this.s, b = this.b; this.s = who.s; this.section(R, sp, b); this.s = keep;
     if (who.n >= QUEUE) { who.at = (who.at + 1) % QUEUE; who.n--; }
-    const o = ((who.at + who.n++) % QUEUE) * 15, q = who.q; for (let i = 0; i < 12; i++) q[o + i] = b[i];
+    const o = ((who.at + who.n++) % QUEUE) * 16, q = who.q; for (let i = 0; i < 12; i++) q[o + i] = b[i]; q[o + 15] = b[12];
     q[o + 12] = far > 4 ? 1 : 0; q[o + 13] = 0;
     if (far > 4 && who.air > 0.12) { const n = R.n, w = who.v; q[o + 13] = 0.2 + sat((-(w[0] * n[0] + w[1] * n[1] + w[2] * n[2]) - 1) / 9); q[o + 14] = R.surface === 'powder' ? 0.5 + 0.5 * R.powder : R.surface === 'ice' ? 0.12 : 0.42; }
     who.air = 0; who.x = R.pos[0]; who.z = R.pos[2]; if (far < 4) who.s += far;
@@ -144,16 +145,16 @@ export class Trails {
     for (const who of paths) if (who.n && this.ripe(who)) { if (!bound) { this.rt.bind(); bound = true; } this.lay(who); }
     this.a = a; this.b = b; this.s = s; if (bound) { this.flush(); gl.bindFramebuffer(gl.FRAMEBUFFER, null); }
   }
-  ripe(who) { return who.q[who.at * 15 + 1] - this.win[1] > 2.6 - this.size / 2; } // their oldest mark is not further down than the window
+  ripe(who) { return who.q[who.at * 16 + 1] - this.win[1] > 2.6 - this.size / 2; } // their oldest mark is not further down than the window
   lay(who) {
     const { win, size, a, b } = this, half = size / 2 - 2.6, q = who.q, l = who.last; let n = 0;
     while (who.n && n < 40) {
-      const o = who.at * 15, dx = q[o] - win[0], dz = q[o + 1] - win[1];
+      const o = who.at * 16, dx = q[o] - win[0], dz = q[o + 1] - win[1];
       if (dz > half) { who.at = (who.at + 1) % QUEUE; who.n--; who.open = false; continue; } // left behind
       if (dz < -half || Math.abs(dx) > half) return;                                         // still to come
       if (q[o + 13] > 0) this.crater(q, o);
-      if (who.open && !q[o + 12]) { const d = Math.hypot(q[o] - l[0], q[o + 1] - l[1]); for (let i = 0; i < 12; i++) { a[i] = l[i]; b[i] = q[o + i]; } this.s = who.along || 0; this.sweep(d); who.along = this.s; }
-      for (let i = 0; i < 12; i++) l[i] = q[o + i]; who.open = true; who.at = (who.at + 1) % QUEUE; who.n--; n++;
+      if (who.open && !q[o + 12]) { const d = Math.hypot(q[o] - l[0], q[o + 1] - l[1]); for (let i = 0; i < 12; i++) { a[i] = l[i]; b[i] = q[o + i]; } a[12] = l[12]; b[12] = q[o + 15]; this.s = who.along || 0; this.sweep(d); who.along = this.s; }
+      for (let i = 0; i < 12; i++) l[i] = q[o + i]; l[12] = q[o + 15]; who.open = true; who.at = (who.at + 1) % QUEUE; who.n--; n++;
     }
   }
   crater(q, o) { const h = q[o + 13] - 0.2, k = q[o + 14]; this.splat(q[o], q[o + 1], 0.80 + 0.28 * h, 0.26 + 0.34 * h, q[o + 3], -q[o + 2], (0.45 + 0.6 * h) * k, (0.35 + 0.65 * h) * k, h); }
@@ -193,6 +194,10 @@ export class Trails {
     const outR = 0.10 + 0.85 * work * (0.45 + 0.55 * pw), inR = 0.08 + 0.22 * pw + 0.10 * work, k = (0.55 + 0.45 * pw) * (1 - 0.9 * ice), base = pw * 0.22;
     o[8] = (turn > 0 ? outR : inR) * k + base; o[9] = (turn > 0 ? inR : outR) * k + base; o[10] = sat(work * 1.1) * (1 - ice);
     if (crash) { o[4] = 0.30 + 0.12 * Math.sin(this.s * 2.3); o[5] = 0.30 + 0.35 * Math.max(pw, 0.3) * sat(sp / 6); o[6] = 0.4 * Math.sin(this.s * 1.7); o[7] = 1; o[8] = 0.45; o[9] = 0.45; o[10] = 0.8; }
+    o[12] = 0;
+    if (R.gear === 'ski' && !crash) { // each ski draws a line of its own. The further across they stand, the closer the two run, until they brush out one wide band
+      const w = lerp(line * 0.62, SKI + 0.05, pw); o[12] = lerp(...APART, smooth(0.1, 0.6, lean)) * along; o[4] = 0.5 * (LONG * cross + w * along); o[0] = P[0]; o[1] = P[2];
+    }
     if (R.world && ice) o[5] *= 0.8;
   }
 
@@ -210,6 +215,11 @@ export class Trails {
     }
   }
   quad(x0, z0, rx0, rz0, t0, x1, z1, rx1, rz1, t1) {
+    const { a, b } = this, g0 = lerp(a[12], b[12], t0), g1 = lerp(a[12], b[12], t1);
+    if (g0 + g1 < 0.02) this.band(x0, z0, rx0, rz0, t0, x1, z1, rx1, rz1, t1, 1, 1);
+    else for (let s = -1; s < 2; s += 2) this.band(x0 + rx0 * g0 * s, z0 + rz0 * g0 * s, rx0, rz0, t0, x1 + rx1 * g1 * s, z1 + rz1 * g1 * s, rx1, rz1, t1, s < 0 ? 1 : 0.4, s < 0 ? 0.4 : 1); // little is piled up between the skis
+  }
+  band(x0, z0, rx0, rz0, t0, x1, z1, rx1, rz1, t1, left, right) {
     const { a, b, size, rib } = this, reach = (Math.max(a[4], b[4]) + MARGIN + 0.4) / size, u = (x0 + x1) / 2 / size, w = (z0 + z1) / 2 / size, fu = Math.floor(u), fw = Math.floor(w);
     for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
       const cu = u - fu - i, cw = w - fw - j; if (cu < -reach || cu > 1 + reach || cw < -reach || cw > 1 + reach) continue;
@@ -217,6 +227,7 @@ export class Trails {
       const o = this.ribs++ * STRIDE;
       rib[o] = x0; rib[o + 1] = z0; rib[o + 2] = x1; rib[o + 3] = z1; rib[o + 4] = rx0; rib[o + 5] = rz0; rib[o + 6] = rx1; rib[o + 7] = rz1;
       for (let k = 0; k < 8; k++) { const p = a[4 + k], d = b[4 + k] - p; rib[o + 8 + (k & 3) + (k >> 2) * 8] = p + d * t0; rib[o + 12 + (k & 3) + (k >> 2) * 8] = p + d * t1; }
+      rib[o + 16] *= left; rib[o + 20] *= left; rib[o + 17] *= right; rib[o + 21] *= right;
       rib[o + 24] = fu + i; rib[o + 25] = fw + j;
     }
   }
@@ -233,6 +244,7 @@ export class Trails {
   landed(R) {
     const q = R.q, n = R.n, v = this.v, hit = sat((-(v[0] * n[0] + v[1] * n[1] + v[2] * n[2]) - 1) / 9), soft = R.surface === 'powder' ? 0.5 + 0.5 * R.powder : R.surface === 'ice' ? 0.12 : R.surface === 'groomed' ? 0.42 : 0; if (hit * soft < 0.03) return;
     let x = 1 - 2 * (q[1] * q[1] + q[2] * q[2]), z = 2 * (q[0] * q[2] - q[1] * q[3]); const l = Math.hypot(x, z) || 1; x /= l; z /= l;
+    if (R.gear === 'ski') { for (let s = -1; s < 2; s += 2) this.splat(R.pos[0] - z * 0.14 * s, R.pos[2] + x * 0.14 * s, 0.84 + 0.28 * hit, 0.14 + 0.26 * hit, x, z, (0.45 + 0.6 * hit) * soft, (0.30 + 0.6 * hit) * soft, hit); return; }
     this.splat(R.pos[0], R.pos[2], 0.80 + 0.28 * hit, 0.26 + 0.34 * hit, x, z, (0.45 + 0.6 * hit) * soft, (0.35 + 0.65 * hit) * soft, hit);
   }
   // Hips, shoulders and board go in one after the other.
@@ -247,7 +259,9 @@ export class Trails {
     const { rest } = R, lying = rest === 'sit' || rest === 'kneel'; if (!lying) { this.sat = null; return; }
     if (this.sat === rest || R.restT < (R.restWas === 'stand' ? REST.drop : 0.8 * REST.roll)) return; this.sat = rest;
     const { n, pos: [x, , z] } = R, l = Math.hypot(n[0], n[2]) || 1, ux = -n[0] / l, uz = -n[2] / l, soft = R.surface === 'powder' ? 0.55 + 0.45 * R.powder : R.surface === 'ice' ? 0.1 : 0.34;
-    if (rest === 'sit') { const f = 0.64 * n[1]; this.splat(x + ux * f, z + uz * f, 0.27, 0.22, uz, -ux, 0.85 * soft, 0.55 * soft, 0.15); }
+    const ski = R.gear === 'ski';
+    if (rest === 'sit') { const f = (ski ? 0.52 : 0.64) * n[1]; this.splat(x + ux * f, z + uz * f, 0.27, 0.22, uz, -ux, 0.85 * soft, 0.55 * soft, 0.15); }
+    else if (ski) this.splat(x + ux * 0.20, z + uz * 0.20, 0.22, 0.12, ux, uz, 0.75 * soft, 0.4 * soft, 0.1);
     else for (let s = -1; s < 2; s += 2) this.splat(x + ux * 0.32 + uz * 0.2 * s, z + uz * 0.32 - ux * 0.2 * s, 0.24, 0.11, ux, uz, 0.75 * soft, 0.4 * soft, 0.1);
   }
 

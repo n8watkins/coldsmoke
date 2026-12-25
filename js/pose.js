@@ -36,7 +36,7 @@ export const HAND = { along: HL, palm: HN, thumb: HT };
 
 const flipX = (p) => [-p[0], p[1], p[2]];
 // Left and right halves of the skeleton, with the bind frames each limb is measured against.
-const SIDES = [1, -1].map((s) => {
+export const SIDES = [1, -1].map((s) => {
   const m = s > 0 ? (p) => p : flipX;
   const o = { s, n: s > 0 ? 'L' : 'R' };
   for (const k of ['clav', 'shoulder', 'elbow', 'wrist', 'armDir', 'foreDir', 'hip', 'knee', 'ankle']) o[k] = m(J[k]);
@@ -51,13 +51,13 @@ const SIDES = [1, -1].map((s) => {
   return o;
 });
 // Limb frame: x down the bone, z along the hinge.
-function frame(dir, hinge) { const z = norm(reject(hinge, dir)); return qbasis(dir, cross(z, dir), z); }
-function handFrame(along, palm, s) { const n = norm(reject(palm, along)); return qbasis(along, n, cross(along, n)); }
+export function frame(dir, hinge) { const z = norm(reject(hinge, dir)); return qbasis(dir, cross(z, dir), z); }
+export function handFrame(along, palm, s) { const n = norm(reject(palm, along)); return qbasis(along, n, cross(along, n)); }
 
 // ---- authored shapes ------------------------------------------------------------------------------
 // A shape names only the channels it cares about. All of them are drawn for a regular rider going nose first
 // (left side leads); riding switch mirrors the result.
-const CH = [
+export const CH = [
   'px', 'py', 'pz',          // hips from the middle of the board: along, up, toward the toes
   'yaw', 'pitch', 'roll',    // hips: opened toward the nose, folded forward, tipped toward the nose
   'cyaw', 'cpitch', 'croll', // chest on top of the hips, same senses
@@ -162,10 +162,10 @@ const TUNE = { h: [3.4, 0.85], c: [3.0, 0.78], a: [3.2, 0.66], e: [3.5, 0.9], b:
 const GROUP = CH.map((n) => TUNE[/^(p[xyz]|yaw|pitch|roll|k)/.test(n) ? 'h' : /^c|^h/.test(n) ? 'c' : /^[lr][xyz]$/.test(n) ? 'a' : /^[lr]/.test(n) ? 'e' : /^b/.test(n) ? 'b' : 'f']);
 
 // Hips from the board when you are down: metres up the hill, and off the snow.
-const SEAT = { sit: [0.62, 0.135], knees: [0.30, 0.45], lay: [0.70, 0.17] };
+const DOWN_AT = { sit: [0.62, 0.135], knees: [0.30, 0.45], lay: [0.70, 0.17] };
 
 // Smooth wandering value in about -1..1, different for every seed.
-const wander = (t, seed) => sin(t * 1.0 + seed * 1.7) * 0.5 + sin(t * 1.71 + seed * 4.1) * 0.3 + sin(t * 2.93 + seed * 2.3) * 0.2;
+export const wander = (t, seed) => sin(t * 1.0 + seed * 1.7) * 0.5 + sin(t * 1.71 + seed * 4.1) * 0.3 + sin(t * 2.93 + seed * 2.3) * 0.2;
 
 // ---- solver ------------------------------------------------------------------------------------------
 export class Pose {
@@ -198,6 +198,8 @@ export class Pose {
 
   solve(R, dt, env = {}) {
     dt = clamp(dt, 0, 0.05); this.clock += dt;
+    // Mounted in the middle of a fall: there has to be a body before it can go limp, and it has to be here, not where this one was last seen.
+    if (this.fresh && R.mode === 'crash') { this.last = null; Pose.prototype.solve.call(this, Object.assign(Object.create(R), { mode: 'air' }), 0, env); }
     const jump = this.pp && dist(R.pos, this.pp) > 3 + len(R.vel) * 0.2, up = this.mode === 'crash' && R.mode !== 'crash';
     if (this.fresh || jump || up) { this.snap(R); if (up) this.w.kneel = 1; }
     this.sense(R, dt, env);
@@ -497,7 +499,7 @@ export class Pose {
 
   // Where the hips go when you are down, in root space: so far up the hill from the board and so far off the snow that is really
   // there, whichever way the board is just then turned. Sitting, or kneeling with the shins on the snow.
-  seat(R, env, bp) {
+  seat(R, env, bp, SEAT = DOWN_AT) {
     const { w } = this, n = R.n || Y;
     if (R.rest) { // up the hill, and the hill itself: kept from the last moment at rest for getting up from
       const h = -(R.heading || 0), up = norm(reject([sin(h), 0, cos(h)], n));
@@ -798,17 +800,17 @@ function swing(D, R, h, pins, env) {
 }
 
 // ---- helpers --------------------------------------------------------------------------------------------
-const mul4 = (q, s) => [q[0] * s, q[1] * s, q[2] * s, q[3] * s];
-const clampLen = (v, m) => { const l = len(v); return l > m ? mul(v, m / l) : v; };
+export const mul4 = (q, s) => [q[0] * s, q[1] * s, q[2] * s, q[3] * s];
+export const clampLen = (v, m) => { const l = len(v); return l > m ? mul(v, m / l) : v; };
 const fract = (x) => x - Math.floor(x);
-const bumpAt = (x, c, r) => { const t = (x - c) / r; return t * t >= 1 ? 0 : (1 - t * t) ** 2; };
+export const bumpAt = (x, c, r) => { const t = (x - c) / r; return t * t >= 1 ? 0 : (1 - t * t) ** 2; };
 // Grip points near the tips move with the flex.
 const flexed = (p, o) => { const t = max(0, (abs(p[0]) - 0.35) / (BOARD.half - 0.35)); return [p[0], p[1] + t * t * (p[0] > 0 ? o[C.fn] : o[C.ft]), p[2]]; };
 // Shrink a rotation to at most `a` radians.
-function limit(q, a) { if (q[3] < 0) q = mul4(q, -1); const t = 2 * Math.acos(min(q[3], 1)); return t <= a ? q : qslerp(qid(), q, a / t); }
+export function limit(q, a) { if (q[3] < 0) q = mul4(q, -1); const t = 2 * Math.acos(min(q[3], 1)); return t <= a ? q : qslerp(qid(), q, a / t); }
 
 // Two-bone IK from S to W. The last few centimetres of reach are eased so the joint never snaps straight.
-function twoBone(l, a, b, pole) {
+export function twoBone(l, a, b, pole) {
   let d = sub(l.W, l.S), L = len(d) || 1e-5; const u = mul(d, 1 / L), full = a + b, soft = full * 0.03;
   if (L > full - soft) L = full - soft + soft * (1 - exp(-(L - full + soft) / soft)) * 0.98;
   L = max(L, abs(a - b) + 0.05);

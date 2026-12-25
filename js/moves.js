@@ -4,6 +4,7 @@
 // three dimensions, drawn flat, so one set of poses does for every trick from every side. Colours starting with `--fig` come from
 // the outfit the player is wearing.
 import { clamp, lerp, sat, smooth, rng, TAU, DEG } from './math.js';
+import { SKI_MOVES } from './gear.js';
 
 // ---- The book -----------------------------------------------------------------------------------
 
@@ -50,13 +51,14 @@ export const MOVES = [
   { id: 'combo', name: 'Combo', grade: 'blue', steps: [['Every move you land goes into the pot', 0.4, 1.6], ['Start the next one before the line runs out', 1.6, 4.4], ['Ride on for two seconds and you are paid', 4.4, 6]],
     note: 'The pot is paid as many times over as the number beside it. The same move again counts half. Crash and the pot is gone.', worth: [['First move', 'x1'], ['A new one', '+1'], ['720 and up', '+2'], ['Near miss', '+0.5'], ['At most', 'x10']] },
 ];
-export const moveOf = (id) => MOVES.find((m) => m.id === id);
+const ON_SKIS = MOVES.map((m) => ({ ...m, ...SKI_MOVES[m.id] }));
+export const moveOf = (id, gear) => (gear === 'ski' ? ON_SKIS : MOVES).find((m) => m.id === id);
 
 // ---- The rider ----------------------------------------------------------------------------------
 
 // Metres: x to the nose of the board, y up, z to the toe side, the way the chest faces. A pose says where the hips, the shoulders,
 // the back hand and the front hand are. Knees and elbows work themselves out.
-const POSE = {
+const BOARDER = {
   ride: [[-0.02, 0.72, -0.12], [0.06, 1.12, 0.06], [-0.56, 0.86, 0.14], [0.6, 0.86, 0.2]],
   crouch: [[-0.06, 0.4, -0.26], [0.08, 0.74, 0.12], [-0.52, 0.42, 0.3], [0.54, 0.5, 0.3]],
   tuck: [[-0.1, 0.44, -0.24], [0.26, 0.68, 0.1], [-0.04, 0.5, 0.36], [0.56, 0.52, 0.26]],
@@ -70,9 +72,27 @@ const POSE = {
   tail: [[0.04, 0.38, -0.2], [-0.24, 0.62, 0.02], [-0.72, 0.12, 0.03], [0.46, 1.04, 0]],
   wide: [[0, 0.8, 0.02], [0, 1.22, 0], [-0.72, 1.32, -0.02], [0.72, 1.32, -0.02]],
 };
+// The same on skis, facing the nose: hips, shoulders, left hand, right hand, which way each pole points from the hand, and the skis: how
+// far they cross, how far each is from the middle.
+const SKIER = {
+  ride: [[-0.10, 0.66, 0], [0.14, 1.05, 0], [0.42, 0.80, -0.34], [0.42, 0.80, 0.34], [-0.62, -0.72, -0.1], [-0.62, -0.72, 0.1], [0, 0.12]],
+  crouch: [[-0.24, 0.42, 0], [0.14, 0.76, 0], [0.44, 0.60, -0.34], [0.44, 0.60, 0.34], [-0.88, -0.38, -0.1], [-0.88, -0.38, 0.1], [0, 0.12]],
+  tuck: [[-0.26, 0.50, 0], [0.24, 0.68, 0], [0.50, 0.56, -0.10], [0.50, 0.56, 0.10], [-1, 0, -0.18], [-1, 0, 0.18], [0, 0.13]],
+  brake: [[-0.16, 0.58, 0], [0.10, 0.98, 0], [0.30, 0.90, -0.46], [0.30, 0.90, 0.46], [-0.40, -0.75, -0.4], [-0.40, -0.75, 0.4], [0, 0.12]],
+  sit: [[-0.12, 0.18, -0.44], [-0.12, 0.58, -0.56], [-0.42, 0.12, -0.84], [0.26, 0.12, -0.84], [-0.9, 0, -0.3], [0.9, 0, -0.3], [0, 0.12]],
+  air: [[-0.08, 0.54, 0], [0.12, 0.94, 0], [0.22, 1.02, -0.60], [0.22, 1.02, 0.60], [-0.6, -0.6, -0.4], [-0.6, -0.6, 0.4], [0, 0.13]],
+  ball: [[-0.20, 0.42, 0], [0.14, 0.72, 0], [0.30, 0.42, -0.32], [0.30, 0.42, 0.32], [-0.95, 0.1, -0.2], [-0.95, 0.1, 0.2], [0, 0.12]],
+  indy: [[-0.20, 0.38, 0], [0.02, 0.62, 0.12], [0.16, 1.00, -0.62], [0.00, 0.06, 0.20], [-0.5, -0.5, -0.6], [-0.9, 0.35, 0.3], [0, 0.13]],
+  melon: [[-0.10, 0.38, 0], [0.00, 0.66, 0.10], [0.30, 1.04, -0.56], [-0.24, 0.06, 0.20], [-0.4, -0.5, -0.6], [-0.9, 0.35, 0.3], [0, 0.13]],
+  mute: [[-0.22, 0.38, 0], [0.12, 0.62, 0.04], [0.30, 0.07, 0.20], [-0.10, 1.00, 0.62], [0.9, 0.35, 0.3], [-0.6, -0.4, 0.6], [0.30, 0.12]],
+  tail: [[0.04, 0.42, 0], [-0.16, 0.74, 0.08], [0.34, 1.06, -0.50], [-0.60, 0.12, 0.14], [-0.2, -0.7, -0.6], [-0.9, 0.35, 0.2], [0, 0.13]],
+  wide: [[-0.02, 0.74, 0], [0.03, 1.16, 0], [0.02, 1.32, -0.70], [0.02, 1.32, 0.70], [-0.30, -0.50, -0.8], [-0.30, -0.50, 0.8], [0, 0.42]],
+};
+let POSE = BOARDER; // of whoever is being drawn, see `as`
 const mix = (a, b, k) => a.map((p, i) => p.map((v, j) => lerp(v, b[i][j], k)));
 
 const SIDE = { turn: 0, tip: 15 * DEG }, BEHIND = { turn: 66 * DEG, tip: 22 * DEG };
+const round = (k) => (POSE === SKIER ? { turn: 60 * DEG * k, tip: (15 + 7 * k) * DEG } : SIDE); // skiers stretch out sideways, which only shows from behind
 const MIDDLE = 0.6; // what a rider turns about in the air, metres above the board
 
 // The joint between two bones of length l from a to b, pushed out towards `way`.
@@ -101,15 +121,30 @@ function rider(pose, { x, y, size = 24, spin = 0, flip = 0, tilt = 0, lean = 0, 
     const X = u * cf - h * sf + ox, Y = u * sf + h * cf + oy, Z = z * ct - X * st;
     return [x + size * (X * ct + z * st), y - size * (Y * cp - Z * sp), Y * sp + Z * cp];
   };
-  const parts = [], line = 0.034 * size;
+  const parts = [], line = 0.034 * size, ski = POSE === SKIER;
   const add = (points, width, colour, closer = 0) => {
     const p = points.map(at), d = path(p), w = width * size;
     parts.push([p.reduce((s, q) => s + q[2], 0) / p.length + closer, `<path d="${d}" stroke="var(--fig-ink)" stroke-width="${f1(w + line * 2)}"/><path d="${d}" stroke="var(--fig-${colour})" stroke-width="${f1(w)}"/>`]);
   };
-  const plank = PLANK.map(at), area = plank.reduce((s, p, i) => { const q = plank[(i + 1) % plank.length]; return s + p[0] * q[1] - q[0] * p[1]; }, 0);
-  const face = area > 0 ? 'top' : 'base', deck = path(plank) + 'Z';
-  parts.push([at([0, 0, 0])[2] - 0.02, `<path d="${deck}" fill="var(--fig-ink)" stroke="var(--fig-ink)" stroke-width="${f1(line * 2 + 0.045 * size)}"/><path d="${deck}" fill="var(--fig-${face})" stroke="var(--fig-${face})" stroke-width="${f1(0.045 * size)}"/>`]);
-  for (const s of [-1, 1]) {
+  const plank = (shape, middle) => {
+    const p = shape.map(at), area = p.reduce((s, a, i) => { const q = p[(i + 1) % p.length]; return s + a[0] * q[1] - q[0] * a[1]; }, 0), face = area > 0 ? 'top' : 'base', deck = path(p) + 'Z';
+    parts.push([at(middle)[2] - 0.02, `<path d="${deck}" fill="var(--fig-ink)" stroke="var(--fig-ink)" stroke-width="${f1(line * 2 + 0.045 * size)}"/><path d="${deck}" fill="var(--fig-${face})" stroke="var(--fig-${face})" stroke-width="${f1(0.045 * size)}"/>`]);
+  };
+  if (!ski) plank(PLANK, [0, 0, 0]);
+  else {
+    const [cross, wide] = pose[6];
+    for (const s of [-1, 1]) {
+      const c = Math.cos(cross), k = -s * Math.sin(cross), foot = [0, 0.10, wide * s], thigh = [hip[0], hip[1], hip[2] + 0.085 * s], hand = hands[s < 0 ? 0 : 1], shoulder = [chest[0], chest[1], chest[2] + 0.16 * s];
+      plank(PLANK.map(([X, Y, Z]) => [(X * c - Z * 0.33 * k) * 1.04, Y * 1.2 + (s > 0 ? Math.abs(cross) * 0.12 : 0), wide * s + X * k + Z * 0.33 * c]), [0, 0, wide * s]);
+      add([thigh, joint(thigh, foot, 0.43, [1, 0.3, 0.12 * s]), foot], 0.16, 'pants');
+      add([[-0.07, 0.08, wide * s], [0.10, 0.07, wide * s]], 0.13, 'boots', 0.03);
+      add([shoulder, joint(shoulder, hand, 0.3, [-0.7, -0.6, 0.5 * s]), hand], 0.11, 'jacket');
+      const d = pose[s < 0 ? 4 : 5], l = 0.86 / Math.hypot(...d), tip = hand.map((v, i) => v + d[i] * l), basket = hand.map((v, i) => v + d[i] * l * 0.9);
+      add([hand, tip], 0.022, 'base', 0.01); add([basket, basket], 0.06, 'base', 0.01);
+      add([hand, hand], 0.14, 'mitts', 0.02);
+    }
+  }
+  if (!ski) for (const s of [-1, 1]) {
     const foot = [0.25 * s, 0.09, 0], thigh = [hip[0] + 0.09 * s, hip[1], hip[2]], knee = joint(thigh, foot, 0.43, [0.55 * s, 0, 1]);
     add([thigh, knee, foot], 0.17, 'pants');
     add([[0.25 * s, 0.07, -0.05], [0.25 * s, 0.07, 0.09]], 0.13, 'boots', 0.03);
@@ -120,8 +155,12 @@ function rider(pose, { x, y, size = 24, spin = 0, flip = 0, tilt = 0, lean = 0, 
   add([hip, chest], 0.3, 'jacket');
   const spine = [chest[0] - hip[0], chest[1] - hip[1], chest[2] - hip[2]], long = Math.hypot(...spine), head = chest.map((v, i) => v + spine[i] / long * 0.28);
   add([head, head], 0.29, 'helmet', 0.05);
+  if (ski) { // goggles go round the front of the helmet
+    const way = gaze < 0 ? 2.3 : 0, ring = [-0.95, -0.4, 0.4, 0.95].map((a) => [head[0] + 0.11 * Math.cos(a + way), head[1] - 0.01, head[2] + 0.11 * Math.sin(a + way)]).filter((p) => at(p)[2] > at(head)[2] - 0.03);
+    if (ring.length > 1) add(ring, 0.075, 'lens', 0.1);
+  }
   const eyes = [0.8 * gaze, -0.04, 0.6], lens = [-0.6, 0, 0.8 * gaze].map((v) => v * 0.075), face3 = head.map((v, i) => v + eyes[i] * 0.105);
-  if (at(face3)[2] > at(head)[2] - 0.02) add([face3.map((v, i) => v - lens[i]), face3.map((v, i) => v + lens[i])], 0.075, 'lens', 0.1);
+  if (!ski && at(face3)[2] > at(head)[2] - 0.02) add([face3.map((v, i) => v - lens[i]), face3.map((v, i) => v + lens[i])], 0.075, 'lens', 0.1);
   return `<g fill="none" stroke-linecap="round" stroke-linejoin="round">${parts.sort((a, b) => a[0] - b[0]).map((p) => p[1]).join('')}</g>`;
 }
 
@@ -163,7 +202,7 @@ const TILES = {
   front: () => open + rider(mix(POSE.ball, POSE.air, 0.25), { x: 49, y: 50, size: 29, flip: -158 * DEG }) + swirl(49, 32, 28, 26, 3.84, 2.19),
   cork: () => open + rider(POSE.ball, { x: 48, y: 52, size: 33, flip: 62 * DEG, spin: -40 * DEG }) + swirl(48, 32, 29, 24, 3.5, 5.2) + swirl(48, 32, 29, 24, 0.35, 2.0),
   grab: () => open + rider(POSE.indy, { x: 45, y: 52, size: 45, flip: 6 * DEG }),
-  wide: () => open + rider(POSE.wide, { x: 48, y: 54, size: 32, tilt: 8 * DEG }),
+  wide: () => open + rider(POSE.wide, { x: 48, y: POSE === SKIER ? 48 : 54, size: POSE === SKIER ? 27 : 32, tilt: 8 * DEG, look: round(1) }),
   pipe: () => open + TROUGH + rider(POSE.indy, { x: 71, y: 22, size: 24, tilt: 80 * DEG }),
   judges: () => fill(SPRUCE, 'M0 0h96v64H0z') + fill(YELLOW, 'M9 9h36v28H9z') + `<text x="27" y="31" text-anchor="middle" fill="${INK}" font-size="23" font-weight="800" font-family="var(--display)" style="font-stretch:80%">94</text>`
     + [25, 21, 17, 24, 19].map((w, i) => fill('#1c5644', `M52 ${10 + i * 9.4}h36v5.6h-36z`) + fill(FAR, `M52 ${10 + i * 9.4}h${w * 1.4}v5.6h-${w * 1.4}z`)).join('') + fill(FAR, 'M9 42h36v5H9zM9 51h26v5H9z'),
@@ -175,7 +214,11 @@ const TILES = {
   combo: () => fill(SPRUCE, 'M0 0h96v64H0z') + fill(YELLOW, 'M10 10h48v11H10z') + fill(FAR, 'M10 24h36v7H10zM10 34h42v7H10z') + fill('#1c5644', 'M10 50h76v5H10z') + fill(YELLOW, 'M10 50h48v5H10z')
     + `<text x="62" y="37" fill="${YELLOW}" font-size="22" font-weight="800" font-family="var(--display)" style="font-stretch:80%">x3</text>`,
 };
-export const tile = (id) => `<svg viewBox="0 0 96 64" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${TILES[id]()}</svg>`;
+// Draw something with this under the rider's feet.
+const as = (gear, draw) => { const was = POSE; POSE = gear === 'ski' ? SKIER : BOARDER; try { return draw(); } finally { POSE = was; } };
+export const tile = (id, gear) => `<svg viewBox="0 0 96 64" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${as(gear, TILES[id])}</svg>`;
+// Somebody riding by, to choose between the two.
+export const riding = (gear) => `<svg viewBox="0 13 96 46" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${as(gear, () => slope(46, 58) + rider(mix(POSE.ride, POSE.crouch, 0.35), { x: 46, y: 54, size: 33, tilt: -7 * DEG }))}</svg>`;
 
 // ---- Scenes -------------------------------------------------------------------------------------
 
@@ -302,7 +345,7 @@ const SCENES = {
     const act = jump({}), still = RIDGE_FAR + HILL;
     return { ...act, best: 1.95, keys: [...act.keys, ['boost', 1.45, 2.55]], draw(t) {
       if (t < LIP || t > DOWN + 0.2) return act.draw(t);
-      return still + rider(mix(POSE.air, POSE.wide, between(1.4, 2.5, t, 0.22)), { ...glide(t), size: 29 });
+      const k = between(1.4, 2.5, t, 0.22); return still + rider(mix(POSE.air, POSE.wide, k), { ...glide(t), size: 29, look: round(k) });
     } };
   },
   // Straight down the middle of it: up the right wall, over, down, across and up the left one.
@@ -380,4 +423,4 @@ function grindAt(t) {
   return { x, y, tilt: tilt + (t > 1.22 && t < on ? 0.3 * (1 - (t - 1.22) / (on - 1.22)) : 0) };
 }
 
-export const scene = (id) => SCENES[id]();
+export const scene = (id, gear) => { const s = as(gear, SCENES[id]); return { ...s, draw: (t) => as(gear, () => s.draw(t)) }; };

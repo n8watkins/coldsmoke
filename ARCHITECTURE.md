@@ -33,6 +33,7 @@ no per-frame garbage in hot loops, no `texture()` with implicit derivatives insi
 | `physics.js` `tricks.js` `autopilot.js` | The ride, scoring, and a bot that rides it |
 | `rest.js` | Stopping, standing still, sitting, kneeling, and getting going again. A part of `Physics` |
 | `rider.js` `pose.js` `sdf.js` | Rider and board mesh, skeleton, procedural animation |
+| `skis.js` `skipose.js` `gear.js` | The same person on skis: skis, bindings, boots and poles; skeleton and shapes; what changes in words |
 | `bears.js` `bear.js` `bearpose.js` | Bears: where they live and what they make of you; body and coat; skeleton, gaits and poses |
 | `others.js` `company.js` | Everybody else on the hill: drawing them, whoever steers them; and the ones the computer steers |
 | `forest.js` `props.js` `signs.js` `particles.js` `trails.js` | Trees, man-made things, gates and signs, spray, tracks in the snow |
@@ -92,6 +93,7 @@ R = {
   crouch, absorb,       // 0..1 loading a jump; -1..1 legs, + compressed by terrain or a landing
   tuck, brake,          // 0..1
   wave, cheer, look,    // 0..1 one arm up, 0..1 both of them; null or [x, y, z], a point to look at. Not the physics' business: set by whoever steers somebody
+  gear,                 // 'board' | 'ski': what is under their feet. Nothing in the ride cares; whoever draws, names or plays it does. See Skis
   rest,                 // null | 'stand' | 'sit' | 'kneel': stopped on purpose, and how they wait. On the ground only, and they stay until they choose to go on
   restWas, restT,       // what `rest` was before the last change, and seconds since that change
   isSwitch,             // tail-first: travel is along the board's -x
@@ -136,6 +138,7 @@ R = {
 | `boostStart`, `boostEnd`, `boostReady` | |
 | `rest` | `how` 'stand' 'sit' 'kneel', or null when they set off; `was`, the same for before. Sent at every change |
 | `plop` | `how` 'sit' 'kneel', `over` (bool, rolled over rather than let down): the body meets the snow |
+| `plant` | `side` -1/1, `hard` 0..1: a ski pole touches the snow. Only the player's, only while riding |
 | `zone` | `name` |
 | `finish` | results: `score, time, topSpeed, bigAir, bigHeight, bestTrick {name, points}, tricks [{name, points}], nears, crashes, medal` |
 | `ui` | `kind` 'hover' 'click' 'back' 'start' |
@@ -350,6 +353,24 @@ the swinging) and `every` (seconds between two looks around) to be changed on th
 
 `levels.js` says how many there are: `company` other riders and `bears` bears.
 
+## Skis (`skis.js`, `skipose.js`, `gear.js`)
+
+`R.gear` says what somebody rides, and is all there is to it: board and skis are the same ride, the same points and the same event for event. Set it on
+any rider state, at any time, and `Rider.update` puts the right things on their feet. The player's own is `settings.gear`; change it with the action
+`gear` (`game.action('gear', 'ski')`), which saves it, tells the ride, and takes effect in the middle of a paused run. `known(x)` in `gear.js` makes a gear of whatever an old save or
+a stranger sends.
+
+- `SkiPose` is a `Pose` with the same interface and the same springs, and shapes of its own. It works in the skier's axes (+x left, +y up, +z ahead)
+  and turns the ride's frame once on the way in. Two bones more, one per pole; the skis ride on the boots. Each ski feels the snow under it for
+  itself. It counts poles that touch the snow in `taps`, which `game.js` turns into `plant`. Channels are listed at the top of the file, and `dev/rider.html?gear=ski&show=...` shows any shape.
+- `Rider.skier()` makes the mesh the first time anybody wants it, from the clothes of the body that is there already, and whoever is `like` that body shares it. The two
+  shader programs are asked for with all the others (`wax()`), because it is the compiler that takes long. On `low` only the light bodies are made until the player wants skis.
+- The skis bend in the vertex shader (`uSki`: nose and tail of the left one, then of the right one). Their artwork is the outfit's board, half on each.
+- Words: ids stay those of the board (`indy` is the right hand under the right boot on skis), names come from `gear.js`: `SKI_TRICKS` for `tricks.js`,
+  `SKI_MOVES` for the book, `said(text, gear)` for lines written for the board. A new trick or a new line that says "board" needs its counterpart there;
+  `tests/ski.test.mjs` finds it out. `moveOf`, `tile` and `scene` in `moves.js` take the gear, and `riding(gear)` is the small picture on the button.
+- Tracks, spray and sound read `R.gear` themselves: two narrow tracks in `trails.js`, both edges in `particles.js`, a thinner edge and the click of a pole in `audio.js`. `signs.wear(gear)` repaints the lesson boards.
+
 ## At rest (`rest.js`)
 
 `physics.rest` is the part of the ride that is not riding. Holding the brake all the way turns the board across and stops it dead; a light touch only
@@ -368,13 +389,13 @@ moving and everything that rescues somebody who is stuck: nothing but the rider 
 
 The rest drive headless Chromium (Playwright). Its graphics are done in software, so they are slow, and nothing they time says much about a real GPU.
 
-- `node tools/flow.mjs ride|menus|lessons|levels|card` uses the real page like a person: chooses a level, drops in, steers, jumps, pauses, finishes, changes everything there is to change; rides First Tracks as a beginner who only does what the boards say; rides every level to its end.
+- `node tools/flow.mjs ride|menus|gear|lessons|levels|card` uses the real page like a person: chooses a level, drops in, steers, jumps, pauses, finishes, changes everything there is to change; rides First Tracks as a beginner who only does what the boards say; rides every level to its end.
 - `node tools/shot.mjs 'dev/x.html?a=1' out.png 1280 720` serves the folder, opens the page, waits for `window.__ready`, prints console errors and
   `window.__log`, and saves a screenshot.
 - `dev/play.html?film=...` rides the real game with the autopilot at a fixed 60 Hz and paints only the moments asked for: course distances
   (`film=run:400,1200`), times (`film=time:12`), or events (`film=event:takeoff+0.8`). `&stats` counts draws and triangles per module. See `dev/film.js`.
 - `dev/play.html?film=...&keys=back:0-2,jump:3.5-3.9,left:3.7-5` rides by a list of keys instead of the bot (`dev/keys.js`), and `&sit=sit` starts at rest;
-  `dev/rider.html?seq=keys&keys=...` is a strip of close pictures of the same thing.
+  `dev/rider.html?seq=keys&keys=...` is a strip of close pictures of the same thing. `&gear=ski` puts skis on in all of them.
 - `dev/stage.js` gives a dev page the real mountain, light and sky in a few seconds (the region bake is cached), and `sheet()` renders many cameras
   into one contact sheet. `dev/scene.html?views=d,u,h,yaw,pitch,fov|...` is the simplest use of it.
 - `node tools/record.mjs out.mp4 from=1900 length=8` films the autopilot frame by frame, so the clip is smooth however slowly the machine draws.

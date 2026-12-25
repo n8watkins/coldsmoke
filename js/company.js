@@ -24,19 +24,19 @@ const STILL = { steer: 0, pitch: 0, jump: false, grab: null, boost: false };
 const dye = (i, o) => ({ ...OUTFITS[i % OUTFITS.length], ...o });
 
 // pace, swing, tricks, skill, nerve: see Autopilot. lane: metres off the line everybody takes. falls: seconds between two tumbles, about.
-// rests: how fond they are of sitting beside the run.
+// rests: how fond they are of sitting beside the run. gear: on skis, if it says so.
 export const CAST = [
   { id: 'cruiser', pace: 13, swing: [7, 54], tricks: false, skill: 1, lane: 6, rests: 0.6,
     outfit: dye(0, { cut: 1, main: '#d8232f', second: '#f7f1e6', accent: '#1c1f27', pant: '#23272f', pant2: '#15181d', shell: '#f7f1e6', shell2: '#d8232f', neck: '#1c1f27', pack: '#f7f1e6', pack2: '#d8232f', mitt: '#1f2228', palm: '#5b4632', boot: '#2a2d34', boot2: '#d8232f', ink: '#1c1f27', board: ['#f7f1e6', '#d8232f', '#8e1420', '#1c1f27', '#f7f1e6'] }) },
-  { id: 'racer', pace: Infinity, swing: null, tricks: true, skill: 1, nerve: 1, lane: 0, rests: 0.1,
+  { id: 'racer', gear: 'ski', pace: Infinity, swing: null, tricks: true, skill: 1, nerve: 1, lane: 0, rests: 0.1,
     outfit: dye(2, { cut: 2, main: '#f4f6f8', second: '#1766d8', accent: '#ff7a1a', pant: '#1a2c52', pant2: '#101b33', shell: '#1766d8', shell2: '#ff7a1a', neck: '#ff7a1a', pack: '#ff7a1a', pack2: '#1a2c52', mitt: '#1766d8', palm: '#101b33', boot: '#f4f6f8', boot2: '#1766d8', ink: '#101b33', board: ['#1766d8', '#f4f6f8', '#9fb6d6', '#ff7a1a', '#f4f6f8'] }) },
   { id: 'learner', pace: 10.5, swing: [5, 36], tricks: false, skill: 0.3, lane: -7, falls: 16, rests: 0.7,
     outfit: dye(1, { cut: 0, main: '#ffc21f', second: '#ffffff', accent: '#2b8fd6', pant: '#2b8fd6', pant2: '#1d6aa3', shell: '#ffffff', shell2: '#ffc21f', neck: '#2b8fd6', pack: '#ff6f4d', pack2: '#ffffff', mitt: '#2b8fd6', palm: '#1d4f7a', boot: '#e9e6df', boot2: '#2b8fd6', ink: '#1d4f7a', board: ['#8fd3f5', '#ffc21f', '#ff6f4d', '#2b8fd6', '#ffffff'] }) },
   { id: 'park', pace: 21, swing: [4, 62], tricks: true, skill: 0.9, nerve: 1, lane: 0, rests: 0.35,
     outfit: dye(3, { cut: 3, main: '#0aa36f', second: '#1a1c22', accent: '#f5f03a', pant: '#8a8f98', pant2: '#5c6068', shell: '#f5f03a', shell2: '#1a1c22', neck: '#f5f03a', pack: '#f5f03a', pack2: '#1a1c22', mitt: '#1a1c22', palm: '#4a4d55', boot: '#1a1c22', boot2: '#f5f03a', ink: '#1a1c22', board: ['#f5f03a', '#0aa36f', '#067a53', '#1a1c22', '#f5f03a'] }) },
-  { id: 'elder', pace: 17, swing: [9, 86], tricks: false, skill: 1, lane: 4, rests: 0.5,
+  { id: 'elder', gear: 'ski', pace: 17, swing: [9, 86], tricks: false, skill: 1, lane: 4, rests: 0.5,
     outfit: dye(1, { cut: 1, main: '#0fb3b8', second: '#fff3d6', accent: '#ff7d3b', pant: '#2e3a4d', pant2: '#1f2836', shell: '#ff7d3b', shell2: '#fff3d6', neck: '#e7dcc6', pack: '#ffb13d', pack2: '#e7dcc6', mitt: '#8a6a45', palm: '#5b4632', boot: '#6b533a', boot2: '#2e3a4d', ink: '#1f2836', board: ['#e7dcc6', '#8c2f39', '#6a7f9a', '#2e3a4d', '#e7dcc6'] }) },
-  { id: 'chancer', pace: 25, swing: [3, 70], tricks: true, skill: 0.35, nerve: 0.8, lane: 0, falls: 40, rests: 0.2,
+  { id: 'chancer', gear: 'ski', pace: 25, swing: [3, 70], tricks: true, skill: 0.35, nerve: 0.8, lane: 0, falls: 40, rests: 0.2,
     outfit: dye(3, { cut: 0, main: '#ff5fa2', second: '#ffe9f1', accent: '#38c6d9', pant: '#38405c', pant2: '#262c42', shell: '#38c6d9', shell2: '#ffffff', neck: '#ffffff', pack: '#ffffff', pack2: '#ff5fa2', mitt: '#38c6d9', palm: '#262c42', boot: '#ffffff', boot2: '#ff5fa2', ink: '#262c42', board: ['#ffd1e3', '#ff5fa2', '#38c6d9', '#38405c', '#ffffff'] }) },
 ];
 const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
@@ -62,6 +62,7 @@ export class Company {
       const ph = new Physics(mine, new Bus()), m = { id: 'bot-' + c.id, c, ph, R: ph.state, pilot: new Autopilot(mine, { ...c, seed: n + 1 }), act: 'off', t: 0, met: false, side, lane: c.lane, ideas: 0, rest: 0, fall: 0, hail: 0, joy: 0, along: 0, wait: 0, rested: 0, tired: 0, role: '', look: [0, 0, 0] };
       ph.respawn = () => this.down(m); // picks themselves up where they lie, rather than being put back on the line
       m.person = this.others.add({ id: m.id, outfit: c.outfit, R: m.R, throws: THROWS, hit: (by, into, thrown) => this.bumped(m, by, into, thrown) });
+      m.R.gear = c.gear || 'board';
       ph.self = m.pilot.self = m.person.mover; m.person.shown = false;
       this.mates.push(m);
     }

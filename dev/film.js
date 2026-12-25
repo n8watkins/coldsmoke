@@ -8,6 +8,7 @@
 //   &stats counts draws and triangles per module
 //   &keys=back:0-3,jump:5-5.4   somebody with a script, see keys.js, instead of the autopilot   &sit=sit starts them at rest
 //   &names puts names over their heads, as people elsewhere have
+//   &gear=ski on skis
 //   &pace=17 a calm rider, who meets the others for longer
 //   &from=1200 start there   &cols=3&fw=640&fh=360   &prof adds up where the time goes
 import { Physics } from '../js/physics.js';

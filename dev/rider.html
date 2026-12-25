@@ -9,6 +9,7 @@
 //                                &wreck=18 lets go of the controls in the first jump after that many seconds
 //   ?seq=keys&keys=back:0-3,jump:5-5.4&speed=8   somebody with a script, see keys.js, from &d= &u= on; &sit=sit starts them at rest
 //   ?cam=behind                  behind | side | toes | front | close | low | az,el,dist,fov,height (degrees, metres)
+//   ?gear=ski                    on skis, whatever else is asked for
 //   ?cols=3 &outfit=0 &cond=0 &d=2100 &snowed=0 &clay=1
 //   ?coarse=1                  the lighter bodies of others.js, 1 or 2   &cast=learner   somebody out of company.js
 //   ?plain=1                     skip the mountain: flat snow, quicker. &sun=az,el lights it from the camera's side.
@@ -25,7 +26,7 @@ import { Autopilot } from '../js/autopilot.js';
 import { Bus } from '../js/bus.js';
 
 const X = [1, 0, 0], Y = [0, 1, 0], Z = [0, 0, 1];
-const fresh = () => ({
+const fresh = () => ({ gear: q.get('gear') || 'board',
   mode: 'ground', t: 0, time: 0, pos: [0, 0, 0], vel: [0, 0, 0], speed: 0, q: [0, 0, 0, 1], n: [0, 1, 0], d: 0, u: 0, altitude: 0, groundY: 0, height: 0,
   edge: 0, carve: 0, slip: 0, crouch: 0, absorb: 0, tuck: 0, brake: 0, isSwitch: false, surface: 'groomed', powder: 0.3,
   air: { t: 0, eta: 1, apex: 0, spin: 0, flip: 0, spinRate: 0, flipRate: 0, grab: null, big: false }, grind: { kind: 'rail', t: 0, style: '50-50', balance: 0 }, crash: { t: 0, what: 'ground', impact: 12, spin: 0 }, boost: 0, boosting: false,
@@ -41,7 +42,7 @@ const POSES = {
   pop: { mode: 'air', h: 0.5, speed: 20, at: 0.08, eta: 1.4 }, air: { mode: 'air', h: 3, speed: 20, at: 0.8, eta: 1.1 }, reach: { mode: 'air', h: 0.8, speed: 20, at: 1.6, eta: 0.16 },
   spin: { mode: 'air', h: 3, speed: 20, at: 0.8, eta: 1.1, spinning: 6.5 }, spinr: { mode: 'air', h: 3, speed: 20, at: 0.8, eta: 1.1, spinning: -6.5 }, flip: { mode: 'air', h: 3.4, speed: 20, at: 0.8, eta: 1.1, flipping: 5, flip: 150 },
   indy: grab('indy'), indy1: grab('indy', 1), melon: grab('melon'), method: grab('method', 0.6), method1: grab('method', 1), mute: grab('mute'), japan: grab('japan', 0.6), japan1: grab('japan', 1),
-  tail: grab('tail'), tail1: grab('tail', 1), nose: grab('nose'), nose1: grab('nose', 1), stale: grab('stale'), stale1: grab('stale', 1),
+  tail: grab('tail'), tail1: grab('tail', 1), nose: grab('nose'), nose1: grab('nose', 1), stale: grab('stale'), stale1: grab('stale', 1), eagle: grab('eagle'), eagle1: grab('eagle', 1),
   sindy: grab('indy', 0.3, { isSwitch: true }), smethod: grab('method', 1, { isSwitch: true }),
   fifty: { mode: 'grind', h: 0.5, speed: 14, surface: 'metal' }, slide: { mode: 'grind', h: 0.5, speed: 14, surface: 'metal', yaw: 90, style: 'boardslide' },
   nosepress: { mode: 'grind', h: 0.5, speed: 12, style: 'nosepress' }, tailpress: { mode: 'grind', h: 0.5, speed: 12, style: 'tailpress' },
@@ -97,7 +98,8 @@ addEventListener('load', async () => { try {
   const t0 = performance.now(); await rider.build(); tb = performance.now() - t0;
   rider.setOutfit(num('outfit', 0));
   if (q.has('cast')) rider.setOutfit((await import('../js/company.js')).CAST.find((o) => o.id === q.get('cast')).outfit);
-  let light = 0; if (q.has('coarse')) { const t = performance.now(); rider.lighten(); light = performance.now() - t; const draw = rider.draw.bind(rider); rider.draw = (pass) => draw(pass, num('coarse', 1)); }
+  let light = 0; if (q.has('coarse')) { const t = performance.now(); rider.lighten(); light = performance.now() - t; rider.tris = [rider.tris, ...rider.lite.map((m) => m.tris)].join(' / '); const draw = rider.draw.bind(rider); rider.draw = (pass) => draw(pass, num('coarse', 1)); }
+  if (q.get('gear') === 'ski') { rider.mount('ski', true); const { ms, mesh, lite } = rider.ski; light = ms; rider.tris = mesh.tris; rider.verts = mesh.verts; if (lite) rider.tris = [mesh, ...lite].map((m) => m.tris).join(' / '); }
   view.casters.push(rider); view.solids.push(rider); view.motionBlur = 0;
 
   const d = num('d', 2100), px = st ? st.plan.at(st.plan.cx, d) + num('u', 0) : 0, pz = st ? -d : 0;
@@ -141,7 +143,7 @@ addEventListener('load', async () => { try {
 
   const shots = [], cams = (q.get('cam') || 'rear').split('|');
   if (q.get('seq') === 'bot') {
-    const ride = new Physics(st.world, new Bus()), bot = new Autopilot(st.world, { seed: num('bot', 1), skill: num('skill', 1) }), R = ride.state;
+    const ride = new Physics(st.world, new Bus()), bot = new Autopilot(st.world, { seed: num('bot', 1), skill: num('skill', 1) }), R = ride.state; R.gear = q.get('gear') || 'board';
     const from = num('from', 0), to = num('to', 3), n = num('n', 12), dt = 1 / 60, wreck = num('wreck', 1e9); let step = 0, wrecked = false;
     const drive = () => { const i = bot.control(R, dt); if (!wrecked && step * dt > wreck && R.mode === 'air') { i.pitch = 1; i.steer = 0.35; i.grab = null; } if (R.mode === 'crash') wrecked = true; return i; };
     ride.start(); if (q.has('d')) ride.respawn(d); rider.pose.reset();
@@ -150,7 +152,7 @@ addEventListener('load', async () => { try {
       shots.push({ make() { for (; step * dt <= T + 1e-6; step++) { ride.step(drive(), dt); rider.update(R, dt, st.world); } env.time = R.time; return R; }, cam: cams[0], get label() { return `${T.toFixed(2)} ${R.mode}${R.air.grab && R.mode === 'air' ? ' ' + R.air.grab.id : ''}`; } });
     }
   } else if (q.get('seq') === 'keys') {
-    const ride = new Physics(st.world, new Bus()), keys = script(q.get('keys') || 'back:0-0'), R = ride.state, dt = 1 / 60, from = num('from', 0), to = num('to', 3), n = num('n', 12); let step = 0;
+    const ride = new Physics(st.world, new Bus()), keys = script(q.get('keys') || 'back:0-0'), R = ride.state, dt = 1 / 60, from = num('from', 0), to = num('to', 3), n = num('n', 12); let step = 0; R.gear = q.get('gear') || 'board';
     ride.start(); ride.respawn(d); ride.p[0] = px; ride.p[2] = pz; ride.p[1] = yAt(px, pz); R.immune = 0; R.isSwitch = !!num('switch', 0);
     ride.snowNormal(px, pz, 0, 0.85, ride.N); ride.planeAxes(num('yaw', 0) * DEG, ride.N); ride.yaw = num('yaw', 0) * DEG; for (let i = 0; i < 3; i++) ride.v[i] = ride.F[i] * num('speed', 8);
     ride.publish(0); if (q.has('sit')) ride.sit(q.get('sit')); rider.pose.reset();

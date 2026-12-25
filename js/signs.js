@@ -149,6 +149,71 @@ const LESSONS = {
   },
 };
 
+// The same for somebody on skis, who is seen from the side: what is further away is drawn first.
+function skier(a, { hip, neck, head, legs, arms, skis, poles }) {
+  const { g } = a, part = ([p, q, r], [u, v, w], front) => {
+    if (front) { a.rub('snow'); a.limb(p, u, q, v, GAP); a.limb(q, v, r, w, GAP); }
+    a.ink('snow'); a.limb(p, u, q, v); a.limb(q, v, r, w);
+  };
+  const pole = (i) => {
+    const [x, y, u, v] = poles[i], k = 5 / (hypot(u - x, v - y) || 1), nx = (v - y) * k, ny = (x - u) * k, bx = lerp(x, u, 0.88), by = lerp(y, v, 0.88); g.lineCap = 'round';
+    for (const [ink, w] of [['rub', 2.6 + GAP * 2], ['ink', 2.6]]) { a[ink](ink === 'rub' ? 'snow' : 'yellow'); g.lineWidth = w; g.beginPath(); g.moveTo(x, y); g.lineTo(u, v); g.moveTo(bx - nx, by - ny); g.lineTo(bx + nx, by + ny); g.stroke(); }
+  };
+  const LEG = [6.0, 5.2, 4.6], ARM = [4.2, 3.6, 3.4];
+  deck(a, ...skis[0]); pole(0); part([neck, ...arms[0]], ARM); part([hip, ...legs[0]], LEG); part([hip, ...legs[1]], LEG, true); deck(a, ...skis[1]);
+  a.ink('snow'); a.limb(hip, 6.4, neck, 7.8); part([neck, ...arms[1]], ARM, true); pole(1);
+  a.rub('snow'); a.disc(...head, 6.9 + GAP); a.ink('snow'); a.disc(...head, 6.9);
+}
+const ON_SKIS = {
+  steer(a) {
+    skier(a, {
+      hip: [42, 47], neck: [55, 27], head: [64, 13], skis: [[56, 74, -9, 31], [51, 83, -9, 31]],
+      legs: [[[60, 52], [55, 67]], [[55, 57], [47, 75]]], arms: [[[69, 33], [79, 42]], [[53, 42], [66, 48]]], poles: [[79, 42, 71, 66], [66, 48, 34, 68]],
+    });
+    a.ink('yellow'); a.poly(-4, 58, 14, 40, 14, 76); a.poly(108, 58, 90, 40, 90, 76);
+  },
+  jump(a) {
+    const { g } = a;
+    a.ink('snow'); g.beginPath(); g.moveTo(-6, 92); g.lineTo(-6, 88); g.quadraticCurveTo(22, 86, 38, 62);
+    g.lineTo(45, 62); g.lineTo(45, 92); g.fill();
+    skier(a, {
+      hip: [58, 33], neck: [70, 15], head: [79, 2], skis: [[76, 52, -14, 26], [70, 61, -14, 26]],
+      legs: [[[77, 34], [72, 46]], [[72, 39], [65, 54]]], arms: [[[83, 22], [94, 16]], [[60, 25], [51, 17]]], poles: [[94, 16, 104, 34], [51, 17, 32, 30]],
+    });
+    a.ink('yellow'); a.way(curve([-4, 74], [14, 72], [24, 58], [28, 36]), 7, 15);
+  },
+  spin(a) {
+    skier(a, {
+      hip: [48, 47], neck: [54, 25], head: [58, 9], skis: [[57, 73, -4, 31], [51, 81, -4, 31]],
+      legs: [[[63, 54], [57, 67]], [[59, 58], [49, 74]]], arms: [[[67, 34], [58, 43]], [[44, 36], [55, 44]]], poles: [[58, 43, 84, 56], [55, 44, 26, 57]],
+    });
+    const way = ring(52, 41, 45, 13, -38, 218);
+    a.rub('snow'); a.way(way, 7, 15, 1.8);
+    a.ink('yellow'); a.way(way, 7, 15);
+  },
+  flip(a) {
+    skier(a, {
+      hip: [58, 41], neck: [47, 59], head: [38, 71], skis: [[47, 23, 8, 25], [52, 14, 8, 25]],
+      legs: [[[41, 38], [48, 28]], [[44, 33], [54, 20]]], arms: [[[36, 53], [33, 41]], [[57, 63], [66, 55]]], poles: [[33, 41, 24, 24], [66, 55, 82, 40]],
+    });
+    a.ink('yellow'); a.way(ring(50, 45, 48, 47, 62, -218), 7, 16);
+  },
+  grab(a) {
+    skier(a, {
+      hip: [36, 46], neck: [53, 31], head: [65, 20], skis: [[63, 68, -15, 32], [54, 78, -5, 32]],
+      legs: [[[59, 46], [57, 61]], [[56, 54], [48, 70]]], arms: [[[42, 18], [28, 7]], [[60, 48], [56, 71]]], poles: [[28, 7, 2, 12], [56, 71, 84, 92]],
+    });
+  },
+  grind(a) {
+    a.ink('snow'); a.poly(-6, 82, 110, 82, 110, 89, -6, 89);
+    a.poly(12, 89, 19, 89, 19, 100, 12, 100); a.poly(85, 89, 92, 89, 92, 100, 85, 100);
+    skier(a, {
+      hip: [44, 47], neck: [54, 27], head: [62, 13], skis: [[58, 70, 0, 31], [50, 77, 0, 31]],
+      legs: [[[63, 52], [58, 64]], [[58, 56], [48, 70]]], arms: [[[69, 25], [83, 19]], [[41, 26], [28, 20]]], poles: [[83, 19, 99, 36], [28, 20, 8, 34]],
+    });
+  },
+};
+
 // Warnings for a yellow diamond, in a box 100 wide. The arrow is always the way you are about to go.
 const WARNINGS = {
   jump(a) {
@@ -189,7 +254,7 @@ const PICTURE = {
   // The move on the left, its name on the right, on the yellow that means "now" everywhere in this game.
   lesson: (id) => ({ w: 640, h: 218, draw(a, w, h) {
     const k = h / 118;
-    a.at((h - 104 * k) / 2, (h - 92 * k) / 2, k, () => LESSONS[id](a));
+    a.at((h - 104 * k) / 2, (h - 92 * k) / 2, k, () => (a.gear === 'ski' ? ON_SKIS : LESSONS)[id](a));
     a.ink('yellow'); a.g.fillRect(h, -4, w - h + 4, h + 8);
     a.ink('dark'); a.text(moveOf(id).name, (w + h) / 2, h * 0.73, w - h - 44, h * 0.46);
   } }),
@@ -1069,7 +1134,7 @@ class Flock {
 export class Signs {
   constructor({ quality = 'high' } = {}) {
     const low = quality === 'low', D = { SHADOW_FAST: low, DITHER: low || caps.maxSamples < 2 }, I = { ...D, INST: true };
-    this.quality = quality; this.low = low; latest = this;
+    this.quality = quality; this.low = low; this.gear = 'board'; latest = this;
     this.p = {
       solid: new Program('signs', SIGN_VS, SIGN_FS, D), inst: new Program('signs-moving', SIGN_VS, SIGN_FS, I),
       solidS: new Program('signs-shadow', SHADOW_VS, SHADOW_FS, D), instS: new Program('signs-moving-shadow', SHADOW_VS, SHADOW_FS, I),
@@ -1123,10 +1188,15 @@ export class Signs {
     this.letter();
     return pics;
   }
+  // The figure on the lesson boards rides what the player rides. Only mountains that have such boards need new pictures for that.
+  wear(gear) {
+    if (gear === this.gear) return; this.gear = gear;
+    if (this.world?.signs?.some((s) => s.kind === 'lesson')) this.letter();
+  }
   letter() {
     if (!this.world) return null;
     const k = this.low ? 0.5 : 1, w = WIDE * k, h = this.high * k, canvas = Object.assign(document.createElement('canvas'), { width: w, height: h });
-    const g = canvas.getContext('2d'), a = new Art(g);
+    const g = canvas.getContext('2d'), a = new Art(g); a.gear = this.gear;
     g.fillStyle = '#000'; g.fillRect(0, 0, w, h);
     for (const p of this.all) a.at(p.x * k, p.y * k, k, () => p.draw(a, p.w, p.h));
     this.atlas?.free();

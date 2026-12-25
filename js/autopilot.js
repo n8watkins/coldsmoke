@@ -161,7 +161,8 @@ export class Autopilot {
     else if (R.mode === 'ground') this.ride(R, dt);
     else if (R.mode === 'air') this.fly(R, dt);
     else if (R.mode === 'grind') this.slide(R);
-    o.boost = this.tricks && (this.pipe && R.pipe.on ? this.pipe.burn(R, R.pipe) : this.burn(R, dt));
+    if (R.mode === 'air' && this.trick?.grab === 'eagle') this.burning = 0; // the same button stretches them out up there: fly() has it
+    else o.boost = this.tricks && (this.pipe && R.pipe.on ? this.pipe.burn(R, R.pipe) : this.burn(R, dt));
     if (R.mode !== this.was) {
       if (this.was === 'air') this.landedAt = R.time;
       if (R.mode !== 'air') { this.trick = null; this.idleJump = 0; }

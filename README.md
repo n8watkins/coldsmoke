@@ -29,6 +29,9 @@ Ten runs, and all of them are open from the start. Each has three goals: reach o
 Spin, flip, grab and slide rails to build a combo. Ride through gates and pass close to trees to stretch it. Land it to bank the points;
 crash and they are gone. The biggest jump of every run is played back at the end. There are four outfits to do all this in.
 
+Do it on a snowboard or on skis. **Ride**, in the settings, changes them whenever you like, even in the middle of a run. The mountain, the keys and the
+points stay the same. The body, the poles, the tracks, the sound and the names of the tricks are a skier's.
+
 You share the hill with two or three others, each with a pace and a nerve of their own. Some fly past you and some you catch up, some fall and get up
 again, and some sit beside the run and wave as you go by. Give them room: run into one at speed and you both go down.
 
@@ -49,7 +52,7 @@ you dare, and keep away from the cubs. If you sit down for long enough, one may 
 | Steer; in the air, spin and flip | Arrow keys or WASD | Left stick |
 | Brake; keep holding to stop, then to sit or kneel | Down or S | Left stick back |
 | Jump: hold to crouch, let go to pop | Space | A |
-| Grab: indy, melon, mute, tail | Z X C V or J K L I | X RB B Y |
+| Grab: indy, melon, mute, tail (on skis: safety, stale, mute, tail) | Z X C V or J K L I | X RB B Y |
 | Boost; in the air, press it again to stretch out | Shift | RT |
 | Camera, reset, pause | Q, R, Esc | LB, Back, Start |
 | How to do every move | H | |
@@ -66,7 +69,7 @@ pick them again next time. Or turn it to **Just the mountain** and hear only the
 
 There is nothing to learn by heart. In the air the screen shows what each key does at that moment, and a light between them tells you
 how the landing would go if you let go now. After a crash it says what went wrong. **Moves**, on the title and in the pause menu, acts out
-all sixteen: how each is done, and what it is worth.
+all nineteen: how each is done, and what it is worth.
 
 ## Run it yourself
 

@@ -1,6 +1,7 @@
 // What just happened in the air, what it is called and what it is worth.
 // Physics reports take-offs, landings, grinds and close calls; this turns them into names, points and combos.
 import { clamp, lerp, sat, TAU } from './math.js';
+import { SKI_TRICKS } from './gear.js';
 
 // --- Tuning --------------------------------------------------------------------------------------
 const SPIN_POINTS = 120, SPIN_POWER = 1.45; // points = 120 * (half turns)^1.45, so bigger is worth disproportionately more
@@ -41,6 +42,13 @@ const STYLES = {
   '50-50': 'board straight along it', boardslide: 'board sideways across it',
   nosepress: 'balanced on the nose', tailpress: 'balanced on the tail',
 };
+const BOARD_TRICKS = {
+  grabs: GRABS, solo: SOLO, how: HOW, styles: STYLES, rails: {}, front: 'tamedog', back: 'wildcat',
+  // Frontside opens the chest downhill first. For a regular rider that is spinning left; riding switch mirrors it.
+  side: (dir, isSwitch) => ((dir < 0) !== isSwitch ? 'frontside' : 'backside'),
+  wall: (wall, isSwitch) => ((wall > 0) !== isSwitch ? 'frontside' : 'backside'), // straight up off one wall of a pipe and back down it
+};
+const words = (gear) => (gear === 'ski' ? SKI_TRICKS : BOARD_TRICKS);
 const MANY = ['', '', 'Double ', 'Triple ', 'Quad '];
 const COUNT = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight'];
 const cap = (s) => s[0].toUpperCase() + s.slice(1);
@@ -54,10 +62,9 @@ const turns = (half) => { // half turns to plain words
 
 // flips: signed whole flips (+ front). half: half turns landed. dir: +1 clockwise from above. wall: -1 or 1 off the left or right wall of a
 // pipe. The half turn that a wall gives everybody is not in there. Turning against it, up the pipe, has a name of its own.
-export function describe({ flips = 0, half = 0, dir = 1, isSwitch = false, grab = null, air = 0, wall = 0 }) {
+export function describe({ flips = 0, half = 0, dir = 1, isSwitch = false, grab = null, air = 0, wall = 0, gear }) {
   const n = Math.abs(flips), total = half * 180 + n * 360;
-  // Frontside opens the chest downhill first. For a regular rider that is spinning left; riding switch mirrors it.
-  const side = (dir < 0) !== isSwitch ? 'frontside' : 'backside';
+  const W = words(gear), side = W.side(dir, isSwitch);
   let name = '', detail = '';
   if (wall && n === 0 && half === 1 && dir === wall) {
     name = 'air to fakie'; detail = 'up one way, down the same way, tail first';
@@ -70,16 +77,16 @@ export function describe({ flips = 0, half = 0, dir = 1, isSwitch = false, grab 
     const flip = flips > 0 ? 'front flip' : 'backflip';
     detail = n === 1 ? flip : `${COUNT[n]} ${flip}s`;
     if (half > 0) detail += ` with ${/^(half|full)/.test(turns(half)) ? 'a ' : ''}${turns(half)}`;
-    if (half === 0) name = `${MANY[n] ?? n + 'x '}${flips > 0 ? 'tamedog' : 'wildcat'}`.toLowerCase();
+    if (half === 0) name = `${MANY[n] ?? n + 'x '}${flips > 0 ? W.front : W.back}`.toLowerCase();
     else if (n === 1) name = `${side} ${flips > 0 ? 'misty' : half < 2 ? 'rodeo' : 'cork'} ${total}`;
     else name = `${MANY[n] ?? n + 'x '}cork ${total}`.toLowerCase();
   }
   if (grab) {
-    const how = HOW[grab.name] ?? GRABS[grab.id]?.how ?? '';
+    const how = W.how[grab.name] ?? W.grabs[grab.id]?.how ?? '';
     if (name) { name += ` ${grab.name}`; detail += `, ${how}`; }
-    else { name = SOLO[grab.name] ?? GRABS[grab.id]?.solo ?? cap(grab.name); detail = how; }
+    else { name = W.solo[grab.name] ?? W.grabs[grab.id]?.solo ?? cap(grab.name); detail = how; }
   }
-  if (!name && wall) { name = `${(wall > 0) !== isSwitch ? 'frontside' : 'backside'} air`; detail = `${air.toFixed(1)} seconds up over the lip`; }
+  if (!name && wall) { name = `${W.wall(wall, isSwitch)} air`; detail = `${air.toFixed(1)} seconds up over the lip`; }
   if (!name) { name = 'Straight air'; detail = `${air.toFixed(1)} seconds of nothing but sky`; }
   if (isSwitch) name = `Switch ${name[0].toLowerCase()}${name.slice(1)}`;
   return { name: cap(name), detail, total };
@@ -114,25 +121,25 @@ export class Tricks {
 
   // want: 'indy' | 'melon' | 'mute' | 'tail' | null, as held. forward: nose-ward lean, turns a tail grab into a nose grab.
   grab(want, forward, dt) {
-    const air = this.R.air;
+    const air = this.R.air, { grabs } = words(this.R.gear);
     let g = air.grab;
     if (g && g.want !== want) { this.letGo(); g = null; }
     if (!want || !GRABS[want]) return;
     const news = want === WIDE ? 'stretch' : 'grab';
     if (!g) {
       const id = want === 'tail' && forward ? 'nose' : want;
-      air.grab = { id, name: GRABS[id].name, t: 0, tweak: 0, want };
-      this.bus.emit(news, { id, name: GRABS[id].name });
+      air.grab = { id, name: grabs[id].name, t: 0, tweak: 0, want };
+      this.bus.emit(news, { id, name: grabs[id].name });
       return;
     }
     g.t += dt;
     if (want === 'tail') { // slide the hand to whichever end the player is leaning at
       const id = forward ? 'nose' : g.t < 0.25 ? 'tail' : g.id;
-      if (id !== g.id) { g.id = id; g.name = GRABS[id].name; this.bus.emit('grab', { id, name: g.name }); }
+      if (id !== g.id) { g.id = id; g.name = grabs[id].name; this.bus.emit('grab', { id, name: g.name }); }
     }
     const was = g.tweak;
     g.tweak = sat((g.t - TWEAK_AFTER) / TWEAK_TIME);
-    const G = GRABS[want];
+    const G = grabs[want];
     if (was < 0.5 && g.tweak >= 0.5 && want !== 'tail') {
       g.name = G.tweak; g.id = G.tweakId ?? g.id;
       this.bus.emit(news, { id: g.id, name: g.name });
@@ -163,7 +170,7 @@ export class Tricks {
     const spun = half * 0.5 + Math.abs(flips);
     if (!spun && !grab && (air < (wall ? 1 : 1.3) || minor)) return null;
 
-    const { name, detail, total } = describe({ flips, half, dir: R.air.spin >= 0 ? 1 : -1, isSwitch: wasSwitch, grab, air, wall });
+    const { name, detail, total } = describe({ flips, half, dir: R.air.spin >= 0 ? 1 : -1, isSwitch: wasSwitch, grab, air, wall, gear: R.gear });
     pts += SPIN_POINTS * Math.pow(total / 180, SPIN_POWER) * (1 + FLIP_BONUS * Math.abs(flips));
     pts += 70 * Math.pow(Math.max(0, air - 0.5), 1.25);
     if (wall) pts += OVER * Math.pow(Math.max(0, height), OVER_POWER);
@@ -182,11 +189,11 @@ export class Tricks {
     let pts = 90 + 230 * t, best = '50-50', most = 0;
     for (const k in styles) if (k !== '50-50') { pts += styles[k] * 190; if (styles[k] > most) { most = styles[k]; best = k; } }
     if (most < 0.12) best = '50-50';
-    const thing = RAILS[kind], name = cap(`${best} ${thing}`);
+    const thing = RAILS[kind], W = words(R.gear), name = cap((W.rails[best] ?? `${best} *`).replace('*', thing));
     const fresh = this.fresh(name);
     pts = Math.round(pts * fresh / 10) * 10;
     this.score(name, pts, fresh < 1 ? 0.5 : 1);
-    this.bus.emit('trick', { name, points: pts, detail: `slid a ${thing}, ${STYLES[best]}`, air: 0, flips: 0, half: 0, grab: null, isSwitch: R.isSwitch, kind: 'grind' });
+    this.bus.emit('trick', { name, points: pts, detail: `slid a ${thing}, ${W.styles[best]}`, air: 0, flips: 0, half: 0, grab: null, isSwitch: R.isSwitch, kind: 'grind' });
   }
   near(what, dist, side, speed) {
     const bear = what === 'bear', worth = bear ? lerp(...BEAR.near, sat((dist - 0.4) / (BEAR.within - 0.4))) : lerp(90, 30, sat((dist - 0.4) / 1.8));
