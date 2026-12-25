@@ -1,0 +1,5 @@
+# Everything stays at home except the page and what it loads.
+*
+!/index.html
+!/js
+!/js/**

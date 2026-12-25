@@ -143,14 +143,21 @@ export class Game {
     if (light !== this.condition) { this.condition = light; this.recolour = light; }
   }
   entry(l = this.level) { return this.record[l.id] ||= { done: [false, false, false], best: 0 }; }
-  best(l = this.level) { return l.seed ? this.entry(l).best : this.bests[this.settings.seed] || 0; }
+  // The score to beat here. On a free ride that is the best on this mountain, not on any other.
+  best() { return this.level.seed ? this.entry().best : this.bests[this.seed] || 0; }
+  // Another mountain for free rides: never one that a level has to itself, and never the same one twice running.
+  reseed() {
+    const { settings } = this, was = settings.seed;
+    do settings.seed = 1 + Math.floor(Math.random() * 99998); while (settings.seed === was || LEVELS.some((l) => l.seed === settings.seed));
+    this.save();
+  }
   medal(l) { return medalFor(this.entry(l).done.filter(Boolean).length); }
   // The first level still short of gold, from the one after `l` if given.
   nextUp(l = null) { return LEVELS.slice(l ? LEVELS.indexOf(l) + 1 : 0).find((k) => this.medal(k) !== 'gold') || (l ? null : LEVELS.at(-1)); }
   // What a menu shows of a level.
   card(l) {
     const { id, n, name, grade, about, light } = l, { done } = this.entry(l);
-    return { id, n, name, grade, about, light, goals: l.goals.map((g, i) => ({ ...describeGoal(g), done: done[i] })), medal: this.medal(l), best: this.best(l) };
+    return { id, n, name, grade, about, light, goals: l.goals.map((g, i) => ({ ...describeGoal(g), done: done[i] })), medal: this.medal(l), best: this.entry(l).best };
   }
 
   // ---- Loading ------------------------------------------------------------------------------------
@@ -335,10 +342,14 @@ export class Game {
     else if (name === 'start' || name === 'restart') this.drop();
     else if (name === 'resume') this.resume();
     else if (name === 'quit') this.title();
-    else if (name === 'level') this.brief(levelOf(value));
-    else if (name === 'next') { if (this.upNext) this.brief(this.upNext); }
+    else if (name === 'level' || name === 'next') {
+      const level = name === 'level' ? levelOf(value) : this.upNext;
+      if (!level) return;
+      if (!level.seed && !this.query.has('seed')) this.reseed(); // a new mountain every time, as its board says. A link to one still leads there
+      this.brief(level);
+    }
     else if (name === 'reroll') {
-      this.settings.seed = 1 + Math.floor(Math.random() * 99998); this.save(); this.query.delete('seed');
+      this.reseed(); this.query.delete('seed');
       if (this.ui.brief) return this.brief(levelOf('free'));
       this.choose(this.level); this.audio.setScene('title'); this.state = 'boot';
       try { await this.climb(); this.title(); } catch (e) { this.fail(e); }

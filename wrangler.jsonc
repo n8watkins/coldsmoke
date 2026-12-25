@@ -1,0 +1,6 @@
+// The website: the page and js/ as they are, served by Cloudflare. .assetsignore keeps everything else at home.
+{
+  "name": "coldsmoke",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "." }
+}

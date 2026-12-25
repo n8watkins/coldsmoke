@@ -92,6 +92,11 @@ if (part === 'ride') {
     for (const g of level.goals) must(said.includes(describeGoal(g).text) || (g.kind === 'score' && said.includes(g.n.toLocaleString('en-US'))), `it does not say "${describeGoal(g).text}"`); return picture();
   });
   for (const [name, id] of [['Bluebird', 1], ['Northern lights', 2], ['First light', 0]]) await check(`Free Ride: ${name}`, async () => { await page.locator('.cs :visible', { hasText: name }).last().click(); await page.waitForFunction((k) => { const g = window.__g; return g.view.cond === g.condition && !g.recolour && g.condition.id === ['dawn', 'bluebird', 'aurora'][k] && !(g.dip > 0); }, id, { timeout: 60000 }); return picture(); });
+  await check('Free Ride: a mountain of its own, and another one each time', async () => {
+    const taken = LEVELS.filter((l) => l.seed).map((l) => l.seed), seen = [await G((g) => g.seed)], free = LEVELS.at(-1);
+    for (let i = 0; i < 2; i++) { await click('All levels'); await until((g) => g.state === 'title'); await choose(free); seen.push(await G((g) => g.seed)); }
+    must(new Set(seen).size === seen.length && !seen.some((s) => taken.includes(s)), `mountains ${seen.join(', ')}`); return `mountains ${seen.join(', ')}`;
+  });
   await check('Free Ride: New mountain raises a different one', async () => { const was = await G((g) => [g.seed, g.mountain]); await click('New mountain'); await page.waitForFunction((s) => window.__g.seed !== s && window.__g.state === 'brief' && window.__g.ready && !window.__g.busy, was[0], { timeout: 90000 }); return picture(); });
   // Everything you may want to press has to be on the screen, whatever its shape.
   const sizes = async (names) => { const seen = []; for (const [w, h] of [[390, 844], [844, 390], [360, 640], [960, 540]]) {
