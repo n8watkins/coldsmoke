@@ -85,6 +85,8 @@ node tools/serve.mjs
 
 Then open http://localhost:8080. Useful extras in the address: `?level=night-shift`, `?seed=42`, `?cond=2` (0 to 2), `?q=low`, `?bot` to watch it ride by itself.
 
+The website is this repository: Cloudflare puts every push to `main` online by itself, as `wrangler.jsonc` says.
+
 ## How it works
 
 [ARCHITECTURE.md](ARCHITECTURE.md) explains how the parts fit together. Some places to start reading:
