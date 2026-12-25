@@ -1,0 +1,56 @@
+<!DOCTYPE html><meta charset="utf-8"><title>Bear preview</title>
+<style>html,body{margin:0;height:100%;background:#000;overflow:hidden}canvas{width:100%;height:100%;display:block}</style>
+<canvas id="c"></canvas>
+<script type="module">
+// The bear by itself on flat or sloping snow, in every way it can hold itself.
+//   ?show=stand,rear,roar        poses, from POSES in js/bearpose.js, or 'all'
+//   ?go=1.2&n=6                  walking or running at so many metres a second, n moments of one stride
+//   ?from=stand&to=rear&n=8      getting from one pose to another, n moments over &secs=1.6
+//   ?cam=side|front              side | front | rear | quarter | head | low | az,el,dist,fov,height (degrees, metres)
+//   ?coat=brown&size=1&head=1    COATS in js/bear.js; a cub is size=.5&head=1.35
+//   ?slope=20 &across=1          degrees; the bear faces up it, or across it
+//   ?q=high &sun=az,el &cond=0 &snow=.5 &shag=1 &cols=3 &at=away  (at: pretend to be that far from the lens)
+import { num, query as q } from './stage.js';
+import { initGL, gl, Program, Mesh, FRAME_GLSL } from '../js/gl.js';
+import { View, compileAll } from '../js/view.js';
+import { CONDITIONS } from '../js/atmosphere.js';
+import { SHADE_GLSL, shared } from '../js/shading.js';
+import { DEG } from '../js/math.js';
+import { BearBody, coat } from '../js/bear.js';
+import { BearPose, POSES } from '../js/bearpose.js';
+
+const CAMS = { side: [90, 6, 4.6, 38, 0.7], front: [0, 5, 4.6, 38, 0.8], rear: [180, 12, 4.8, 38, 0.8], quarter: [40, 9, 4.8, 38, 0.8], back: [150, 14, 4.8, 38, 0.8], head: [28, 4, 2.4, 34, 0.95], low: [25, 0, 4.2, 46, 0.9], tall: [35, 5, 6.2, 38, 1.15] };
+addEventListener('load', async () => { try {
+  c.width = innerWidth; c.height = innerHeight;
+  const quality = q.get('q') || 'high', slope = Math.tan(num('slope', 0) * DEG), yAt = (x, z) => 1500 + z * slope;
+  initGL(c); const view = new View({ quality }), body = new BearBody({ quality });
+  const groundP = new Program('ground', FRAME_GLSL + `layout(location=0) in vec3 aPos; out vec3 vP; void main(){ vP=aPos; gl_Position=uViewProj*vec4(aPos,1.0); }`,
+    FRAME_GLSL + SHADE_GLSL + `in vec3 vP; uniform vec3 uN; out vec4 o; void main(){ o=finish(snowShade(vP,uN,normalize(uCam.xyz-vP),sunShadow(vP,uN),1.0),1.0); }`);
+  await compileAll(); view.init(); if (num('cond', 0)) view.setCondition(CONDITIONS[num('cond', 0)]);
+  const E = 300, l = Math.hypot(1, slope), N = [0, 1 / l, -slope / l], ground = new Mesh({ attrs: [{ loc: 0, size: 3, data: new Float32Array([-E, yAt(0, -E), -E, -E, yAt(0, E), E, E, yAt(0, -E), -E, E, yAt(0, E), E]) }], count: 4, mode: gl.TRIANGLE_STRIP });
+  view.solids.push({ draw() { groundP.use().set(shared()).set({ uN: N }); ground.draw(); } });
+  const t0 = performance.now(); await body.build(); const tb = performance.now() - t0;
+  const pose = new BearPose({ size: num('size', 1), head: num('head', 1), seed: num('seed', 1) });
+  const bear = { pose, coat: coat(q.get('coat') || 'brown'), look: new Float32Array([num('snow', 0.45), 0, 1, num('chest', 0)]), flow: new Float32Array(3), away: 5 };
+  view.casters.push({ draw: (p) => body.draw(p, bear) }); view.solids.push({ draw: (p) => body.draw(p, bear) }); view.motionBlur = 0;
+  const face = (num('across', 0) ? 90 : 0) * DEG + (slope ? Math.PI : 0), A = { x: 0, z: 0, yaw: face, speed: num('go', 0), turn: 0, pose: 'stand', freq: num('freq', 0.9), look: q.has('look') ? q.get('look').split(',').map(Number) : null, shake: 0, scrape: 0, rub: 0 };
+  const run = (secs, name) => { A.pose = name; bear.look[1] = Math.min(1, POSES[name][8] * 2); A.shake = name === 'roar' || name === 'bawl' ? 1 : 0; A.rub = name === 'scratch' ? 1 : 0; for (let i = 0; i < secs * 60; i++) { A.x += Math.sin(A.yaw) * A.speed / 60; A.z -= Math.cos(A.yaw) * A.speed / 60; pose.solve(A, 1 / 60, yAt); } };
+  const cams = (q.get('cam') || 'side').split('|'), shots = [], n = num('n', 6);
+  if (q.has('to')) { const secs = num('secs', 1.6); for (let i = 0; i < n; i++) shots.push({ make() { if (!i) { pose.reset(); run(2, q.get('from') || 'stand'); } else run(secs / (n - 1), q.get('to')); }, cam: cams[0], label: ((i * secs) / (n - 1)).toFixed(2) }); }
+  else if (A.speed) for (const cam of cams) for (let i = 0; i < n; i++) shots.push({ make() { if (!i) { pose.reset(); run(3, 'stand'); } else run(num('gap', 0.07), 'stand'); }, cam, get label() { return pose.phase.toFixed(2); } });
+  else for (const name of q.get('show') === 'all' ? Object.keys(POSES) : (q.get('show') || 'stand').split(',')) for (const cam of cams) shots.push({ make() { pose.reset(); run(3, name); }, cam, label: name });
+
+  const cols = num('cols', Math.ceil(Math.sqrt(shots.length))), rows = Math.ceil(shots.length / cols), w = Math.floor(innerWidth / cols), h = Math.floor(innerHeight / rows);
+  const out = document.createElement('canvas'); out.width = innerWidth; out.height = innerHeight; const x = out.getContext('2d'); c.width = w; c.height = h; view.resize(w, h, 1);
+  shots.forEach((s, i) => {
+    s.make(); const [az, el, D, fov, up] = CAMS[s.cam] || s.cam.split(',').map(Number), a = face + az * DEG, e = el * DEG, k = pose.size, tx = A.x, tz = A.z, ty = yAt(tx, tz) + up * k;
+    const pos = [tx + Math.sin(a) * Math.cos(e) * D * k, ty + Math.sin(e) * D * k, tz - Math.cos(a) * Math.cos(e) * D * k]; pos[1] = Math.max(pos[1], yAt(pos[0], pos[2]) + 0.12);
+    if (q.has('sun')) { const [sa, se] = q.get('sun').split(',').map((v) => v * DEG); view.setCondition({ ...CONDITIONS[num('cond', 1)], exposure: 0.33, sun: [Math.sin(a + sa) * Math.cos(se), Math.sin(se), -Math.cos(a + sa) * Math.cos(se)] }); }
+    bear.away = num('at', Math.hypot(pos[0] - tx, pos[1] - ty, pos[2] - tz)); view.rider = [tx, ty, tz]; view.time = 3; view.frame({ pos, target: [tx, ty, tz], fov: fov * DEG, cut: true }, 0);
+    x.drawImage(c, (i % cols) * w, Math.floor(i / cols) * h); x.font = '600 13px sans-serif'; x.fillStyle = '#fff'; x.shadowColor = '#000'; x.shadowBlur = 4; x.fillText(s.label, (i % cols) * w + 8, Math.floor(i / cols) * h + 18); x.shadowBlur = 0;
+  });
+  document.body.replaceChildren(out); const err = gl.getError();
+  window.__log = `build ${tb.toFixed(0)} ms, ${body.tris.join(' and ')} tris${err ? ', GL ERROR ' + err.toString(16) : ''}`;
+} catch (e) { window.__error = e.stack || String(e); }
+window.__ready = true; });
+</script>

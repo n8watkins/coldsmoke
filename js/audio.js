@@ -969,7 +969,43 @@ const RECIPES = {
     p.noise([[0, 0], [0.5, 0.5], [1.1, 1], [1.16, 0]], p.bp([[0, 420], [1.1, 1500]], 1.1));
     p.at = 1.14; p.osc('sine', [[0, 90], [0.3, 38]], [[0, 0], [0.005, 1], [0.34, 0]]);
   }),
+
+  // ---- Bears ----
+  bearRoar: { variants: 2, ...shot(2, (p) => {
+    const f = p.r.range(0.94, 1.06);
+    throat(p, { f0: [[0, 62 * f], [0.16, 128 * f], [0.7, 112 * f], [1.3, 78 * f], [1.9, 46 * f]], a: [[0, 0], [0.05, 0.6], [0.18, 1], [0.95, 0.9], [1.5, 0.4], [1.95, 0]],
+      open: [[0, 320], [0.2, 720], [0.9, 600], [1.9, 280]], rough: 0.75, air: 1.6 });
+    p.osc('sine', [[0, 70], [0.2, 52], [1.4, 38]], [[0, 0], [0.08, 0.16], [0.8, 0.12], [1.5, 0]]); // the part you feel
+  }) },
+  bearGrowl: { variants: 3, ...shot(1.1, (p) => {
+    const f = p.r.range(0.88, 1.12);
+    throat(p, { f0: [[0, 48 * f], [0.3, 62 * f], [1, 42 * f]], a: [[0, 0], [0.12, 0.8], [0.45, 1], [1.05, 0]], open: [[0, 260], [0.4, 430], [1, 250]], rough: 0.95, air: 0.6 });
+  }) },
+  // Out through the nose: air, and lips that flap.
+  bearSnort: { variants: 2, ...shot(0.5, (p) => {
+    const flap = p.amp(0.55, p.hp(90, 0.6)); p.osc('triangle', [[0, 34], [0.4, 21]], [[0, 0.45], [0.45, 0.2]], flap.gain);
+    p.noise([[0, 0], [0.015, 1], [0.1, 0.5], [0.45, 0]], p.bp([[0, 900], [0.4, 420]], 1.1, flap), 'pink'); p.noise([[0, 0], [0.01, 0.35], [0.2, 0]], p.bp(2300, 1.2, flap));
+  }) },
+  // Two quick breaths in, close by.
+  bearSniff: { variants: 2, ...shot(0.7, (p) => { for (const t of [0, 0.3]) { p.at = t; p.noise([[0, 0], [0.09, 1], [0.2, 0]], p.bp([[0, 900], [0.2, 2100]], 1.6), 'pink'); } p.at = 0; }) },
+  // Two hundred kilos on one foot, in snow.
+  bearPaw: { variants: 4, ...shot(0.26, (p) => {
+    p.osc('sine', [[0, 130 * p.r.range(0.9, 1.1)], [0.1, 58]], [[0, 0], [0.004, 0.6], [0.13, 0]]);
+    p.noise([[0, 0], [0.012, 0.8], [0.08, 0.3], [0.24, 0]], p.bp(p.r.range(500, 800), 0.8), 'pink'); p.noise([[0, 0], [0.02, 1.4], [0.18, 0]], p.lp(2600, 0.5), 'crackle');
+  }) },
 };
+// A big animal's voice: a low note whose folds never quite agree, so that every other beat comes out weaker and it rattles, pressed through
+// a mouth that opens and shuts. `rough` is how much it rattles, `air` how much is breath, `open` where the lowest ring of the mouth lies.
+function throat(p, { f0, a, open, rough, air }) {
+  const end = a.at(-1)[0], out = p.drive(2.6, p.lp(4200, 0.5, p.hp(130, 0.7))), body = p.amp(a, out), rattle = p.amp(1 - rough * 0.5, body), of = (k) => f0.map(([t, v]) => [t, v * k]);
+  p.osc('sawtooth', of(0.5), [[0, rough * 0.5], [end, rough * 0.5]], rattle.gain); p.osc('sine', of(0.27), [[0, rough * 0.3], [end, rough * 0.3]], rattle.gain); p.flutter(rattle.gain, rough * 0.35, 2);
+  for (const [k, q, g] of [[1, 2.6, 2.4], [1.85, 3.2, 2], [3.7, 4, 1.3]]) {
+    const ring = p.bp(open.map(([t, v]) => [t, v * k]), q, p.amp(g, rattle));
+    for (const cents of [-22, 0, 31]) { const o = p.osc('sawtooth', f0, [[0, 0.5], [end, 0.5]], ring, cents); p.flutter(o.detune, 120, 2.5); }
+    p.noise([[0, air], [end, air]], ring, 'pink');
+  }
+  p.osc('triangle', f0, [[0, 0.14], [end, 0.14]], rattle);
+}
 
 const seedOf = (name) => { let h = 7; for (const c of name) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h >>> 0; };
 
@@ -2002,6 +2038,17 @@ class Mountain {
   }
   // The poles of a gate: cloth on the side you pass, right away, since the note it sings has to wait for the beat.
   gate({ side = 0 }) { this.fire('flag', 0.2, { rate: this.r.range(0.95, 1.2), pan: clamp(side, -1, 1) * 0.7 }); }
+  // Bears, see bears.js. How far off it is and on which side comes with the news.
+  bear({ what, dist = 10, pan = 0, size = 1, cub, strength = 1 }) {
+    const { far } = this.mix, near = 1 / (1 + (dist / 11) ** 1.5), rate = (cub ? 1.75 : 1.12) - 0.14 * size, lp = clamp(16000 / (1 + dist / 12), 900, 15000), at = { pan: pan * 0.85, rate, lp, to: far };
+    if (what === 'paw') this.fire('bearPaw', 0.9 * strength * near * near * size, at);
+    else if (what === 'roar') this.fire('bearRoar', 2 * Math.max(near, 0.45), at);
+    else if (what === 'chase') this.fire('bearGrowl', 1.2 * Math.max(near, 0.35), { ...at, rate: rate * 1.15 });
+    else if (what === 'growl') this.fire('bearGrowl', 0.95 * near, at);
+    else if (what === 'caught') { this.fire('bearGrowl', 1, { ...at, rate: rate * 1.2 }); this.fire('thump', 0.8, { pan }); }
+    else if (what === 'snort' || what === 'away') this.fire('bearSnort', (what === 'away' ? 0.7 : 0.8) * Math.max(near, 0.16), at);
+    else if (what === 'sniff') this.fire('bearSniff', 0.6 * near, at);
+  }
   // A knock on wood from the next room. The gate after that is not worth even as much.
   gateMiss(lost) { this.fire('slap', lost ? 0.42 : 0.18, { rate: 0.72, lp: 700 }); }
   brush({ strength = 0.5, what }) {
@@ -2071,6 +2118,7 @@ export class GameAudio {
     on('combo', (e) => { this.mult = e.mult || 1; this.say('combo', e); });
     on('trick', (e) => { if (e.kind !== 'gates') this.say('trick', e); }); // a clean line has already found its way home
     on('gate', (e, m) => { this.passed = e; m.gate(e); });
+    on('bear', (e, m) => m.bear(e));
     on('gateMiss', (e, m, b) => m.gateMiss(b.slip()));
     on('goal', (e) => this.say('goal', e));
     on('lesson', ({ state }) => {

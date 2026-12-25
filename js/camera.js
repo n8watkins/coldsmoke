@@ -24,6 +24,7 @@ const upright = (R) => follow({ P: [0, 0, 0] }, R, 0, true);
 const wob = (t, k) => Math.sin(t * 13.1 + k * 7.7) * 0.5 + Math.sin(t * 23.7 + k * 3.1) * 0.3 + Math.sin(t * 41.3 + k * 5.3) * 0.2;
 
 export class Chase {
+  aspect = 1.78; mate = null; glance = 0; // the shape of the picture; whoever is close by and ought to be in it, { x, z }; how far to their side we look
   constructor(bus) {
     this.P = [0, 0, 0]; this.mode = 0; this.t = 0; this.trauma = 0; this.cam = { pos: [0, 0, 0], dir: [0, 0, -1], up: [0, 1, 0], fov: 1, cut: true };
     bus.on('land', (e) => { this.trauma = Math.min(1, this.trauma + sat((e.impact - 2.5) / 13) * 0.8); this.dip = -sat(e.impact / 14) * 1.5; });
@@ -85,7 +86,7 @@ export class Chase {
     cam.pos[0] = px; cam.pos[1] = y; cam.pos[2] = pz;
 
     const fov = M.fov + 13 * smooth(9, 36, v) + (R.boosting ? 6 : 0) - (flying && R.air.big ? 5 : 0);
-    this.fov = cut ? fov : damp(this.fov, fov, 2.8, dt);
+    this.fov = cut ? fov : damp(this.fov, fov + this.aside(R, px, pz, P, dt, cut), 2.8, dt);
 
     // Aim so the rider sits low in the frame with the mountain above them. In the air they rise toward the middle.
     const dx = P[0] - px, dz = P[2] - pz, dist = Math.hypot(dx, dz), dy = P[1] + chest - y;
@@ -105,7 +106,7 @@ export class Chase {
     this.pitch = cut ? pitch : damp(this.pitch, pitch, this.ease, dt);
     // Off a cliff the rider drops faster than that. They may sink this far and no further, or they would be behind the keys.
     const tilt = under(this.pitch, Math.atan2(dy, dist) + Math.atan((this.place + SINK) * Math.tan(half)), 3 * DEG);
-    const aim = Math.atan2(dx, -dz);
+    const aim = Math.atan2(dx, -dz) + this.glance;
 
     // Edge lean, landing thump, and a trace of vibration at speed.
     const roll = -R.edge * 0.055 * sat(v / 18) * (flying ? 0.3 : 1);
@@ -145,6 +146,17 @@ export class Chase {
       free += ok ? 1 : 0;
     }
     return free;
+  }
+  // An upright phone sees fifteen degrees to each side, so a bear galloping along at your shoulder would never be in the picture. Turn
+  // towards it as far as the rider can spare, and open the lens a little: returns by how much. A wide picture has them both as it is.
+  aside(R, px, pz, P, dt, cut) {
+    const { mate } = this, half = Math.atan(Math.tan(this.fov * DEG * 0.5) * this.aspect), most = Math.min(0.6 * half, 0.2); let want = 0;
+    if (mate && R.mode !== 'air' && !cut) {
+      const a = wrapPi(Math.atan2(mate.x - px, pz - mate.z) - Math.atan2(P[0] - px, pz - P[2])), over = Math.abs(a) - 0.6 * half;
+      want = Math.sign(a) * clamp(over, 0, most) * smooth(0.4 * half + most + 0.25, 0.4 * half + most, over); // and not for one that would stay out of it all the same
+    }
+    this.glance = cut ? 0 : damp(this.glance, want, want ? 3.5 : 2, dt);
+    return 11 * sat(Math.abs(this.glance) / most) * sat((1 - this.aspect) / 0.4);
   }
 }
 

@@ -12,6 +12,7 @@ const REPEAT = 0.5;                         // the same trick again inside one c
 // combo's clock back up: enough to reach the next gate (they come 1.5 to 2.2 s apart), not enough to coast on.
 const GATE = { first: 20, more: 3, most: 50, step: 0.1, boost: 0.03, keep: 0.85 };
 const LINE = { gate: 25, most: 300 };       // a whole string without a miss, by its length
+const BEAR = { near: [240, 80], within: 3, fled: 600, leapt: 1000, cub: 400 }; // points, for passing one this close, for getting away and for clearing it
 const COMBO_TIME = 2.4;                     // seconds of plain riding before the combo banks
 const MAX_MULT = 10;
 const GRAB_MIN = 0.22;                      // a grab shorter than this was a fumble
@@ -175,11 +176,22 @@ export class Tricks {
     this.bus.emit('trick', { name, points: pts, detail: `slid a ${thing}, ${STYLES[best]}`, air: 0, flips: 0, half: 0, grab: null, isSwitch: R.isSwitch, kind: 'grind' });
   }
   near(what, dist, side, speed) {
-    const pts = Math.round((lerp(90, 30, sat((dist - 0.4) / 1.8)) * clamp(speed / 22, 0.6, 1.5)) / 5) * 5;
+    const bear = what === 'bear', worth = bear ? lerp(...BEAR.near, sat((dist - 0.4) / (BEAR.within - 0.4))) : lerp(90, 30, sat((dist - 0.4) / 1.8));
+    const pts = Math.round((worth * clamp(speed / 22, 0.6, 1.5)) / 5) * 5;
     this.stats.nears++;
-    this.fill(lerp(0.075, 0.035, sat((dist - 0.4) / 1.8)));
-    this.score(null, pts, 0.5);
+    this.fill(lerp(0.075, 0.035, sat((dist - 0.4) / 1.8)) * (bear ? 2 : 1));
+    this.score(null, pts, bear ? 1 : 0.5);
     this.bus.emit('near', { what, dist, side, points: pts });
+  }
+
+  // Bears, see bears.js: one that came after you and gave up, and one you jumped clean over.
+  fled() { return this.brave('Outran a bear', 'It gave up first', BEAR.fled); }
+  leapt(cub) { return this.brave(cub ? 'Cub hop' : 'Bear hop', cub ? 'Over the little one' : 'Clean over the top of it', cub ? BEAR.cub : BEAR.leapt); }
+  brave(name, detail, points) {
+    const fresh = this.fresh(name), pts = Math.round(points * fresh / 10) * 10;
+    this.fill(0.25); this.score(name, pts, fresh < 1 ? 0.5 : 1);
+    this.bus.emit('trick', { name, points: pts, detail, air: 0, flips: 0, half: 0, grab: null, isSwitch: this.R.isSwitch, kind: 'bear' });
+    return pts;
   }
 
   // Gates are for flow: they keep a combo going from one trick to the next, and each in a row is worth a little more. side: -1..1

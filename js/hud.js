@@ -136,6 +136,8 @@ const CRASH = {
   rock: ['Hit a rock', 'Steer round it, or jump over it.'],
   post: ['Hit something solid', 'Steer round it.'], // a lift tower, a building, the groomer, a sign
   bear: ['Ran into a bear', 'Give them room. They were here first.'],
+  chase: ['Caught by a bear', 'Keep riding and it gives up.'],
+  shove: ['Shoved by a bear', 'When it growls, it is time to go.'],
   rider: ['Ran into another rider', 'Whoever is in front has the right of way.'],
   gap: ['Fell in the crevasse', 'Hold {boost} on the way in, and let go of {jump} right at the edge.'],
   sideways: ['Landed sideways', 'Let go of the spin a little sooner.'],
@@ -879,7 +881,7 @@ class Ride {
     this.coach = new Coach(ui, this.coachBox);
 
     const on = (name, fn) => ui.bus.on(name, (e) => { if (ui.screen === 'ride') fn.call(this, e || {}); });
-    on('trick', this.trick); on('land', this.land); on('near', this.near); on('zone', this.zone);
+    on('trick', this.trick); on('land', this.land); on('near', this.near); on('bear', this.bear); on('zone', this.zone);
     on('combo', this.comboUp); on('bank', this.bank); on('comboLost', this.lost); on('crash', this.crash);
     on('boostReady', this.boostReady); on('respawn', this.respawn); on('finish', this.finish); on('pop', this.pop);
     on('progress', this.progress); on('goal', this.goal); on('gate', (e) => this.gate(e, true)); on('gateMiss', (e) => this.gate(e, false)); on('lesson', (e) => this.lesson.hear(e));
@@ -1044,7 +1046,8 @@ class Ride {
 
   // `why` and `by` (radians, + past a good landing, - short of it) say what was wrong with a landing.
   crash({ what, why, by = 0 }) {
-    const [title, advice] = CRASH[what === 'ground' && why ? (why === 'upside' ? (by > 0 ? 'over' : 'short') : why) : what] || ['Crashed'];
+    const [title, advice] = CRASH[what === 'ground' && why ? (why === 'upside' ? (by > 0 ? 'over' : 'short') : why) : (what === 'bear' && this.paws) || what] || ['Crashed'];
+    this.paws = null;
     this.bad(title, this.lastLost && this.lastLost.age < 0.6 ? this.lastLost.total : 0, advice);
   }
 
@@ -1168,6 +1171,12 @@ class Ride {
       { opacity: 1, transform: 'none', offset: 0.78, easing: 'cubic-bezier(.7, 0, 1, .5)' },
       { opacity: 0, transform: `translateX(${230 * out}px)` },
     ], { duration: 1050 });
+  }
+
+  // What the bears are up to, where it matters to you. Getting away from one and jumping over one are tricks, and come as tricks do.
+  bear({ what, cub, by }) {
+    if (by) this.paws = by; // the crash is on its way
+    if (what === 'chase' && !cub) this.post('pop', [h('div', 'board line yellow', h('b', '', 'A bear is after you!'))], 1.5, 0.8);
   }
 
   // Trail signs hang over the way in to each part of the run.

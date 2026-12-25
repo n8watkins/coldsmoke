@@ -13,6 +13,7 @@ import { Props } from './props.js';
 import { Particles } from './particles.js';
 import { Trails } from './trails.js';
 import { Rider, OUTFITS } from './rider.js';
+import { Bears } from './bears.js';
 import { Physics } from './physics.js';
 import { Autopilot } from './autopilot.js';
 import { MEDALS } from './tricks.js';
@@ -205,7 +206,7 @@ export class Game {
     this.gov = new Governor(quality === 'low' ? 0.4 : 0.5);
     const view = this.view = new View({ quality });
     this.forest = new Forest({ quality }); this.props = new Props({ quality }); this.signs = new Signs({ quality }); this.rider = new Rider({ quality }); this.rider.wear = this.settings.outfit;
-    this.trails = new Trails({ quality }); this.particles = new Particles({ quality });
+    this.trails = new Trails({ quality }); this.particles = new Particles({ quality }); this.bears = new Bears({ quality });
     this.others = new Others({ body: this.rider, trails: this.trails, particles: this.particles, quality, hidden: () => this.state === 'results' });
     this.company = new Company(this.others, { quality, wears: () => this.settings.outfit });
     this.regionP = makeRegionProgram(+this.query.get('res') || TIERS[quality].region);
@@ -214,9 +215,9 @@ export class Game {
     await say(0.37, 'Growing trees'); await this.forest.bake(view.tex);
     await say(0.42, 'Building the park'); await this.props.bake(view.tex); this.signs.bake();
     await say(0.45, 'Waxing the board'); this.trails.bake(view.tex); this.particles.bake(view.tex); await this.rider.build((p) => say(0.45 + 0.1 * p, 'Waxing the board')); this.others.build();
-    this.life.length = 0;
-    view.casters.push(this.rider, this.forest, this.props, this.signs); view.solids.push(this.rider, this.signs, this.props, this.forest); view.clouds.push(this.particles);
-    this.life.push(this.company, this.others); this.others.join(view); // in this order: first they move, then they are drawn
+    this.life.length = 0; await this.bears.build();
+    view.casters.push(this.rider, this.forest, this.props, this.signs, this.bears); view.solids.push(this.rider, this.bears, this.signs, this.props, this.forest); view.clouds.push(this.particles);
+    this.life.push(this.company, this.others, this.bears); this.others.join(view); // in this order: first they move, then they are drawn
     for (const off of this.taps) off(); this.taps.length = 0;
     for (const b of [this.bus, this.demoBus]) { this.particles.connect({ on: (name, fn) => this.taps.push(b.on(name, fn)) }); this.taps.push(this.signs.connect(b)); }
     await this.climb(0.55);
@@ -431,7 +432,7 @@ export class Game {
     if (canvas.width !== this.w || canvas.height !== this.h) { canvas.width = this.w; canvas.height = this.h; }
     const px = this.w * this.h, cap = Math.min(1, Math.sqrt(TIERS[this.tier].pixels / px));
     this.view.resize(this.w, this.h, cap * (this.fixedScale || this.gov.scale)); this.sized = true;
-    this.cinema.aspect = this.w / this.h;
+    this.cinema.aspect = this.chase.aspect = this.w / this.h;
   }
 
   // Time stretches a little at the top of a big jump and after a hard crash.

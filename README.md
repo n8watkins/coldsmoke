@@ -30,6 +30,10 @@ crash and they are gone. The biggest jump of every run is played back at the end
 You share the hill with two or three others, each with a pace and a nerve of their own. Some fly past you and some you catch up, some fall and get up
 again, and some sit beside the run and wave as you go by. Give them room: run into one at speed and you both go down.
 
+Bears live in the big woods, on Old Growth, both Elbow Rooms, Top to Bottom and Free Ride. Most of them only look up. Some rear and roar, and one or two
+run after you: keep your speed and they give up, which is worth a good few points. Slow down and they bowl you over. Pass close, jump clean over one if
+you dare, and keep away from the cubs. If you sit down for long enough, one may come over for a sniff.
+
 ![Powder hanging in the trees](docs/glades.jpg)
 
 ## Controls

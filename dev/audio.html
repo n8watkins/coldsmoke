@@ -30,6 +30,7 @@
 <section><b>Riding</b><div id="moves"></div></section>
 <section><b>Rails</b><div id="rails"></div></section>
 <section><b>Crashes</b><div id="crashes"></div></section>
+<section><b>Bears</b><div id="bears"></div></section>
 <section><b>Scoring</b><div id="scoring"></div></section>
 <section><b>Course</b><div id="course"></div></section>
 <section><b>Levels</b><div id="levels"></div></section>
@@ -367,6 +368,7 @@ const EVENTS = {
     ...['tree', 'rock', 'post', 'ground', 'gap'].map((what) => [`crash ${what}`, 'crash', { what, impact: 12 }]),
     ['respawn', 'respawn'],
   ],
+  bears: ['snort', 'growl', 'roar', 'chase', 'sniff', 'caught', 'away', 'paw'].map((what) => [what, 'bear', () => ({ what, dist: 5, pan: Math.random() * 2 - 1, size: 1.2, strength: 1 })]),
   scoring: [
     ['trick', 'trick', () => ({ name: 'Indy', points: 200, mult: R.combo.mult })],
     ['huge trick', 'trick', { name: 'Double cork', points: 2400 }],

@@ -30,6 +30,7 @@ no per-frame garbage in hot loops, no `texture()` with implicit derivatives insi
 | `physics.js` `tricks.js` `autopilot.js` | The ride, scoring, and a bot that rides it |
 | `rest.js` | Stopping, standing still, sitting, kneeling, and getting going again. A part of `Physics` |
 | `rider.js` `pose.js` `sdf.js` | Rider and board mesh, skeleton, procedural animation |
+| `bears.js` `bear.js` `bearpose.js` | Bears: where they live and what they make of you; body and coat; skeleton, gaits and poses |
 | `others.js` `company.js` | Everybody else on the hill: drawing them, whoever steers them; and the ones the computer steers |
 | `forest.js` `props.js` `signs.js` `particles.js` `trails.js` | Trees, man-made things, gates and signs, spray, tracks in the snow |
 | `shading.js` `atmosphere.js` `terrain.js` `shadows.js` `post.js` | Lighting, sky, snow, shadows, final image |
@@ -122,11 +123,11 @@ R = {
 | `land` | `quality` 'perfect' 'clean' 'sketchy', `impact` m/s into the snow, `air` s, `height` m |
 | `grab` | `id`, `name` |
 | `trick` | `name`, `points`, `detail` (e.g. "backflip"), `air` |
-| `near` | `what` 'tree' 'rock', `dist` m, `side` -1/1, `points` |
+| `near` | `what` 'tree' 'rock' 'bear', `dist` m, `side` -1/1, `points` |
 | `brush` | `x, y, z`, `strength`, `what` 'tree' 'leg' 'post': clipped the branches of a tree (also when `what` is missing), the padded leg of a sign, something hard |
 | `grindStart`, `grindEnd` | `kind`, `style`, `t` |
 | `combo`, `bank`, `comboLost` | `points`, `mult`, `total` |
-| `crash` | `what` 'tree' 'rock' 'post' 'ground' 'gap', `impact` |
+| `crash` | `what` 'tree' 'rock' 'post' 'ground' 'gap' 'bear', `impact` |
 | `boostStart`, `boostEnd`, `boostReady` | |
 | `rest` | `how` 'stand' 'sit' 'kneel', or null when they set off; `was`, the same for before. Sent at every change |
 | `plop` | `how` 'sit' 'kneel', `over` (bool, rolled over rather than let down): the body meets the snow |
@@ -181,6 +182,24 @@ Screens: `title` (choose a level) -> `brief` (what it asks, with the map of the 
 | `progress` | `i, at, of, lost`: goal number `i` moved on, such as 2 of 3. `lost`: out of reach for the rest of this run |
 | `goal` | `i, text, done, of`: goal number `i` is reached, the level now stands at `done` of `of` |
 | `lesson` | `id, n, of, state, way` (null, or which key: `'left' 'right' 'back'`): `'next'` it is coming up, `'now'` do it (time is slowed), `'hold'` keep holding, `'release'` let go to land, `'done'`, `'again'` missed, another chance is coming; `id` null: nothing to say |
+
+### Bears
+
+`level.bears` is how many live on a run. `Bears` (`bears.js`) is an item of `game.life` and hangs in `view.casters` and `view.solids`; `new Bears({ body: false })` is the
+same thing without a picture, for tests. `placeBears(world, n)` gives them their places from the seed: 5 to 13 m off the line, in plain sight from up the hill, off every
+jump, rail and landing (`lanesOf`), the first one early, one above open hill. The temper goes with the place: `'roar' 'chase' 'mother' 'watch'`, and a mother brings a cub or two.
+
+A bear **is** its entry in `world.movers`: `{ kind: 'bear', x, y, z, r, tall, vx, vz, throws, near, hit }`, moved by `step`. The autopilot goes round anything on that list
+(`addMovers`, straight on at the speed it has now); a bot that is on the list itself sets `pilot.self` to its own entry. What a bear is doing is `bear.act`, one name of the
+big `switch` in `mind`. A rider with `R.rest` set makes it curious: it comes, sniffs, growls and, in the end, shoves.
+
+`BearPose` turns a pose name, a speed and a direction to look in into bone matrices. Poses are rows of numbers eased into one another, walking and galloping come from the
+speed, and paws stay where they were put. `dev/bear.html?show=all` shows every pose.
+
+| Event | Data |
+| --- | --- |
+| `bear` | `what`, `x, y, z`, `size`, `cub`, `dist` and `pan` (-1..1) from the rider. `what`: `'snort'` has seen you, `'roar'`, `'chase'` is after you, `'growl'`, `'away'` gave up (`points`), `'caught'` (`by` `'chase'` or `'shove'` when the bear came to you: the crash follows at once), `'sniff'`, `'over'` jumped over (`points`), `'paw'` one footfall (`strength`; the object is reused, do not keep it) |
+| `trick` | `kind` `'bear'`: "Outran a bear", "Bear hop", "Cub hop" |
 
 ## Levels made of trees (`thicket.js`)
 
