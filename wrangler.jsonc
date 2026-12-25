@@ -1,6 +1,9 @@
 // The website: the page and js/ as they are, served by Cloudflare. .assetsignore keeps everything else at home.
+// Plain files and no Worker script ("main"), so every visit is a static asset request, which Cloudflare does not charge for.
 {
   "name": "coldsmoke",
   "compatibility_date": "2026-12-01",
+  "routes": [{ "pattern": "coldsmoke.n8builds.dev", "custom_domain": true }],
+  "workers_dev": true,
   "assets": { "directory": "." }
 }

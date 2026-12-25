@@ -3,6 +3,8 @@
 A snowboarding game in plain JavaScript, WebGL 2 and Web Audio. There is no engine, no library, no build step and no asset file:
 the mountains, trees, rider, snow, music and every sound are made in code while the page loads.
 
+**Play it at [coldsmoke.n8builds.dev](https://coldsmoke.n8builds.dev).**
+
 *Cold smoke* is what riders call snow so dry that it hangs in the air behind you.
 
 ![The rider at the gate, above a sea of clouds](docs/title.jpg)
