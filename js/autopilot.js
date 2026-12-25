@@ -17,6 +17,7 @@ const SIDESTEPS = [0, -1.4, 1.4, -2.8, 2.8, -4.4, 4.4, -6.4, 6.4, -9, 9];
 const WEAVES = [-6, -4.4, -2.8, -1.4, 1.4, 2.8, 4.4, 6]; // among trees also: over to one side and straight back to the line
 const WAYS_BACK = [0.4, 0.65, 0.85, 1, 1.2, 1.45]; // when far off the line: ways of working back to it, as a share of how far off
 const MAX_NEAR = 160;       // obstacles considered at once
+const MAX_MOVERS = 12;      // and of those that move: bears, other riders
 // Boost: how much of the meter, how many seconds of open run and how little speed it takes to light one. Once lit it burns
 // for at least so long, and then until it is going fast enough or something is close.
 const BURN = { meter: 0.5, open: 3.2, below: 30, least: 0.7, until: 35, close: 1.2 };
@@ -27,12 +28,19 @@ const MENU = [
   [0, 2], [2, 2], [3, 2], [4, 2], [2, 3],
 ];
 
+// What sort of rider it is: tricks, skill (0..1) and seed; pace, the speed in m/s they like and brake down to; swing, how wide their turns are when
+// there is nothing to aim for and how far it is from one to the next, in metres; nerve, how many of the ramps and rails they dare to take (0..1).
+// Whoever steers them through company may set `lane` at any time, metres to the right of their own line, `calm`, 0 to stop swinging about,
+// and `every`, how many seconds go by between two looks round for something in the way.
 export class Autopilot {
-  constructor(world, { tricks = true, skill = 1, seed = 1 } = {}) {
+  constructor(world, { tricks = true, skill = 1, seed = 1, pace = Infinity, swing = null, nerve = 1 } = {}) {
     this.world = world; this.tricks = tricks; this.skill = skill; this.seed = seed;
+    this.pace = pace; this.swing = swing; this.nerve = nerve; this.lane = 0; this.calm = 1; this.every = 0.07;
     this.rand = rng(world.plan.seed * 977 + seed * 31 + 5);
     this.out = { steer: 0, pitch: 0, jump: false, grab: null, boost: false, pressed: new Set() };
     this.near = new Float32Array(MAX_NEAR * 3); this.nNear = 0;
+    this.moving = new Float32Array(MAX_MOVERS * 5); this.nMoving = 0; // x, z, radius, and how fast it goes
+    this.self = null; // the entry in world.movers that is us, if we are one
     this.addTree = (i) => {
       const D = world.trees.data, o = i * 8, k = this.nNear * 3;
       if (this.nNear >= MAX_NEAR || D[o + 5] === TREE.SAPLING) return;
@@ -72,7 +80,7 @@ export class Autopilot {
       const k = ks[i];
       if (k.mega) { pick(-k.z, k.x, { air: 4, from: -k.z - 55, to: -k.z + 60 }); continue; }
       const other = ks[i + 1], q = r() < 0.35 ? (k.tone === 0 ? k : other) : (k.tone === 1 ? k : other);
-      if (this.tricks) pick(-q.z, q.x, { air: q.tone ? 2.6 : 2.2, from: -q.z - q.len - 12, to: -q.z + 45 });
+      if (this.tricks && this.dares()) pick(-q.z, q.x, { air: q.tone ? 2.6 : 2.2, from: -q.z - q.len - 12, to: -q.z + 45 });
       i++;
     }
     if (this.tricks) {
@@ -88,7 +96,7 @@ export class Autopilot {
           i++;
           if (Math.abs(rails[i].x - here) < Math.abs(best.x - here)) best = rails[i];
         }
-        if (best.d < last + 8 || Math.abs(best.x - here) > (best.q.kind === 'log' ? 5 : 12) || (best.q.kind === 'log' && r() < 0.25)) continue;
+        if (!this.dares() || best.d < last + 8 || Math.abs(best.x - here) > (best.q.kind === 'log' ? 5 : 12) || (best.q.kind === 'log' && r() < 0.25)) continue;
         picks.push({ kind: 'rail', d: best.d, x: best.x, x1: best.x1, from: best.d - 9, to: best.end });
         last = best.end;
       }
@@ -126,7 +134,17 @@ export class Autopilot {
       for (let i = 0; i < MAP_H; i++) { let s = 0; for (let k = -5; k <= 5; k++) s += src[clamp(i + k, 0, MAP_H - 1)]; line[i] = s / 11; }
     }
   }
-  lineAt(d) { return this.world.plan.at(this.line, d); }
+  dares() { return this.nerve >= 1 || this.rand() < this.nerve; }
+  lineAt(d) {
+    const x = this.world.plan.at(this.line, d) + this.lane;
+    return this.swing ? x + Math.sin(d * TAU / this.swing[1]) * this.swing[0] * this.calm * this.roomAt(d) : x;
+  }
+  // No swinging about on the way to a ramp, nor on it, nor where it comes down.
+  roomAt(d) {
+    let k = 1;
+    for (const p of this.picks) { if (p.from > d + 40) break; if (p.to > d - 25) k = Math.min(k, d < p.from ? sat((p.from - d) / 40) : sat((d - p.to) / 25)); }
+    return k;
+  }
 
   // --- Every frame ---------------------------------------------------------------------------------
   control(R, dt) {
@@ -162,6 +180,8 @@ export class Autopilot {
     this.steady = straight; this.open = trees ? 0 : Math.min(gap, (R.d < glade ? glade - 60 : finish) - R.d) / v;
     if (!trees && straight && secs > 0.9) o.pitch = 0.85;           // tuck where it is open
     if (trees && v > 27) o.pitch = -0.35;
+    // The big one takes all the speed there is, however gently somebody rides.
+    if (v > this.pace - 2 && !(next?.air === 4 && gap < 230)) o.pitch = -clamp((v - this.pace) * 0.22, 0, 0.8);
     if (this.tricks) {
       const lined = next && next.kind === 'lip' && secs < 0.85 && Math.abs(this.lineAt(next.d) - R.pos[0]) < 5;
       if (lined && !this.idleJump) this.sendIt(R, next, gap, v);
@@ -214,12 +234,24 @@ export class Autopilot {
     }
   }
 
+  // Whoever else is out here and could be in our way within the horizon. They are taken to keep going as they are.
+  addMovers(R) {
+    const { moving } = this, x = R.pos[0], z = R.pos[2]; this.nMoving = 0;
+    for (const m of this.world.movers) {
+      if (m === this.self || this.nMoving >= MAX_MOVERS) continue;
+      const dx = m.x - x, dz = m.z - z, far = Math.hypot(dx, dz);
+      if (far < 0.3 || far > 90 || dz > 6) continue; // that is us, or it is a long way off, or behind
+      const o = this.nMoving++ * 5; moving[o] = m.x; moving[o + 1] = m.z; moving[o + 2] = m.r + 0.35; moving[o + 3] = m.vx; moving[o + 4] = m.vz;
+    }
+  }
+
   // Nothing solid within wide metres of our path between those two times?
   clearAhead(R, from, to, wide) {
     this.nNear = 0;
     for (let t = from; t < to; t += 0.2) {
       const x = R.pos[0] + R.vel[0] * t, z = R.pos[2] + R.vel[2] * t;
       this.world.treesNear(x, z, wide, this.addTree); this.world.rocksNear(x, z, wide + 2, this.addRock);
+      for (const m of this.world.movers) if (m !== this.self && Math.hypot(m.x + m.vx * t - x, m.z + m.vz * t - z) < wide + m.r) return false;
     }
     return this.nNear === 0;
   }
@@ -282,7 +314,7 @@ export class Autopilot {
   steerOn(R, dt) {
     const v = Math.max(R.speed, 4);
     this.think -= dt;
-    if (this.think <= 0) { this.think = 0.07; this.chooseSide(R, v, R.heading); }
+    if (this.think <= 0) { this.think = this.every; this.chooseSide(R, v, R.heading); }
     this.steer = damp(this.steer, this.aim(R.pos[0], R.d, R.heading, v, this.sidestep), 16, dt);
     this.out.steer = Math.abs(this.steer) < 0.02 ? 0 : clamp(this.steer, -1, 1);
   }
@@ -300,6 +332,7 @@ export class Autopilot {
     this.nNear = 0;
     w.treesNear(R.pos[0] + Math.sin(yaw) * ahead, R.pos[2] - Math.cos(yaw) * ahead, ahead + 6, this.addTree);
     w.rocksNear(R.pos[0] + Math.sin(yaw) * ahead, R.pos[2] - Math.cos(yaw) * ahead, ahead + 8, this.addRock);
+    this.addMovers(R); const { moving, nMoving } = this;
     let best = Infinity, choice = 0;
     const off = R.pos[0] - this.lineAt(R.d), lost = Math.abs(off) > 7 ? WAYS_BACK.length : 0;
     const plain = SIDESTEPS.length + lost, weaves = w.plan.wood ? WEAVES.length : 0;
@@ -317,6 +350,12 @@ export class Autopilot {
           if (q > r * r) continue;
           const room = Math.sqrt(q) - near[i * 3 + 2];
           cost += room < 0.4 ? 60 + (0.4 - room) * 60 + (SLICES - k) * 4 : (1.5 - room) * 1.6;
+        }
+        for (let i = 0; i < nMoving; i++) { // given more room, for they have a will of their own
+          const o = i * 5, t = k * SLICE, dx = moving[o] + moving[o + 3] * t - x, dz = moving[o + 1] + moving[o + 4] * t + d, r = moving[o + 2] + 2.1, q = dx * dx + dz * dz;
+          if (q > r * r) continue;
+          const room = Math.sqrt(q) - moving[o + 2];
+          cost += room < 0.7 ? 60 + (0.7 - room) * 60 + (SLICES - k) * 4 : (2.1 - room) * 1.6;
         }
       }
       if (cost < best) { best = cost; choice = side; }

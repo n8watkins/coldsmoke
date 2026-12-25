@@ -161,18 +161,19 @@ function lensEdge(s) { // outline in lens space: wide, square-shouldered, notche
   if (b < 0) b = b * (1 - 0.40 * Math.exp(-((a / 0.20) ** 2))) + 0.10 * a * a; else b *= 1 - 0.10 * a * a;
   return [a, b];
 }
-function goggles(b) {
-  const NS = 40, rings = [0, 0.3, 0.55, 0.76, 0.91, 1], lens = [];
+function goggles(b, few = false) { // few: for a body seen from further off, as in the parts below
+  const NS = few ? 12 : 40, rings = few ? [0, 0.7, 1] : [0, 0.3, 0.55, 0.76, 0.91, 1], lens = [];
   for (let i = 0; i < NS; i++) { const [x, y] = lensEdge((i / NS) * 2 * PI); lens.push(rings.map((r) => mad(lensAt(x * r, y * r), [0, 0, 1], 0.0045 * (1 - r ** 6)))); }
   b.sheet(lens, PART.lens, weigh.head, { closeI: true, uv: (i, j) => { const [x, y] = lensEdge((i / NS) * 2 * PI); return [x * rings[j], y * rings[j]]; }, flip: true });
   // Frame: a moulded lip around the lens that falls back to the face.
-  const prof = [[-0.0015, 0.002], [0.003, 0.0055], [0.0085, 0.004], [0.0115, -0.003], [0.0118, -0.013], [0.008, -0.026], [0.001, -0.036]], ring = [];
+  const prof = few ? [[-0.0015, 0.002], [0.0085, 0.004], [0.0118, -0.013], [0.001, -0.036]] : [[-0.0015, 0.002], [0.003, 0.0055], [0.0085, 0.004], [0.0115, -0.003], [0.0118, -0.013], [0.008, -0.026], [0.001, -0.036]], ring = [];
   for (let i = 0; i < NS; i++) {
     const s = (i / NS) * 2 * PI, e = lensEdge(s), e1 = lensEdge(s + 0.02), e0 = lensEdge(s - 0.02), p = lensAt(...e), t = norm(sub(lensAt(...e1), lensAt(...e0)));
     const out = norm([sin(e[0] * LA), 0.05, cos(e[0] * LA)]), o = norm(cross(t, out));
     ring.push(prof.map(([r, d]) => mad(mad(p, o, r), out, d)));
   }
   b.sheet(ring, PART.frame, weigh.head, { closeI: true, flip: true });
+  if (few) return;
   // Strap: off the outriggers and around the shell.
   const path = []; for (let i = 0; i <= 16; i++) { const a = (0.82 + (2 * PI - 1.64) * (i / 16)); path.push([sin(a) * 0.128, 1.640 + 0.006 * cos(a), cos(a) * 0.142 - 0.004]); }
   path[0] = [0.096, 1.641, 0.094]; path[16] = [-0.096, 1.641, 0.094];
@@ -192,11 +193,11 @@ const TIPX = BOARD.half, CONTACT = 0.575;
 const halfWidth = (x) => { const a = abs(x); if (a < CONTACT) return 0.1265 + 0.0235 * (a / CONTACT) ** 2; const t = (a - CONTACT) / (TIPX - CONTACT); return 0.150 * max(0, 1 - t ** 2.35) ** (1 / 2.05); };
 const rocker = (x) => { const a = abs(x); return a < 0.52 ? 0.004 * (1 - (a / 0.52) ** 2) : 0.066 * ((a - 0.52) / (TIPX - 0.52)) ** 1.85; };
 const thickness = (x) => 0.0140 - 0.0052 * sstep(0.35, 0.76, abs(x));
-function board(b) {
-  const NX = 50, xs = []; // stations crowd toward the tips where the outline turns
+function board(b, few = false) {
+  const NX = few ? 16 : 50, xs = []; // stations crowd toward the tips where the outline turns
   for (let i = 0; i <= NX; i++) { const t = (i / NX) * 2 - 1; xs.push(TIPX * 0.9995 * Math.sign(t) * (1 - (1 - abs(t)) ** 1.45)); }
   const strip = (part, rows, spare) => b.sheet(xs.map((x) => rows(x, halfWidth(x), rocker(x), thickness(x))), part, weigh.board, { flip: true, spare });
-  const across = [-1, -0.86, -0.5, 0, 0.5, 0.86, 1];
+  const across = few ? [-1, 0, 1] : [-1, -0.86, -0.5, 0, 0.5, 0.86, 1];
   strip(PART.top, (x, w, y, t) => across.map((s) => [x, y + t - (abs(s) === 1 ? 0.0022 : 0), s * max(w - (abs(s) === 1 ? 0.0004 : 0.0028), 0.0002)]));
   strip(PART.base, (x, w, y) => across.slice().reverse().map((s) => [x, y, s * max(w - 0.0022, 0.0002)]));
   for (const s of [1, -1]) {
@@ -204,7 +205,7 @@ function board(b) {
     strip(PART.edge, col((x, w, y, t) => [[x, y + t - 0.0022, s * max(w - 0.0004, 0.0002)], [x, y + 0.0024, s * w], [x, y + 0.0024, s * w], [x, y + 0.0003, s * w], [x, y, s * max(w - 0.0022, 0.0002)]]), (i, j) => ((s > 0 ? j < 2 : j > 2) ? 1 : 0));
   }
 }
-function bindings(b) {
+function bindings(b, few = false) {
   for (const k of [0, 1]) {
     const s = k ? -1 : 1, q = qaxis([0, 1, 0], STANCE.yaw[k]);
     // Modelled around the left boot in its bind frame, then turned onto the board.
@@ -212,9 +213,10 @@ function bindings(b) {
     const go = (P, part, o = {}) => b.sheet(P, part, weigh.board, { map, ...o });
     // Base plate: a tray with rounded corners and a raised rail either side.
     const plan = (t) => { const c = cos(t), d = sin(t); return [Math.sign(c) * abs(c) ** 0.55 * (0.057 + 0.003 * d), 0.036 + Math.sign(d) * abs(d) ** 0.6 * 0.125]; };
-    const N = 30, plate = [];
+    const N = few ? 8 : 30, plate = [];
     for (let i = 0; i < N; i++) { const [x, z] = plan((i / N) * 2 * PI), r = (f, y) => [x * f, y, 0.036 + (z - 0.036) * f]; plate.push([r(0.99, -0.022), r(1.02, -0.018), r(1.02, -0.004), r(0.985, 0.001), r(0.80, 0.001)]); }
     go(plate, PART.plate, { closeI: true, flip: true });
+    if (!few) {
     // Heel hoop: rises out of the rails and wraps the heel.
     const hoop = [], HN = 22;
     for (let i = 0; i <= HN; i++) {
@@ -222,8 +224,9 @@ function bindings(b) {
       hoop.push([[0.0, -h], [0.0065, -h * 0.75], [0.0075, 0], [0.0065, h * 0.75], [0, h], [-0.005, 0]].map(([r, v]) => mad([x, y + v, z], o, r)));
     }
     go(hoop, PART.plate, { closeJ: true, flip: true });
+    }
     // Highback: a thin curved shell, cut lower on the inside, leaning in against the calf.
-    const back = [], BN = 18;
+    const back = [], BN = few ? 6 : 18;
     for (let i = 0; i <= BN; i++) {
       const u = (i / BN) * 2 - 1, a = u * 1.12, top = 0.262 - 0.085 * abs(u) ** 2.6 - 0.018 * u, foot = 0.052 + 0.020 * u * u, edge = sqrt(max(0, 1 - u ** 8));
       const line = (r0, off) => { const y = foot + (top - foot) * r0, r = 0.088 + off - 0.004 * sin(r0 * PI); return [sin(a) * r * (1 - 0.06 * r0), y, -0.014 - cos(a) * r - 0.006 + 0.030 * r0 * r0]; };
@@ -231,6 +234,7 @@ function bindings(b) {
       back.push([line(0, t), line(0.25, t), line(0.5, t + 0.0015), line(0.75, t), line(0.96, t), line(1, 0), line(0.96, -t), line(0.6, -t), line(0.3, -t), line(0, -t)]);
     }
     go(back, PART.plate, { closeJ: true, flip: true });
+    if (few) continue;
     // Straps over the instep and the toes, a ladder and buckle on the outside.
     const over = (path, w, t, n) => webbing(path, w, t, S.boot0, { n, lift: 0.0008 });
     const ankle = [[-0.066, 0.045, 0.000], [-0.064, 0.105, 0.030], [-0.036, 0.160, 0.066], [0.0, 0.172, 0.074], [0.036, 0.160, 0.066], [0.064, 0.105, 0.030], [0.066, 0.045, 0.000]];
@@ -677,21 +681,34 @@ export class Rider {
   async build(tick) {
     const b = new Builder(), { low } = this, names = Object.keys(FIELDS), steps = names.length + 1;
     for (const [i, name] of names.entries()) {
-      const { f, lo, hi, cell, mirror, near } = FIELDS[name];
-      const mesh = S.simplify(S.surfaceNets(f, lo, hi, cell * (low ? 1.45 : 1)), low ? 0.006 : 0.0034, low ? 0.07 : 0.05);
-      b.field(mesh, PART[name], weigh[name], { mirror, near: near.split(' ').map((k) => ({ ...FIELDS[k.replace('~', '')], loose: k.endsWith('~') })), paint: paint[name], sway: flutter[name] });
+      this.skin(b, name, low ? 1.45 : 1, low ? 0.006 : 0.0034, low ? 0.07 : 0.05);
       if (tick) await tick((i + 1) / steps);
     }
     goggles(b); straps(b); board(b); bindings(b);
     this.tris = b.i / 3; this.verts = b.n;
+    this.mesh = this.upload(b);
+    this.setOutfit(this.wear);
+    if (tick) await tick(1);
+  }
+  skin(b, name, k, tol, edge) {
+    const { f, lo, hi, cell, mirror, near } = FIELDS[name], mesh = S.simplify(S.surfaceNets(f, lo, hi, cell * k), tol, edge);
+    b.field(mesh, PART[name], weigh[name], { mirror, near: near.split(' ').map((k) => ({ ...FIELDS[k.replace('~', '')], loose: k.endsWith('~') })), paint: paint[name], sway: flutter[name] });
+  }
+  // The same body from a coarser net, for people further off: about 7,500 triangles, and 3,400 for somebody who is only a figure on the hill.
+  lighten() {
+    this.lite = [[2.2, 0.012, 0.12], [3.6, 0.03, 0.25]].map(([k, tol, edge]) => {
+      const b = new Builder(8000, 12000); for (const name in FIELDS) this.skin(b, name, k, tol, edge);
+      goggles(b, true); board(b, true); bindings(b, true);
+      const mesh = this.upload(b); mesh.tris = b.i / 3; return mesh;
+    });
+  }
+  upload(b) {
     const u8 = { size: 4, int: true };
-    this.mesh = new Mesh({ attrs: [
+    return new Mesh({ attrs: [
       { loc: 0, size: 3, data: b.pos.subarray(0, b.n * 3) }, { loc: 1, size: 3, type: gl.SHORT, norm: true, stride: 8, data: b.nrm.subarray(0, b.n * 4) },
       { loc: 2, ...u8, data: b.bone.subarray(0, b.n * 4) }, { loc: 3, size: 4, type: gl.UNSIGNED_BYTE, norm: true, data: b.wt.subarray(0, b.n * 4) },
       { loc: 4, ...u8, data: b.info.subarray(0, b.n * 4) }, { loc: 5, size: 2, data: b.uv.subarray(0, b.n * 2) },
     ], index: b.idx.subarray(0, b.i) });
-    this.setOutfit(this.wear);
-    if (tick) await tick(1);
   }
   // One of the outfits, by its number, or any other of the same make.
   setOutfit(i) {
@@ -714,10 +731,11 @@ export class Rider {
     this.dust = damp(this.dust, 0.34 + 0.40 * on * (R.powder || 0) * sat(s / 12), 0.6, dt);
     this.snow[0] = this.snowed; this.snow[1] = this.dust;
   }
-  draw(pass) {
+  // coarse: 0 the whole body, 1 or 2 one of the lighter ones, if they have been made.
+  draw(pass, coarse = 0) {
     const { pose } = this, main = pass === 'main', p = (main ? this.main : this.shadow).use();
     if (main) p.set(shared()).set({ uPal: this.pal, uCut: this.cut, uArt: this.art, uSnow: this.snow, uFold: this.fold, uBody: pose.balls }); else p.set({ uVP: pass.viewProj });
     p.set({ uBones: pose.m, uOrg: pose.origin, uFlex: this.flex, uWind: this.wind });
-    (this.like || this).mesh.draw();
+    const body = this.like || this; (coarse && body.lite ? body.lite[coarse - 1] : body.mesh).draw();
   }
 }

@@ -139,7 +139,7 @@ function findRim({ heightAt, plan: { at, trough, bottom, cx, marks } }) {
   return { rim: 0, steep };
 }
 
-function blankState() {
+export function blankState() {
   return {
     mode: 'ready', t: 0, time: 0,
     pos: [0, 0, 0], vel: [0, 0, 0], speed: 0,
@@ -154,6 +154,7 @@ function blankState() {
     score: 0, combo: { points: 0, mult: 1, timer: 0, names: [] },
     zone: '',
     heading: 0, wobble: 0, immune: 0,
+    wave: 0, cheer: 0, look: null, // to somebody else: an arm up, both of them, and the point they look at
   };
 }
 

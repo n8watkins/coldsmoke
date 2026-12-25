@@ -30,6 +30,7 @@ no per-frame garbage in hot loops, no `texture()` with implicit derivatives insi
 | `physics.js` `tricks.js` `autopilot.js` | The ride, scoring, and a bot that rides it |
 | `rest.js` | Stopping, standing still, sitting, kneeling, and getting going again. A part of `Physics` |
 | `rider.js` `pose.js` `sdf.js` | Rider and board mesh, skeleton, procedural animation |
+| `others.js` `company.js` | Everybody else on the hill: drawing them, whoever steers them; and the ones the computer steers |
 | `forest.js` `props.js` `signs.js` `particles.js` `trails.js` | Trees, man-made things, gates and signs, spray, tracks in the snow |
 | `shading.js` `atmosphere.js` `terrain.js` `shadows.js` `post.js` | Lighting, sky, snow, shadows, final image |
 | `camera.js` | `Chase` follows the rider; `Cinema` picks shots for the title, the replay and the photo |
@@ -84,6 +85,7 @@ R = {
   carve, slip,          // 0..1 how hard the edge bites; how sideways the board is moving (skid)
   crouch, absorb,       // 0..1 loading a jump; -1..1 legs, + compressed by terrain or a landing
   tuck, brake,          // 0..1
+  wave, cheer, look,    // 0..1 one arm up, 0..1 both of them; null or [x, y, z], a point to look at. Not the physics' business: set by whoever steers somebody
   rest,                 // null | 'stand' | 'sit' | 'kneel': stopped on purpose, and how they wait. On the ground only, and they stay until they choose to go on
   restWas, restT,       // what `rest` was before the last change, and seconds since that change
   isSwitch,             // tail-first: travel is along the board's -x
@@ -273,6 +275,27 @@ Whoever has a `Physics` of their own can be told to wait beside the run: `physic
 `physics.go(way)` sends them off again, `way` -1..1 to the left or right.
 
 `Rider({ like })` is another person made like one that has been built: same body, same shaders, a pose and an outfit of their own.
+
+`others.js` is everybody who is not the player, whoever steers them. `add({ id, outfit, name, R, throws, hit })` returns somebody:
+
+- `who.R` is a rider state like the player's (`blankState()`), which whoever steers them keeps up to date every frame, or gives. Poses need `mode, t, pos, vel,
+  speed, q, n, height, edge, carve, slip, crouch, absorb, tuck, brake, isSwitch, surface, powder, air, grind, crash`; `wave`, `cheer` and `look` if they have manners.
+- `who.shown = false` takes them off the hill: not drawn, in nobody's way, and no track from where they were to where they turn up next.
+- `who.dress(outfit)` and `who.call(name)` change clothes and the name over the head (12 letters, plain text; without one there is none).
+- `remove(id)` sends them home. They stay when the level changes, so whoever steers them has to put them on the new hill.
+
+It poses them (rarely, when far off or out of the picture), keeps their entry in `world.movers`, and passes their tracks to `trails.note` and `trails.others`,
+their spray to `particles.also`, and how loudly the nearest one carves to `audio.other`. Beyond 10 m on `high`, 7 on `medium` and always on `low` they
+wear a lighter body, and beyond 80, 60 and 45 m a lighter one still (`rider.lighten()`: 7.5 to 8 and 3.4 thousand triangles). In shadows they always do. On the results
+screen, where the replay plays, nobody else is there.
+
+`company.js` steers `level.company` of them, at most 2, 3 or 4 by quality. Each has a `Physics` on a bus nobody listens to, an `Autopilot` and a character
+(`CAST`: pace, swing, nerve, skill, how often they fall, how fond they are of sitting about). Whoever is well behind or far ahead leaves and comes back
+somewhere else, never where `sees(x, z)` says the player could notice. They ride for the player's sake: they give way in good time, never run anybody down from
+above, and in First Tracks they only sit beside the run. To see them, `dev/play.html?film=meet:ahead,pass,air,rest&pace=17`.
+
+`Autopilot` takes `{ pace, swing: [metres, metres per swing], nerve }` besides `tricks` and `skill`, and has `lane` (metres right of its own line), `calm` (0 stops
+the swinging) and `every` (seconds between two looks around) to be changed on the way.
 
 `levels.js` says how many there are: `company` other riders and `bears` bears.
 

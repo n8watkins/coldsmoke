@@ -4,6 +4,8 @@ import { planCourse, sculpt, D0 } from './course.js';
 import { makeRegionProgram, generateRegion } from './region.js';
 import { buildWorld } from './world.js';
 import { View, compileAll } from './view.js';
+import { Others } from './others.js';
+import { Company } from './company.js';
 import { CONDITIONS } from './atmosphere.js';
 import { Forest } from './forest.js';
 import { Signs } from './signs.js';
@@ -204,14 +206,17 @@ export class Game {
     const view = this.view = new View({ quality });
     this.forest = new Forest({ quality }); this.props = new Props({ quality }); this.signs = new Signs({ quality }); this.rider = new Rider({ quality }); this.rider.wear = this.settings.outfit;
     this.trails = new Trails({ quality }); this.particles = new Particles({ quality });
+    this.others = new Others({ body: this.rider, trails: this.trails, particles: this.particles, quality, hidden: () => this.state === 'results' });
+    this.company = new Company(this.others, { quality, wears: () => this.settings.outfit });
     this.regionP = makeRegionProgram(+this.query.get('res') || TIERS[quality].region);
     await compileAll((p) => say(0.03 + 0.30 * p, 'Lighting the lifts'));
     await say(0.34, 'Packing the snow'); view.init(); this.recolour = null; if (this.condition !== view.cond) view.setCondition(this.condition);
     await say(0.37, 'Growing trees'); await this.forest.bake(view.tex);
     await say(0.42, 'Building the park'); await this.props.bake(view.tex); this.signs.bake();
-    await say(0.45, 'Waxing the board'); this.trails.bake(view.tex); this.particles.bake(view.tex); await this.rider.build((p) => say(0.45 + 0.1 * p, 'Waxing the board'));
+    await say(0.45, 'Waxing the board'); this.trails.bake(view.tex); this.particles.bake(view.tex); await this.rider.build((p) => say(0.45 + 0.1 * p, 'Waxing the board')); this.others.build();
     this.life.length = 0;
     view.casters.push(this.rider, this.forest, this.props, this.signs); view.solids.push(this.rider, this.signs, this.props, this.forest); view.clouds.push(this.particles);
+    this.life.push(this.company, this.others); this.others.join(view); // in this order: first they move, then they are drawn
     for (const off of this.taps) off(); this.taps.length = 0;
     for (const b of [this.bus, this.demoBus]) { this.particles.connect({ on: (name, fn) => this.taps.push(b.on(name, fn)) }); this.taps.push(this.signs.connect(b)); }
     await this.climb(0.55);
@@ -283,7 +288,7 @@ export class Game {
     if (d) { this.demo.start(); this.demo.respawn(d); }
     this.fresh();
   }
-  fresh() { this.trails.reset(); this.particles.reset(); this.signs.reset(); this.cinema.reset(); this.chase.reset(); for (const l of this.life) l.reset?.(this.R); this.dip = 1; }
+  fresh() { this.cam = null; this.trails.reset(); this.particles.reset(); this.signs.reset(); this.cinema.reset(); this.chase.reset(); for (const l of this.life) l.reset?.(this.R); this.dip = 1; }
   // Behind the menus somebody rides the mountain of the chosen level, as soon as it stands.
   title() {
     const was = this.state; this.state = 'title'; this.eager = false; this.quiet(); this.audio.setScene('title'); this.time = 1;
@@ -506,7 +511,7 @@ export class Game {
     this.dip = Math.max(0, (this.dip || 0) - dt * 2.6); view.fade = smooth(0, 1, this.dip);
     if (live) this.particles.update(R, t, this.world, view);
     audio.update(R, dt);
-    return cam;
+    return this.cam = cam;
   }
 
   paint(cam) {

@@ -10,6 +10,7 @@
 //   ?seq=keys&keys=back:0-3,jump:5-5.4&speed=8   somebody with a script, see keys.js, from &d= &u= on; &sit=sit starts them at rest
 //   ?cam=behind                  behind | side | toes | front | close | low | az,el,dist,fov,height (degrees, metres)
 //   ?cols=3 &outfit=0 &cond=0 &d=2100 &snowed=0 &clay=1
+//   ?coarse=1                  the lighter bodies of others.js, 1 or 2   &cast=learner   somebody out of company.js
 //   ?plain=1                     skip the mountain: flat snow, quicker. &sun=az,el lights it from the camera's side.
 import { stage, num, query as q } from './stage.js';
 import { script } from './keys.js';
@@ -45,6 +46,7 @@ const POSES = {
   fifty: { mode: 'grind', h: 0.5, speed: 14, surface: 'metal' }, slide: { mode: 'grind', h: 0.5, speed: 14, surface: 'metal', yaw: 90, style: 'boardslide' },
   nosepress: { mode: 'grind', h: 0.5, speed: 12, style: 'nosepress' }, tailpress: { mode: 'grind', h: 0.5, speed: 12, style: 'tailpress' },
   ready: { mode: 'ready', speed: 0 }, stop: { mode: 'finish', speed: 1, yaw: 80, at: 0.4, brake: 1 }, pump: { mode: 'finish', speed: 0, yaw: 80, at: 2.0 }, cheer: { mode: 'finish', speed: 0, yaw: 80, at: 4.0 },
+  wave: { mode: 'ready', speed: 0, yaw: 90, wave: 1 }, hurray: { mode: 'ready', speed: 0, yaw: 90, cheer: 1 }, rwave: { speed: 14, wave: 1 }, rcheer: { speed: 14, cheer: 1 }, look: { mode: 'ready', speed: 0, yaw: 90, look: [6, 1.5, 9] },
 };
 
 // Moving sequences: set R for time t.
@@ -94,6 +96,8 @@ addEventListener('load', async () => { try {
   }
   const t0 = performance.now(); await rider.build(); tb = performance.now() - t0;
   rider.setOutfit(num('outfit', 0));
+  if (q.has('cast')) rider.setOutfit((await import('../js/company.js')).CAST.find((o) => o.id === q.get('cast')).outfit);
+  let light = 0; if (q.has('coarse')) { const t = performance.now(); rider.lighten(); light = performance.now() - t; const draw = rider.draw.bind(rider); rider.draw = (pass) => draw(pass, num('coarse', 1)); }
   view.casters.push(rider); view.solids.push(rider); view.motionBlur = 0;
 
   const d = num('d', 2100), px = st ? st.plan.at(st.plan.cx, d) + num('u', 0) : 0, pz = st ? -d : 0;
@@ -122,7 +126,7 @@ addEventListener('load', async () => { try {
       const back = (i - N + 1) * dt;
       R.t = p.at ?? 2 + i * dt; R.air.t = p.at ?? 1; R.air.eta = p.eta ?? 1; R.air.grab = p.grab || null; R.grind.style = p.style || '50-50';
       if (p.spinning) P.spin = -(p.spinning * back) / DEG; if (p.flipping) P.flip = p.flip + (p.flipping * back) / DEG;
-      place(R, P, dt); rider.update(R, dt, env);
+      place(R, P, dt); R.wave = p.wave || 0; R.cheer = p.cheer || 0; R.look = p.look ? add(R.pos, p.look) : null; rider.update(R, dt, env);
     }
     return R;
   };
@@ -176,7 +180,7 @@ addEventListener('load', async () => { try {
   }
   document.body.replaceChildren(out);
   const e = gl.getError();
-  window.__log = `build ${tb.toFixed(0)} ms, ${rider.tris} tris, ${rider.verts} verts${e ? ', GL ERROR ' + e.toString(16) : ''} `;
+  window.__log = `build ${tb.toFixed(0)} ms, lighter ones ${light.toFixed(0)} ms, ${rider.tris} tris, ${rider.verts} verts${e ? ', GL ERROR ' + e.toString(16) : ''} `;
 } catch (e) { window.__error = e.stack || String(e); }
 window.__ready = true; });
 </script>

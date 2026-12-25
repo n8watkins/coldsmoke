@@ -27,6 +27,9 @@ Eight runs, and all of them are open from the start. Each has three goals: reach
 Spin, flip, grab and slide rails to build a combo. Ride through gates and pass close to trees to stretch it. Land it to bank the points;
 crash and they are gone. The biggest jump of every run is played back at the end. There are four outfits to do all this in.
 
+You share the hill with two or three others, each with a pace and a nerve of their own. Some fly past you and some you catch up, some fall and get up
+again, and some sit beside the run and wave as you go by. Give them room: run into one at speed and you both go down.
+
 ![Powder hanging in the trees](docs/glades.jpg)
 
 ## Controls

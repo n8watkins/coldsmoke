@@ -1866,6 +1866,10 @@ class Mountain {
       s.connect(g); knob(name, g.gain, 0.045); knob(name + 'R', s.playbackRate, 0.1);
     }
 
+    // Somebody else's edge, close by: the same snow, duller, from their side.
+    const beside = p.pan(0, mix.board), theirs = p.amp(0, beside), dull = p.lp(1500, 0.5, theirs), other = start('rip');
+    other.connect(dull); knob('other', theirs.gain, 0.08); knob('otherP', beside.pan, 0.08); knob('otherR', other.playbackRate, 0.1); this.other = null;
+
     const roar = start('roar'), rg = p.amp(0, mix.boost), rf = p.lp(500, 1.2, rg);
     roar.connect(rf); knob('roar', rg.gain, 0.07); knob('roarF', rf.frequency, 0.25); knob('roarR', roar.playbackRate, 0.09);
     // Air rushing up to meet you: rises with the time left to landing.
@@ -1922,6 +1926,8 @@ class Mountain {
     k.hissR.set((0.8 + 0.35 * roll) * pace); k.ripR.set((0.72 + 0.45 * roll + 0.12 * carve - 0.16 * slip) * pace); k.iceR.set((0.75 + 0.5 * roll) * pace);
     k.edge.set((900 + 2400 * roll + 1900 * carve - 900 * slip) * lull);
     k.lean.set(0.3 * (R0?.edge || 0));
+
+    const O = ride && this.other; k.other.set(O ? O.gain * 0.55 * lull : 0); if (O && O.gain > 0) { k.otherP.set(O.pan); k.otherR.set((0.66 + 0.4 * smooth(0, 16, O.speed)) * (1 - 0.3 * O.soft) * pace); }
 
     this.grind(mode === 'grind' ? R0 : null, v, now);
     // An empty meter with the button held flickers on and off many times a second, so a boost must last to be heard.
@@ -2193,6 +2199,7 @@ export class GameAudio {
       const { band } = this, ride = this.scene === 'run' && !!R;
       this.seen = this.ctx.currentTime;
       if (ride) this.watch(R, dt, band);
+      this.mountain.other = this.other; // see others.js
       this.mountain.update(R, dt, ride);
       if (ride) this.follow(R, dt, band); else this.heat = 0.5;
       this.speak(band);

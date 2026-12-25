@@ -69,7 +69,7 @@ const CH = [
   'kn', 'kt',                // knees pushed apart, front and back
   'hy', 'hp',                // head, on top of where it wants to look
 ];
-const NC = CH.length, C = Object.fromEntries(CH.map((n, i) => [n, i]));
+const NC = CH.length, ARM = ['lx', 'ly', 'lz', 'le', 'lc'].map((n) => CH.indexOf(n)), C = Object.fromEntries(CH.map((n, i) => [n, i]));
 const shape = (o) => { const a = new Float32Array(NC).fill(NaN); for (const k in o) { if (!(k in C)) throw new Error('No pose channel ' + k); a[C[k]] = o[k]; } return a; };
 const layer = (out, s, w) => { if (w > 0.0005) for (let i = 0; i < NC; i++) if (s[i] === s[i]) out[i] += (s[i] - out[i]) * w; };
 const PAIR = [['lx', 'rx', -1], ['ly', 'ry', 1], ['lz', 'rz', 1], ['le', 're', 1], ['lc', 'rc', 1], ['fn', 'ft', 1], ['kn', 'kt', 1]].map(([a, b, s]) => [C[a], C[b], s]);
@@ -105,6 +105,8 @@ const S = {
   // Standing on the ledge.
   stand: shape({ px: -0.01, py: 0.935, pz: -0.02, yaw: 0.10, pitch: 0.06, roll: 0.01, cyaw: 0.22, cpitch: 0.05, lx: 0.13, ly: -0.47, lz: 0.10, rx: -0.15, ry: -0.48, rz: 0.06, le: 0.2, re: 0.2, lc: 0.45, rc: 0.45 }),
   cheer: shape({ py: 0.93, pz: -0.01, pitch: -0.02, cpitch: -0.16, lx: 0.24, ly: 0.44, lz: 0.10, rx: -0.24, ry: 0.46, rz: 0.10, le: 0.8, re: 0.8, lc: 1, rc: 1, hp: 0.12 }),
+  // To somebody else on the hill: one arm right up, the other resting. The arm swings in live().
+  wave: shape({ py: 0.90, pitch: 0.04, cpitch: -0.06, croll: -0.05, lx: 0.20, ly: 0.47, lz: 0.10, le: 0.75, lc: 0, hp: 0.05 }),
   pump: shape({ py: 0.86, pitch: 0.12, cpitch: 0.02, croll: -0.10, lx: 0.26, ly: -0.36, lz: 0.02, rx: -0.17, ry: 0.14, rz: 0.20, le: 0.5, re: 0.35, lc: 0.8, rc: 1 }),
   // At rest. Standing on the uphill edge, arms hanging. Down on the snow the hips are placed by seat(), so these only say how you hold yourself.
   still: shape({ px: 0, py: 0.885, pz: -0.03, yaw: 0.08, pitch: 0.12, roll: 0, cyaw: 0.16, cpitch: 0.08, croll: 0, lx: 0.16, ly: -0.46, lz: 0.10, rx: -0.17, ry: -0.47, rz: 0.06, le: 0.25, re: 0.25, lc: 0.4, rc: 0.4, kn: 0.02, kt: 0.02 }),
@@ -173,7 +175,7 @@ export class Pose {
     this.points = { head: [0, 0, 0], chest: [0, 0, 0], hips: [0, 0, 0], handL: [0, 0, 0], handR: [0, 0, 0], nose: [0, 0, 0], tail: [0, 0, 0], footL: [0, 0, 0], footR: [0, 0, 0], lamp: { pos: [0, 0, 0], dir: [0, 0, -1] } };
     this.x = new Float32Array(NC); this.v = new Float32Array(NC); // sprung channels
     this.tgt = new Float32Array(NC); this.tmp = new Float32Array(NC); this.out = new Float32Array(NC);
-    this.w = {}; for (const k of ['air', 'grind', 'slide', 'nosep', 'tailp', 'toe', 'heel', 'tuck', 'brake', 'load', 'pop', 'spin', 'flip', 'drawn', 'reach', 'ready', 'cheer', 'pump', 'sw', 'wobble', 'free', 'kneel', 'lift', 'rest', 'down', 'knees', 'lay', 'plantL', 'plantR', 'lower', 'shove', 'back', 'brush', 'stretch', 'goggles']) this.w[k] = 0;
+    this.w = {}; for (const k of ['air', 'grind', 'slide', 'nosep', 'tailp', 'toe', 'heel', 'tuck', 'brake', 'load', 'pop', 'spin', 'flip', 'drawn', 'reach', 'ready', 'cheer', 'wave', 'pump', 'sw', 'wobble', 'free', 'kneel', 'lift', 'rest', 'down', 'knees', 'lay', 'plantL', 'plantR', 'lower', 'shove', 'back', 'brush', 'stretch', 'goggles']) this.w[k] = 0;
     this.g = {}; for (const k in GRABS) this.g[k] = 0;
     this.vw = {};                                 // how fast each weight is moving
     this.hold = [0, 0]; this.grip = [{ at: [0, 0, T], out: Z }, { at: [0, 0, T], out: Z }]; this.skim = [0, 0];
@@ -268,7 +270,8 @@ export class Pose {
     if (!air) to('sw', R.isSwitch ? 1 : 0, 6);
     const ft = mode === 'finish' ? R.t : 0;
     if (!this.settle) to('kneel', 0, 2.4); // up off the snow after a fall
-    to('cheer', mode === 'finish' ? smooth(2.3, 2.9, ft) * smooth(6.2, 5.4, ft) : 0, 6);
+    to('cheer', mode === 'finish' ? Math.max(smooth(2.3, 2.9, ft) * smooth(6.2, 5.4, ft), R.cheer || 0) : ride || mode === 'ready' ? R.cheer || 0 : 0, 6);
+    to('wave', ride || mode === 'ready' ? R.wave || 0 : 0, 7);
     to('pump', mode === 'finish' ? smooth(1.0, 1.35, ft) * smooth(2.7, 2.3, ft) : 0, 8);
     this.resting(R, to);
     // Sketchy landings and lost balance throw the arms about.
@@ -298,7 +301,8 @@ export class Pose {
     // Just sat down you lean on your hands. After that it changes every now and then.
     const lean = rest === 'sit' && k >= 1 ? (t < 2.4 ? 1 : smooth(0.25, 0.45, wander(t * 0.21, 17))) * (1 - busy) * (1 - load) : 0;
     to('back', lean, t < 1 ? 13 : 3.2);
-    const both = max(w.shove * (lying || w.down > 0.3 ? 1 : 0), w.back * sat2 * smooth(0.5, 0.9, w.down)), one = max(both, first && rest === 'sit' ? smooth(0.45, 0.8, u) * (t < 2.4 ? 1 : 0) : 0, w.lay), far = max(both, was && lying ? bumpAt(k, 0.78, 0.3) : 0);
+    const push = w.shove * (lying || w.down > 0.3 ? 1 : 0), prop = w.back * sat2 * smooth(0.5, 0.9, w.down); // a hand that greets somebody has to come off the snow
+    const one = max(push, prop * (1 - w.cheer), first && rest === 'sit' ? smooth(0.45, 0.8, u) * (t < 2.4 ? 1 : 0) * (1 - w.cheer) : 0, w.lay), far = max(push, prop * (1 - max(w.cheer, w.wave)), was && lying ? bumpAt(k, 0.78, 0.3) : 0);
     const sw = w.sw > 0.5; to('plantL', air ? 0 : sw ? one : far, 13); to('plantR', air ? 0 : sw ? far : one, 13);
   }
   // Weights ease in as well as out (a critically damped spring, solved exactly), so no blend ever starts with a jerk.
@@ -323,7 +327,7 @@ export class Pose {
     if (w.rest > 0) { layer(tgt, S.lower, w.lower); layer(tgt, S.brush, w.brush); layer(tgt, S.stretch, w.stretch); layer(tgt, S.goggles, w.goggles); }
     if (w.grind > 0) { layer(tgt, S.fifty, w.grind); layer(tgt, S.slide, w.grind * w.slide); layer(tgt, S.nose, w.grind * w.nosep); layer(tgt, S.tail, w.grind * w.tailp); }
     if (w.ready > 0) layer(tgt, S.stand, w.ready);
-    layer(tgt, S.pump, w.pump); layer(tgt, S.cheer, w.cheer); layer(tgt, S.kneel, smooth(0.15, 0.8, w.kneel));
+    layer(tgt, S.pump, w.pump); layer(tgt, S.cheer, w.cheer); this.greet(tgt); layer(tgt, S.kneel, smooth(0.15, 0.8, w.kneel));
 
     // Everything airborne is built on its own and laid over the riding shape.
     if (w.air > 0.001) {
@@ -355,6 +359,13 @@ export class Pose {
     this.live(R, dt, t);
   }
 
+  // Arms for somebody else. Only the arms of a rider who is moving or down on the snow: the legs have other things to do.
+  greet(tgt) {
+    const k = this.w.wave; if (k <= 0.0005) return;
+    if (this.w.ready > 0.5) return layer(tgt, S.wave, k);
+    for (const i of ARM) if (S.wave[i] === S.wave[i]) tgt[i] += (S.wave[i] - tgt[i]) * k;
+  }
+
   // Small things that keep the figure alive, added after the springs so they stay crisp.
   live(R, dt, t) {
     const { w, out: o } = this, go = sat(R.speed / 14), ground = 1 - w.air, calm = 1 - w.ready;
@@ -378,6 +389,9 @@ export class Pose {
     o[C.ly] += sin(a1) * wh + (0.10 + sin(b1)) * wb; o[C.lz] += cos(a1) * wh + cos(b1) * wb * 0.7; o[C.lx] += w.wobble * 0.10;
     o[C.ry] += sin(a2) * wh + (0.10 + sin(b2)) * wb; o[C.rz] += cos(a2) * wh + cos(b2) * wb * 0.7; o[C.rx] -= w.wobble * 0.10;
     o[C.le] += w.wobble * 0.4; o[C.re] += w.wobble * 0.4; o[C.croll] += sin(b1 * 0.5) * wb * 0.5;
+    // A wave comes from the elbow, side to side; both arms up for somebody go up and down.
+    if (w.wave > 0.01) { o[C.lx] += sin(t * 9.5) * 0.17 * w.wave; o[C.ly] -= (0.5 - 0.5 * Math.cos(t * 19)) * 0.03 * w.wave; }
+    if (w.cheer > 0.01 && R.cheer > 0) { const u = sin(t * 11) * 0.07 * w.cheer; o[C.ly] += u; o[C.ry] += sin(t * 11 + 0.5) * 0.07 * w.cheer; o[C.py] += u * 0.25; }
     // Balance on a rail reads in the arms first.
     const bal = w.grind * clamp(R.grind ? R.grind.balance || 0 : 0, -1, 1);
     o[C.ly] += bal * 0.20; o[C.ry] -= bal * 0.20; o[C.croll] -= bal * 0.16; o[C.pz] += bal * 0.05;
@@ -566,7 +580,7 @@ export class Pose {
       let el = o[i ? C.re : C.le];
       let pole = qrot(fr, norm([s * lerp(0.30, 0.95, el), lerp(-0.75, -0.05, el), lerp(-0.62, -0.55, el)]));
       W = this.onSnow(i, W, R, dt, env, lean);
-      const laid = w.down * (1 - w.lay) * (1 - (i ? w.plantR : w.plantL)) * (1 - max(w.brush, w.stretch, i ? 0 : w.goggles, w.lower));
+      const laid = w.down * (1 - w.lay) * (1 - (i ? w.plantR : w.plantL)) * (1 - max(w.brush, w.stretch, i ? 0 : w.goggles, w.lower, w.cheer, i === (w.sw > 0.5 ? 1 : 0) ? w.wave : 0));
       if (laid > 0.001) { // on your knee when you sit, on your thigh when you kneel
         const l = this.legs[i], k = w.knees, on = add(mix3(l.S, l.E, lerp(1.0, 0.62, k)), add([s * -0.01, lerp(0.075, 0.085, k), lerp(0.02, 0, k)], mul(sub(l.W, l.E), 0.12 * (1 - k))));
         W = mix3(W, on, smooth(0, 1, laid)); pole = norm(mix3(pole, qrot(fr, norm([s * 0.75, -0.55, -0.35])), laid));
@@ -608,7 +622,9 @@ export class Pose {
       const up = this.hill ? sat(0.5 + 0.7 * qrot(inv, this.hill.up)[2]) : 0, look = wander(t * 0.27, 11), a = lerp(0.95 * look, sign(look + 0.1) * lerp(0.7, 1.35, abs(look)), up);
       d = norm(mix3(d, [sin(a), 0.05 * wander(t * 0.4, 13) - 0.08 * (1 - up), cos(a)], w.rest * (1 - w.lay)));
     }
-    if (w.cheer > 0.01) d = norm(mix3(d, [0.4, 0.55, 0.8], w.cheer));
+    if (w.cheer > 0.01 && !R.look) d = norm(mix3(d, [0.4, 0.55, 0.8], w.cheer));
+    if (R.look) this.at = R.look; this.eyes = damp(this.eyes || 0, R.look ? 1 : 0, 5, dt); // somebody worth looking at
+    if (this.eyes > 0.01) d = norm(mix3(d, qrot(inv, norm(sub(this.at, add(R.pos, [0, 1.4, 0])))), this.eyes));
     if (w.air > 0.01 && this.lead) { const l = [sin(this.lead * 2.6 + 0.8), -0.12, cos(this.lead * 2.6 + 0.8)]; d = norm(mix3(d, l, w.spin * 0.55)); }
     return d;
   }

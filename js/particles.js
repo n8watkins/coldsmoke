@@ -390,6 +390,7 @@ const stretches = (world, ...names) => {
   return out;
 };
 
+const OWN = ['lp', 'lv', 'X', 'Z', 'N', 'O', 'acc', 'side', 'plough', 'stream', 'tumble', 'along', 'even', 'started']; // what is particular to whoever is throwing the snow
 export class Particles {
   constructor({ quality = 'high' } = {}) {
     const q = this.q = QUAL[quality] || QUAL.high;
@@ -416,7 +417,7 @@ export class Particles {
     this.uPuff = { uA: null, uB: null, uE1: this.E1, uE2: this.E2, uGlow: 0, uSkyTex: null, uAirTint: this.air, uPx: [1, 1] }; this.uLift = { uSrc: null, uPx: this.uPuff.uPx };
     this.uGround = { uScene: null, uGrid: this.gridTex, uE1: this.E1, uE2: this.E2, uC: this.C, uN: this.sn, uGridK: [1 / (GW * CELL), 1 / (GH * CELL), 0, 0], uVeil: [DRIFT[0], DRIFT[1], 0, 0] };
     this.uSnow = { uFwd: this.fwd, uDrift: [1.1, 0, 0.7], uBox: [22, 0.0062, 0, 0] }; this.uDust = { uFwd: this.fwd, uDrift: [0.35, 0, 0.25], uBox: [15, 0.0026, 1, 0] };
-    this.side = 0; this.plough = 0; this.even = 1; this.stream = 0; this.tumble = 0; this.time = 0; this.frame = 0; this.near = 1.3; this.soft = false; this.half = null; this.cover = 0; this.veil = 0; this.started = false; this.shade = 0; this.aloft = false;
+    this.share = 1; this.thin = 1; this.side = 0; this.plough = 0; this.even = 1; this.stream = 0; this.tumble = 0; this.time = 0; this.frame = 0; this.near = 1.3; this.soft = false; this.half = null; this.cover = 0; this.veil = 0; this.started = false; this.shade = 0; this.aloft = false;
   }
   bake(tex) { this.tex = tex; this.billows.bake(); }
   reset() { this.P.n = this.G.n = 0; this.started = false; this.stream = this.tumble = this.plough = 0; this.evn = 0; }
@@ -439,7 +440,7 @@ export class Particles {
   // --- births ---
   // cell: 0-3 billow, 4-5 wisp, 6-7 spray. r0 to r1 is how it spreads over its life.
   puff(cell, x, y, z, vx, vy, vz, r0, r1, life, a, drag = 3, sink = 0.25, long = 0) {
-    const P = this.P, i = P.slot();
+    const P = this.P, i = P.slot(), { thin } = this; if (thin < 1) { a *= thin; r1 *= 0.5 + 0.5 * thin; life *= 0.4 + 0.6 * thin; }
     P.x[i] = x; P.y[i] = y; P.z[i] = z; P.vx[i] = vx; P.vy[i] = vy; P.vz[i] = vz; P.age[i] = 0; P.life[i] = life; P.r0[i] = r0 * this.big; P.r1[i] = r1 * this.big; P.a0[i] = a;
     P.rot[i] = rnd() * 6.283; P.spin[i] = sr(0.9); P.cell[i] = cell; P.flip[i] = rnd() < 0.5 ? -1 : 1; P.drag[i] = drag; P.sink[i] = sink; P.long[i] = long; P.seed[i] = rnd() * 40;
     P.gy[i] = y - 0.2; P.mass[i] = a * r1 * r1 * this.big * this.big; P.tau[i] = 0; P.gs[i] = 0; P.gt[i] = 0;
@@ -451,7 +452,7 @@ export class Particles {
     G.age[i] = 0; G.life[i] = life; G.drag[i] = drag; G.size[i] = size;
   }
   // Whole number to emit this frame at a steady rate, carrying the remainder.
-  due(k, rate, dt) { const a = (this.acc[k] += rate * this.q.rate * dt), n = Math.floor(a); this.acc[k] = a - n; return n; }
+  due(k, rate, dt) { const a = (this.acc[k] += rate * this.q.rate * this.share * dt), n = Math.floor(a); this.acc[k] = a - n; return n; }
 
   // One-off effects for the game. vel may be null. kinds: puff, spray, grain, clump, shard, spark, bark, sift (snow falling out of a tree)
   burst(kind, pos, vel, n = 20) {
@@ -528,6 +529,27 @@ export class Particles {
     this.simPuffs(dt); this.simGrains(dt);
     for (let i = 0; i < 3; i++) { lp[i] = P[i]; lv[i] = v[i]; }
   }
+  // Snow thrown up by somebody else, once a frame for each. who: what is remembered of them, from `thrower`. share: how much of what the
+  // player would throw, less for people further off. thin: below 1 for clouds that would hide whoever made them. Call before update().
+  thrower() { return { lp: [0, 0, 0], lv: [0, 0, 0], X: [1, 0, 0], Z: [0, 0, 1], N: [0, 1, 0], O: [0, 0, 1], acc: new Float32Array(32), side: 0, plough: 0, stream: 0, tumble: 0, along: 1, even: 1, started: false, mode: '', air: 0 }; }
+  swap(who) { for (const k of OWN) { const t = this[k]; this[k] = who[k]; who[k] = t; } }
+  also(who, R, dt, view, share, thin = 1) {
+    if (!(dt > 0)) return; dt = Math.min(dt, 0.1);
+    this.swap(who); this.share = share; this.thin = thin;
+    const { lp, lv } = this, P = R.pos, v = R.vel, sp = Math.hypot(v[0], v[1], v[2]), was = who.mode, air = who.air; who.mode = R.mode;
+    if (!this.started || Math.hypot(P[0] - lp[0], P[1] - lp[1], P[2] - lp[2]) > 3 + sp * dt * 3) { for (let i = 0; i < 3; i++) { lp[i] = P[i]; lv[i] = v[i]; } this.started = true; this.stream = this.tumble = this.plough = 0; }
+    this.basis(R, sp, dt);
+    const deep = R.surface === 'powder' ? 0.42 + 0.58 * R.powder : R.surface === 'groomed' ? 0.30 + 0.26 * sat(R.slip * 1.6 - 0.5) : R.surface === 'ice' ? 0.045 : 0;
+    if (R.mode === 'crash' && was !== 'crash') { this.tumble = 1; this.ring(R, 1, Math.max(0.5, deep)); }
+    else if (R.mode === 'ground' && was === 'air' && air > 0.2) this.ring(R, 0.25 + sat(air / 2.4) * 0.65, Math.min(1, deep * 1.3));
+    if (R.mode === 'air') { if (was !== 'air') this.stream = 0.5; who.air += dt; } else who.air = 0;
+    if (R.mode === 'ground' || R.mode === 'finish') this.ride(R, sp, dt, deep);
+    else if (R.mode === 'grind') this.grind(R, sp, dt, view);
+    else if (R.mode === 'crash') this.wreck(R, sp, dt, deep);
+    if (this.stream > 0) { this.stream -= dt; if (R.mode === 'air') this.shed(R, dt); }
+    for (let i = 0; i < 3; i++) { lp[i] = P[i]; lv[i] = v[i]; }
+    this.swap(who); this.share = this.thin = 1;
+  }
   // Board axes on the snow, and which side of the board the snow leaves from.
   basis(R, sp, dt) {
     const { X, Z, N, O, lv } = this, q = R.q, n = R.n, v = R.vel;
@@ -586,7 +608,7 @@ export class Particles {
   // Snow driven out in a ring from under the board and forward with it.
   ring(R, k, soft, thick = 1) {
     if (k < 0.04) return;
-    const { X, Z, N } = this, P = R.pos, v = R.vel, q = this.q.rate, m = k * soft, deep = thick < 1 ? 1 : sat(soft * 2 - 1);
+    const { X, Z, N } = this, P = R.pos, v = R.vel, q = this.q.rate * this.share, m = k * soft, deep = thick < 1 ? 1 : sat(soft * 2 - 1);
     const many = 1 + Math.hypot(v[0], v[1], v[2]) * 0.022, body = (0.28 + 0.72 * deep) / Math.sqrt(many); // speed strews the cloud down the slope, and on a groomed run it is only a gauze
     const out = (kind, n) => {
       for (let i = 0; i < n; i++) {

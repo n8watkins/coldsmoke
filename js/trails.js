@@ -11,6 +11,7 @@ const N = 1024;
 const BASE = 0.27, CONTACT = 1.12;             // board width and running length, metres
 const MARGIN = 1.25;                           // how far crumbs are thrown beyond the edge of the cut
 const MAX = 96, STRIDE = 26;
+const QUEUE = 160;                             // cross-sections remembered of somebody else's track, half a metre apart
 
 const NOISE = `
 uniform sampler2D uNoiseTex;
@@ -90,6 +91,7 @@ export class Trails {
     this.sMesh = new Mesh({ attrs: [0, 1, 2].map((i) => a(this.sBuf.b, i, 4, 12, i * 4)), ...strip });
     this.win = [0, 0, this.size, 1 / this.size]; this.out = { tex: this.rt.tex, win: this.win };
     this.a = new Float64Array(12); this.b = new Float64Array(12); // cross-sections: x, z, right xz, half width, depth, tilt, mess, rims, debris, distance
+    this.a2 = new Float64Array(12); this.b2 = new Float64Array(12); // the same for somebody else's track
     this.dir = [0, -1]; this.lo = [0, 0]; this.v = [0, 0, 0]; this.reset();
   }
   bake(tex) { this.noise = tex.noise; this.U = { uNoiseTex: tex.noise, uInv: 1 / this.size }; this.wipe(); }
@@ -119,6 +121,42 @@ export class Trails {
     this.flush();
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
+  // Somebody else's track, who: what is remembered of it (see `path`). Snow is only kept for the window round the player, so what they cut
+  // further down the hill waits in a queue until the window comes to it.
+  path() { return { q: new Float32Array(QUEUE * 15), at: 0, n: 0, x: 1e9, z: 0, s: 0, air: 0, v: [0, 0, 0], last: new Float64Array(12), open: false }; }
+  forget(who) { who.n = 0; who.at = 0; who.x = 1e9; who.open = false; who.air = 0; }
+  // Remember where they have been. Cheap, and needs no drawing: call it for everybody every frame.
+  note(who, R, dt) {
+    const v = R.vel, sp = Math.hypot(v[0], v[2]), on = R.mode === 'ground' || R.mode === 'finish' || R.mode === 'crash';
+    if (!on) { if (R.mode === 'air') who.air += dt; who.v[0] = v[0]; who.v[1] = v[1]; who.v[2] = v[2]; who.x = 1e9; return; }
+    const far = Math.hypot(R.pos[0] - who.x, R.pos[2] - who.z); if (far < 0.45) return;
+    const keep = this.s, b = this.b; this.s = who.s; this.section(R, sp, b); this.s = keep;
+    if (who.n >= QUEUE) { who.at = (who.at + 1) % QUEUE; who.n--; }
+    const o = ((who.at + who.n++) % QUEUE) * 15, q = who.q; for (let i = 0; i < 12; i++) q[o + i] = b[i];
+    q[o + 12] = far > 4 ? 1 : 0; q[o + 13] = 0;
+    if (far > 4 && who.air > 0.12) { const n = R.n, w = who.v; q[o + 13] = 0.2 + sat((-(w[0] * n[0] + w[1] * n[1] + w[2] * n[2]) - 1) / 9); q[o + 14] = R.surface === 'powder' ? 0.5 + 0.5 * R.powder : R.surface === 'ice' ? 0.12 : 0.42; }
+    who.air = 0; who.x = R.pos[0]; who.z = R.pos[2]; if (far < 4) who.s += far;
+  }
+  // Cut whatever of these people's tracks lies inside the window by now. Call after update().
+  others(paths) {
+    if (!this.noise || this.fresh || !paths.length) return;
+    const { a, b, s } = this; this.a = this.a2; this.b = this.b2; let bound = false;
+    for (const who of paths) if (who.n && this.ripe(who)) { if (!bound) { this.rt.bind(); bound = true; } this.lay(who); }
+    this.a = a; this.b = b; this.s = s; if (bound) { this.flush(); gl.bindFramebuffer(gl.FRAMEBUFFER, null); }
+  }
+  ripe(who) { return who.q[who.at * 15 + 1] - this.win[1] > 2.6 - this.size / 2; } // their oldest mark is not further down than the window
+  lay(who) {
+    const { win, size, a, b } = this, half = size / 2 - 2.6, q = who.q, l = who.last; let n = 0;
+    while (who.n && n < 40) {
+      const o = who.at * 15, dx = q[o] - win[0], dz = q[o + 1] - win[1];
+      if (dz > half) { who.at = (who.at + 1) % QUEUE; who.n--; who.open = false; continue; } // left behind
+      if (dz < -half || Math.abs(dx) > half) return;                                         // still to come
+      if (q[o + 13] > 0) this.crater(q, o);
+      if (who.open && !q[o + 12]) { const d = Math.hypot(q[o] - l[0], q[o + 1] - l[1]); for (let i = 0; i < 12; i++) { a[i] = l[i]; b[i] = q[o + i]; } this.s = who.along || 0; this.sweep(d); who.along = this.s; }
+      for (let i = 0; i < 12; i++) l[i] = q[o + i]; who.open = true; who.at = (who.at + 1) % QUEUE; who.n--; n++;
+    }
+  }
+  crater(q, o) { const h = q[o + 13] - 0.2, k = q[o + 14]; this.splat(q[o], q[o + 1], 0.80 + 0.28 * h, 0.26 + 0.34 * h, q[o + 3], -q[o + 2], (0.45 + 0.6 * h) * k, (0.35 + 0.65 * h) * k, h); }
   swap() { const t = this.a; this.a = this.b; this.b = t; }
 
   // Move the window and clear the rows and columns that scroll in. Work in whole texels of an endless plane.
