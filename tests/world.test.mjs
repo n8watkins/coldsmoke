@@ -127,6 +127,15 @@ for (const seed of [1, 7, 4242]) {
     }
   });
 
+  test(`mountain ${seed}: the groomer is parked out of the way, and is solid`, () => {
+    const { x, z } = w.groomer, off = (o) => Math.hypot(o.x - x, o.z - z), solid = [];
+    assert(at(plan.groom, -z) > 0.9, 'on snow it has groomed'); assert(Math.abs(x - w.lineX(-z)) > 20, 'well off the line');
+    assert(Math.min(...w.kickers.map(off)) > 24 && Math.min(...w.gates.map(off)) > 12, 'clear of jumps and gates');
+    each(w.trees, (tx, ty, tz) => assert(Math.hypot(tx - x, tz - z) > 5.5, 'not in a tree'));
+    for (let i = 0; i < w.posts.length; i += 4) if (Math.hypot(w.posts[i] - x, w.posts[i + 2] - z) < 3) solid.push(w.posts[i + 3]);
+    assert.deepEqual(solid.map((r) => r > 2), [true, true, true]);
+  });
+
   test(`mountain ${seed}: near queries miss nothing and invent nothing`, () => {
     for (const [set, query] of [[w.trees, w.treesNear], [w.rocks, w.rocksNear]]) for (let k = 0; k < 60; k++) {
       const x = -230 + ((k * 97) % 460), z = -(200 + ((k * 1031) % 3500)), r = 1 + (k % 9) * 3, want = [], got = [];

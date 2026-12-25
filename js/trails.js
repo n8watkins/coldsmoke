@@ -46,7 +46,7 @@ void main(){
   float scr=textureLod(uNoiseTex,vec2(b*0.85+0.13,s*0.021),0.0).g-0.5, rib=sin(s*37.0+scr*9.0+na.g*14.0)*smoothstep(0.3,1.0,mess);
   float d=vP.y*clamp(0.82+0.42*vP.z*t+scr*1.5*(0.25+mess)+(nb.r-0.5)*1.0*mess+rib*0.10,0.1,1.35);
   float side=b>0.0?vQ.y:vQ.x, lump=0.30+1.25*smoothstep(0.34,0.72,nb.r*0.6+na.g*0.4);
-  float ridge=exp(-pow((e-0.07)/(0.055+0.06*side),2.0))*smoothstep(-0.06,0.015,e);
+  float k=(e-0.07)/(0.055+0.06*side), ridge=exp(-k*k)*smoothstep(-0.06,0.015,e); // k is negative on the inside, where pow() may give anything
   float fall=exp(-max(e,0.0)/(0.10+0.50*vQ.z*side))*step(-0.02,e), near=(1.0-smoothstep(${(MARGIN * 0.6).toFixed(2)},${(MARGIN - 0.05).toFixed(2)},abs(b)-hw));
   float c=(crumbs(vW,0.19,fall*0.85*side)*1.0+crumbs(vW+3.3,0.115,fall*1.1*side)*1.1)*near;
   o=vec4(wall*d,clamp(side*ridge*lump+c*(5.0+6.0*side),0.0,1.0),0.0,1.0);
@@ -69,7 +69,7 @@ void main(){
   vec4 na=textureLod(uNoiseTex,vW/4.3+vD.z,0.0), nb=textureLod(uNoiseTex,vW/1.5+vD.z*3.0,1.0);
   float ang=atan(vL.y,vL.x)/6.2831853, r=length(vL)+(na.r-0.5)*0.55+(nb.g-0.5)*0.38;
   float ray=textureLod(uNoiseTex,vec2(ang*2.0+vD.z,length(vL)*0.05+vD.z),0.0).r; ray=smoothstep(0.40,0.72,ray);
-  float bowl=1.0-smoothstep(0.55,1.02,r), out1=exp(-pow((r-1.10)/0.16,2.0))*smoothstep(0.90,1.02,r);
+  float k=(r-1.10)/0.16, bowl=1.0-smoothstep(0.55,1.02,r), out1=exp(-k*k)*smoothstep(0.90,1.02,r);
   float fall=exp(-max(r-1.05,0.0)*(3.4-1.8*ray*vD.w))*step(1.0,r)*(1.0-smoothstep(1.6,2.05,length(vL)));
   float g=vD.y*(out1*(0.45+0.9*nb.r)+fall*ray*0.5*vD.w)+(crumbs(vW,0.21,fall*vD.y)+crumbs(vW+1.7,0.12,fall*vD.y*1.2))*8.0*vD.y;
   o=vec4(vD.x*bowl*clamp(0.65+0.8*(nb.r-0.35)+0.35*(1.0-r),0.1,1.3),clamp(g,0.0,1.0),0.0,1.0);

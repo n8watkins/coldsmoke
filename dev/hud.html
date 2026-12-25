@@ -22,6 +22,8 @@ import { Input } from '../js/input.js';
 import { OUTFITS } from '../js/rider.js';
 import { Bus } from '../js/bus.js';
 import { planCourse } from '../js/course.js';
+import { LEVELS, levelOf } from '../js/levels.js';
+import { describeGoal, medalFor } from '../js/goals.js';
 import { Noise } from '../js/noise.js';
 import { rng, smooth, sat, lerp } from '../js/math.js';
 
@@ -87,7 +89,7 @@ function paint() {
 }
 
 // ---- Made-up data -------------------------------------------------------------------------------
-const plan = planCourse(seed), bus = new Bus(), log = [];
+const level = levelOf(q.get('level') || 'old-growth'), plan = planCourse(level.seed || seed, level), bus = new Bus(), log = [];
 if (q.has('device')) { // pretend: what the media query and the last event would have said
   const d = q.get('device');
   Object.defineProperty(Input.prototype, 'device', { get: () => d, set() {} });
@@ -105,11 +107,22 @@ const TRICKS = [
   ['Wildcat', 'backflip', 940], ['Frontside 360 indy', 'full spin to the left, toe edge, back hand', 860], [LONG, 'two backflips with a full spin, heel edge, back hand', 8400],
   ['Melon grab', 'heel edge, front hand', 240], ['Backside rodeo 720 nose-boned indy', 'backflip with a full spin, toe edge, front leg straight', 3260], ['50-50 log', 'slid a log, board straight along it', 310],
 ];
-const title = { mountain: q.get('name') || mountainName(seed), seed, conditions: [{ id: 'dawn', label: 'First light' }, { id: 'bluebird', label: 'Bluebird' }, { id: 'aurora', label: 'Northern lights' }], condition: cond, best: +(q.get('best') || 28450), settings: { quality: 'auto', music: 0.6, effects: 0.85, muted: false } };
+// How far the player is, as the three ticks of each level: &done=fresh | some | gold, or your own, such as 111,010
+const DONE = { fresh: '', some: '111,110,010', gold: '111,111,111,111,111' }, ticks = (DONE[q.get('done') || 'some'] ?? q.get('done')).split(',');
+const cards = LEVELS.map(({ id, n, name, grade, about, light, goals }, i) => {
+  const done = goals.map((_, k) => ticks[i]?.[k] === '1'), many = done.filter(Boolean).length;
+  return { id, n, name, grade, about, light, goals: goals.map((g, k) => ({ ...describeGoal(g), done: done[k] })), medal: medalFor(many), best: many * 9150 + (many && 3400) };
+});
+const conditions = [{ id: 'dawn', name: 'First light' }, { id: 'bluebird', name: 'Bluebird' }, { id: 'aurora', name: 'Northern lights' }];
+const title = { levels: cards, level: (cards.find((c) => c.medal !== 'gold') || cards.at(-1)).id, settings: { quality: 'auto', music: 0.6, effects: 0.85, muted: false } };
+const brief = (id = level.id, more = {}) => { const card = cards.find((c) => c.id === id); return { level: card, goals: card.goals, plan: null, conditions, condition: card.light || cond, mountain: q.get('name') || mountainName(levelOf(id).seed || seed), seed: levelOf(id).seed || seed, best: card.best, ...more }; };
 const results = {
   score: +(q.get('score') || 28450), time: 151.4, topSpeed: 31.2, bigAir: 2.84, bigHeight: 14.2, medal: q.get('medal') ?? 'silver', nears: 17, crashes: 1, bestTrick: { name: q.get('trick') || 'Backside rodeo 720 nose-boned indy', points: 3260 },
   tricks: [...TRICKS, ...TRICKS.slice(0, 4), ['Tail grab', '', 210], ['Straight air', '', 160], ['Frontside 180', '', 180], ['Switch backside 360 mute', '', 1030], ['Tamedog', '', 900]].map(([name, , points]) => ({ name, points })),
 };
+// How the goals went: &got= one of new, before, open, lost for each, such as new,before,open. The next level is the one after.
+const outcome = (got = (q.get('got') || 'new,before,open').split(',')) => { const i = LEVELS.findIndex((l) => l.id === level.id), up = q.has('last') ? null : LEVELS.slice(0, -1)[i + 1];
+  const goals = tasks.map((g, k) => ({ ...g, done: /new|before/.test(got[k]), fresh: got[k] === 'new', lost: got[k] === 'lost' })); return { goals, medal: medalFor(goals.filter((g) => g.done).length), level: cards[i], next: up ? { id: up.id, name: up.name } : null }; };
 const snapshot = () => { const c = document.createElement('canvas'); c.width = 640; c.height = 360; c.getContext('2d').drawImage(scene, scene.width * 0.2, scene.height * 0.2, scene.width * 0.6, scene.width * 0.6 * 9 / 16, 0, 0, 640, 360); return c; };
 
 // Screenshots should show the real typeface, so states are only set up once it is here (or has clearly failed).
@@ -122,6 +135,9 @@ const hold = (keys) => { const k = new Set(keys.split(',')), o = input.out; o.st
 const run = (s) => { for (let t = 0; t < s; t += 1 / 60) ui.update(R, 1 / 60); };
 const settle = () => { for (const a of document.getAnimations()) try { a.finish(); } catch { a.cancel(); } };
 const trick = (i, extra) => { const [name, detail, points] = TRICKS[i]; R.combo.points += points; R.combo.mult++; R.combo.timer = 1; R.combo.names.push(name); bus.emit('combo', R.combo); bus.emit('trick', { name, detail, points, air: 1.4, ...extra }); };
+// How far along the goals are in the middle of the ride.
+const tasks = cards.find((c) => c.id === level.id).goals.map((g) => ({ ...g, at: g.unit === 's' ? 22 : Math.floor(g.of * 0.44 / (g.unit === 'km/h' ? 5 : 1)) * (g.unit === 'km/h' ? 5 : 1), fresh: false, lost: false }));
+const drop = (goals = tasks) => ui.ride(plan, { level: cards.find((c) => c.id === level.id), goals });
 const STATES = {
   idle() {},
   trick() { trick(6); },
@@ -140,6 +156,16 @@ const STATES = {
   rail() { R.mode = 'grind'; hold(q.get('hold') || ''); run(0.1); },
   sketchy() { bus.emit('land', { quality: 'sketchy', air: 1.1, height: 3 }); run(0.2); },
   finish() { bus.emit('finish', results); run(0.5); },
+  // Levels: &n= how many goals are reached with this one; a string of gates; a lesson: &id=spin&say=now&way=left&now=perfect&hold=right
+  goal() { const n = +(q.get('n') || 1); bus.emit('goal', { i: n - 1, text: tasks[n - 1].text, done: n, of: 3 }); },
+  gates() { [1, 1, 0, 1, 1, 1].forEach((hit, i) => { bus.emit(hit ? 'gate' : 'gateMiss', { run: 1, i, of: 8 }); if (hit) bus.emit('progress', { i: 0, at: 8 + i, of: tasks[0].of }); settle(); }); },
+  lost() { bus.emit('progress', { i: 2, at: 0, of: 1, lost: true }); },
+  lesson() {
+    const id = q.get('id') || 'steer', say = q.get('say') || 'now', order = ['steer', 'jump', 'spin', 'flip', 'grab', 'grind'];
+    if (q.has('now')) { Object.assign(R, { mode: 'air' }); Object.assign(R.air, { t: 0.6, eta: 0.8, now: q.get('now') }); }
+    if (id === 'grind' && q.has('on')) R.mode = 'grind';
+    hold(q.get('hold') || ''); bus.emit('lesson', { id, n: order.indexOf(id) + 1, of: 6, state: say, way: q.get('way') || { flip: 'back', steer: 'left', grind: 'right' }[id] || null }); run(0.1);
+  },
   boost() { R.boosting = true; R.speed = 41; R.boost = 0.8; run(0.2); },
   'coach-steer'() { ui.rideHud.coach.done = {}; run(0.1); }, 'coach-jump'() { ui.rideHud.coach.done = { steer: 1 }; run(0.1); },
   'coach-spin'() { ui.rideHud.coach.done = { steer: 1, jump: 1 }; Object.assign(R, { mode: 'air' }); Object.assign(R.air, { t: 0.3, eta: 0.9 }); run(0.1); },
@@ -150,7 +176,7 @@ const STATES = {
 // A whole run in fast forward, for looking at the movement: tricks, close calls, a crash, and the results at the end.
 function play() {
   const r = rng(3), len = plan.marks.finish; let last = performance.now(), next = 2, i = 0, air = 0, done = false;
-  Object.assign(R, { d: 0, score: 0, speed: 6, boost: 0.3 }); ui.ride(plan); bus.emit('start');
+  Object.assign(R, { d: 0, score: 0, speed: 6, boost: 0.3 }); drop(tasks.map((g) => ({ ...g, at: 0 }))); bus.emit('start');
   const frame = (now) => {
     const dt = Math.min(0.05, (now - last) / 1000), inp = input.poll(); last = now;
     if (inp.pressed.has('pause')) ui.pause(true);
@@ -163,18 +189,26 @@ function play() {
       if (r() < dt * 0.9) bus.emit('near', { what: r.pick(['tree', 'tree', 'rock']), dist: 0.3 + r() * 1.6, side: r.sign(), points: 60 });
       if (r() < dt * 0.05) { const { points, mult } = R.combo; Object.assign(R.combo, { points: 0, mult: 1, timer: 0 }); if (points) bus.emit('comboLost', { points, mult, total: points * mult }); bus.emit('crash', { what: r.pick(['tree', 'rock', 'ground']) }); }
     }
-    if (R.d > len) { if (!done) { done = true; ui.results({ ...results, score: R.score }, { best: 41200, isNew: R.score > 41200, photo: snapshot() }); } return; }
+    if (R.d > len) { if (!done) { done = true; ui.results({ ...results, score: R.score }, { best: 41200, isNew: R.score > 41200, photo: snapshot(), ...outcome() }); } return; }
     ui.update(R, dt); requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);
 }
 
+// Pretends to raise the mountain, as slowly as &slow= says, and drops in if that was asked for meanwhile.
+let turn = 0, eager = false;
+async function raise(id, s = levelOf(id).seed || seed) {
+  const mine = ++turn, card = brief(id, { seed: s, mountain: mountainName(s) }); eager = false; ui.brief(card);
+  for (let p = 0; p < 1; p += 0.04) { await new Promise((r) => setTimeout(r, 80 * +(q.get('slow') || 1))); if (mine !== turn) return; ui.loading(p, ['Raising the mountains', 'Letting it snow', 'Planting the forest', 'Finding the sun', 'Hanging the lifts'][p * 5 | 0]); }
+  turn = 0; ui.brief({ ...card, plan: planCourse(s, levelOf(id)) }); if (eager) play();
+}
 ui.onAction((action, value) => {
   log.push([action, value]); console.info('action', action, value ?? '');
-  if (action === 'start' || action === 'restart') play();
+  if (action === 'start' && turn) eager = true; else if (action === 'start' || action === 'restart') play();
   if (action === 'resume') ui.pause(false);
-  if (action === 'reroll') ui.title({ ...title, mountain: mountainName(title.seed += 1), best: 0 });
-  if (action === 'quit') ui.title(title);
+  if (action === 'next') raise(outcome().next.id);
+  if (action === 'level' || action === 'reroll') raise(value || 'free', action === 'reroll' ? 1 + Math.floor(Math.random() * 9999) : undefined);
+  if (action === 'quit') { turn = 0; ui.title(title); }
 });
 Object.assign(window, { ui, bus, input, R, plan, log, mountainName, settle });
 
@@ -189,11 +223,13 @@ try {
     await fonts;
     if (screen === 'loading') { ui.loading(0.1, 'Shaping the ridges'); ui.loading(+(q.get('p') || 0.62), q.get('label') || 'Growing the forest'); }
     if (['title', 'settings', 'moves'].includes(screen)) ui.title(title);
+    // &p= how far the mountain is up (ready without it), &eager pressed early
+    if (screen === 'brief') { ui.brief(brief()); if (q.has('p')) { turn = 1; ui.loading(+q.get('p'), 'Planting the forest'); if (q.has('eager')) ui.dropIn.click(); } else ui.brief(brief(level.id, { plan })); }
     if (screen === 'settings') ui.sheets.title.querySelector('.row:last-child button:last-child').click();
     if (screen === 'moves') { ui._moves(q.get('id')); ui.book.stop(); ui.book.play(+(q.get('t') || ui.book.act.best)); } // stands still at &t= seconds, or runs with &live
     if (screen === 'moves' && q.has('live')) ui.book.open(q.get('id'));
-    if (screen === 'pause') { ui.title(title); ui.ride(plan); ui.pause(true); }
-    if (screen === 'results') { ui.title(title); ui.results(results, { best: +(q.get('best') || 41200), isNew: q.has('new'), photo: q.has('nophoto') ? null : snapshot() }); }
+    if (screen === 'pause') { ui.title(title); drop(); ui.pause(true); }
+    if (screen === 'results') { ui.title(title); ui.results(results, { best: +(q.get('best') || 41200), isNew: q.has('new'), photo: q.has('nophoto') ? null : snapshot(), ...outcome() }); }
     if (screen === 'error') {
       if (q.has('long')) ui.error('This device could not run the game with these graphics. Reload to try again with lighter ones.', 'Shader "forest" failed\nVS ' + "ERROR: 0:214: 'instanceMatrixOfTheSecondBranchLevel' : undeclared identifier\n".repeat(20));
       else ui.error('This game needs WebGL 2, and this browser did not offer it. A current Chrome, Edge, Firefox or Safari will do, with hardware acceleration on.');
@@ -201,7 +237,7 @@ try {
     }
     if (screen === 'ride' && q.has('live')) play();
     else if (screen === 'ride') {
-      ui.ride(plan); run(1); settle();
+      drop(); run(1); if (!q.has('fresh')) settle(); else { bus.emit('zone', { name: plan.zones[0].name }); }
       (STATES[q.get('state') || 'idle'])();
       ui.update(R, 1 / 60);
       if (at < 5000) for (const a of document.getAnimations()) { a.pause(); a.currentTime = at; }

@@ -4,7 +4,7 @@
 <canvas id="c"></canvas>
 <script type="module">
 // Everything signs.js builds, on the real mountain in the real light, mostly seen from where the chase camera is.
-//   ?sheet=gates all close states brush arch arch2 names jump jump2 fork lesson lesson2 flag run art
+//   ?sheet=gates all close states brush arch arch2 night names jump jump2 fork fork2 lesson lesson2 flag run art budget
 //   &level=first-tracks or &seed=7 &cond=0..2 &q=high|medium|low &cols=2 &w=960 &h=540 &only=0,3 (pick cells) &fov=62
 //   &n=1 (which arch, gate or fork) &far=100 (metres to the arches of sheet=names) &forest=1 &props=1 (with the trees, with everything else) &font=0 (as if the typeface never came)
 //   &at=d,u,h,yaw,pitch,fov (one view: metres down the run, right of the middle, above the snow; degrees)
@@ -15,14 +15,14 @@ import { DEG, clamp } from '../js/math.js';
 
 const has = (k) => query.has(k) && query.get(k) !== '0', norm = (a) => { const l = Math.hypot(...a) || 1; return a.map((q) => q / l); };
 
-// Kinds of sign this mountain happens to have none of, so that each can be looked at anywhere.
+// A sheet of signs this mountain happens to have none of: put some up. Only then, or the prices of a ride would be wrong.
 function fillIn(world) {
   const { plan, terrainAt } = world, have = new Set(world.signs.map((s) => s.kind));
   const put = (kind, d, u, more) => {
     const x = plan.at(plan.cx, d) + u, z = -d, yaw = Math.atan2((plan.at(plan.cx, d - 6) - plan.at(plan.cx, d + 6)) / 12, 1);
-    if (!have.has(kind)) world.signs.push({ kind, x, y: terrainAt(x, z), z, yaw, ...more });
+    if (!have.has(kind) && (query.get('sheet') || '').startsWith(kind)) world.signs.push({ kind, x, y: terrainAt(x, z), z, yaw, ...more });
   };
-  ['steer', 'jump', 'spin', 'flip', 'grab', 'grind'].forEach((id, i) => put('lesson', 64 + i * 26, i % 2 ? 9 : -9, { id }));
+  ['steer', 'jump', 'spin', 'flip', 'grab', 'grind'].forEach((id, i) => put('lesson', 70 + i * 50, 0, { id }));
   put('fork', 698, 0, { left: 'Big', right: 'Double' });
   for (let i = 0; i < 18; i++) put('flag', 560 + (i >> 1) * 9, i % 2 ? 4 : -4, { tone: (i / 6) | 0 });
 }
@@ -41,7 +41,7 @@ try {
   for (const o of [props, forest]) if (o) { await o.bake(view.tex); await o.setWorld(world); view.solids.push(o); view.casters.push(o); }
   view.solids.push(signs); view.casters.push(signs);
   log.push(`stage ${(t1 - t0).toFixed(0)} ms, bake ${(t2 - t1).toFixed(0)} ms, setWorld ${(t3 - t2).toFixed(0)} ms, `
-    + `${world.gates.length} gates, ${world.signs.length} signs, atlas ${signs.canvas.width} x ${signs.canvas.height}`);
+    + `${world.gates.length} gates, ${world.signs.length} signs, atlas ${signs.atlas.w} x ${signs.atlas.h}`);
 
   // ---- cameras ----
   const cx = (d) => plan.at(plan.cx, d), ground = (x, z, h = 0) => [x, yAt(x, z) + h, z], fov = num('fov', 62) * DEG;
@@ -87,22 +87,37 @@ try {
     brush: () => [0.04, 0.1, 0.25, 0.5, 0.8, 1.6].map((t) => ({ ...orbit(pole(0.9), face, 40, 9, 5), before: gone(t, 1) })),
     arch: () => { const a = pick('arch', 1); return [toward(a, 100), toward(a, 50), toward(a, 20), orbit(part(a, 0, 5), a.yaw, 160, 2, 34, 60)]; },
     arch2: () => { const a = pick('arch', 1), h = a.w / 2; return [orbit(part(a, h, 5), a.yaw, 20, 4, 16, 50), orbit(part(a, -h, 1.4), a.yaw, -30, 10, 5), orbit(part(a, 0, 7.5), a.yaw, 14, -8, 12, 50), orbit(part(a, h, 9), a.yaw, 25, -4, 5)]; },
+    night: () => { const a = pick('arch', 1), f = pick('fork'); return [toward(a, 45), toward(a, 16), orbit(part(a, 0, 1), a.yaw, 30, 14, 34, 60), toward(f, 25)]; },
     names: () => all('arch').map((a) => toward(a, num('far', 100))),
     jump: () => [...new Map(all('jump').map((s) => [s.what, s])).values()].flatMap((s) => [toward(s, 14, s.x < cx(-s.z) ? 3 : -3)]).concat([toward(pick('jump'), 60, -10)]),
     jump2: () => { const s = pick('jump'); return [orbit([s.x, s.y + 2.4, s.z], s.yaw, 12, 3, 5.5), orbit([s.x, s.y + 2.4, s.z], s.yaw, 160, 8, 6)]; },
-    fork: () => { const s = pick('fork'), m = [s.x, s.y + 2.8, s.z]; return [toward(s, 60, 2), toward(s, 25, 2), orbit(m, s.yaw, 12, 3, 9), orbit(m, s.yaw, 165, 6, 9)]; },
-    lesson: () => all('lesson').map((s) => toward(s, 16, s.x < cx(-s.z) ? 5 : -5)),
-    lesson2: () => { const s = pick('lesson', 1); return [toward(s, 60, -6), orbit([s.x, s.y + 2.8, s.z], s.yaw, 160, 8, 9)]; },
+    fork: () => { const s = pick('fork'); return [80, 40, 15].map((m) => toward(s, m)); },
+    fork2: () => { const s = pick('fork'), m = [s.x, s.y + 4.5, s.z]; return [orbit(m, s.yaw, 14, 3, 13), orbit(m, s.yaw, 165, 4, 16), orbit(part(s, 0, 1.4), s.yaw, 25, 10, 5), orbit(part(s, 4, 6), s.yaw, 20, -6, 6)]; },
+    lesson: () => all('lesson').flatMap((s) => [60, 30, 12].map((m) => toward(s, m))),
+    lesson2: () => { const s = pick('lesson', 1); return [orbit(part(s, 0, 4.5), s.yaw, 16, 4, 17), orbit(part(s, 0, 4.5), s.yaw, 163, 5, 19), orbit(part(s, -2, 6), s.yaw, 14, -6, 7), orbit(part(s, s.w / 2, 0.5), s.yaw, 20, 14, 4.5)]; },
     flag: () => { const s = pick('flag', 4), d = -s.z; return [ride(ground(cx(d - 40), 40 - d), ground(cx(d), -d)), orbit([s.x, s.y + 1.3, s.z], s.yaw, 20, 6, 4), orbit([s.x, s.y + 1.8, s.z], s.yaw, -20, 4, 2.4), orbit([s.x, s.y + 1.3, s.z], s.yaw, 150, 6, 5)]; },
     run: () => (query.get('ds') || '20,60,140,254,400,660,1120,1990').split(',').map(Number).map((d) => ({ ...ride(ground(cx(d), -d), ground(cx(d + 30), -d - 30)), before: wait(d) })),
   };
 
-  if (query.get('sheet') === 'art') { // the atlas as it is painted: red is the white ink, green the yellow one, blue the dark one
-    signs.canvas.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;object-fit:contain;background:#444;z-index:9'; document.body.append(signs.canvas);
+  if (query.get('sheet') === 'budget') { // the most expensive places of a whole ride, shadows included
+    const night = view.cond.night > 0.5, far = plan.marks?.finish || 3200; let calls = [0], tris = [0], n = 0, total = 0;
+    view.resize(160, 90, 1);
+    for (let d = 2; d < far; d += num('step', 20)) {
+      for (const u of [-6, 6]) {
+        const cam = ride(ground(cx(d) + u, -d), ground(cx(d + 30), -d - 30));
+        R.d = d; signs.update(R, 0.016); view.lamp = night ? cam.lamp : null; view.rider = cam.rider; view.frame(cam, 0);
+        const c = signs.stats.calls, t = signs.stats.tris; total += t; n++;
+        if (c > calls[0]) calls = [c, d]; if (t > tris[0]) tris = [t, d];
+      }
+    }
+    log.push(`most calls ${calls[0]} at ${calls[1]} m, most triangles ${(tris[0] / 1000).toFixed(1)}k at ${tris[1]} m, on average ${(total / n / 1000).toFixed(1)}k in ${n} views`);
+  } else if (query.get('sheet') === 'art') { // the atlas as it is painted: red is the white ink, green the yellow one, blue the dark one
+    const atlas = signs.letter();
+    atlas.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;object-fit:contain;background:#444;z-index:9'; document.body.append(atlas);
   } else {
     let views = (S[query.get('sheet')] || S.gates)();
     if (has('at')) { const [d, u, h, yaw, pitch, wide] = query.get('at').split(',').map(Number); views = [{ d, u, h, yaw, pitch, fov: wide || 62, before: wait(d) }]; }
-    if (has('only')) views = query.get('only').split(',').map((i) => views[+i]);
+    if (query.has('only')) views = query.get('only').split(',').map((i) => views[+i]);
     const cost = [], frame = view.frame.bind(view), picture = signs.main.bind(signs), night = view.cond.night > 0.5; let shade = 0;
     signs.main = () => { shade = signs.stats.calls; picture(); };
     view.frame = (cam) => {

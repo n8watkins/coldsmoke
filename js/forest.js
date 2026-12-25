@@ -568,6 +568,7 @@ void main(){
   vA = vec4(aM.x, aPos.w, vP.y-iA.y, aNrm.w*${LIFT}); vI = vec4(iC.x, hi, abs(iD.x), load); vJ = vec3(mir, iD.zw);
   vK = mat > 2.5 ? vec2(0.0, 1.0) : mix(vec2(0.0, 1.0), crown(vP.xz-iA.xz, vP.y-iA.y, uTall.x*s, uTall.y*s*gr, uTall.z), iD.y);
 #ifdef SHADOW
+  if (mat > 2.5) { gl_Position = vec4(0.0, 0.0, -2.0, 1.0); return; } // the bank of snow casts none: its rim melts into ground that would be dark
   vP -= uSunDir.xyz*uPush; gl_Position = uVP*vec4(vP, 1.0); vN = n; vSide = 1.0; return;
 #endif
   vec3 V = uCam.xyz-vP;

@@ -5,7 +5,7 @@ import { planCourse, sculpt, MAP_H, D0 } from '../js/course.js';
 import { buildWorld, trunkRadius, TREE } from '../js/world.js';
 import { Physics, RIDE } from '../js/physics.js';
 import { Bus } from '../js/bus.js';
-import { DEG, TAU, clamp, smooth, qrot, rng } from '../js/math.js';
+import { DEG, TAU, clamp, sign, smooth, qrot, rng } from '../js/math.js';
 
 // --- Bench ---------------------------------------------------------------------------------------
 const REST = { steer: 0, pitch: 0, jump: false, grab: null, boost: false };
@@ -45,6 +45,21 @@ function slope(degrees, { groomed = false, finish = 3700, trees = [], rocks = []
     kickers: [], posts: new Float32Array(0), rails: rails.map(rail),
     trees: forest, rocks: stones, treesNear: near(forest), rocksNear: near(stones),
   };
+}
+
+// The same with a gully down the middle: walls of 45 degrees, 5.75 m high, gone round into a flat shoulder 12.5 m out. weave: how
+// many metres its bottom swings from side to side.
+function gully(degrees, weave = 0) {
+  const w = slope(degrees, { groomed: true }), { plan } = w, flat = w.heightAt, bottom = (d) => weave * Math.sin(d / 40);
+  const part = (o, a, b) => clamp(o - a, 0, b - a), wall = (o) => part(o, 3, 8) ** 2 / 10 + part(o, 8, 10) + part(o, 10, 12.5) - part(o, 10, 12.5) ** 2 / 5;
+  const heightAt = (x, z) => flat(x, z) + wall(Math.abs(x - bottom(-z)));
+  const normalAt = (x, z, o = []) => {
+    const a = (heightAt(x + 0.1, z) - heightAt(x - 0.1, z)) / 0.2, b = (heightAt(x, z + 0.1) - heightAt(x, z - 0.1)) / 0.2, l = 1 / Math.hypot(a, 1, b);
+    o[0] = -a * l; o[1] = l; o[2] = -b * l;
+    return o;
+  };
+  plan.trough = plan.P.map(() => 5.75); plan.bottom = plan.P.map((_, i) => bottom(i + D0));
+  return { ...w, heightAt, terrainAt: heightAt, normalAt, d0: 40, d1: 700 };
 }
 
 // The real thing. region.js needs a GPU, so a plain valley stands in for the mountains around the run.
@@ -314,9 +329,9 @@ test('the light in the air does not flicker', () => {
   }
   assert(changes > flights * 0.5, 'it does change'); assert(blinks <= flights * 0.02, `${blinks} blinks in ${flights} flights`);
 
-  // The rule on its own: what it showed, what letting go now and at three moments in the next tenth of a second would bring, what it shows.
+  // The rule on its own: what it showed, what letting go now and at three moments in the time it has to last would bring, what it shows.
   const a = rider(w); a.launch(9); let next;
-  a.ph.foresee = (hold) => next[Math.round(hold * 30)];
+  a.ph.foresee = (hold) => next[Math.round(hold / RIDE.steady * 3)];
   for (const [was, forecast, shows] of [
     ['clean', ['sketchy', 'clean', 'clean', 'clean'], 'clean'], ['clean', ['sketchy', 'sketchy', 'crash', 'crash'], 'sketchy'],
     ['sketchy', ['clean', 'clean', 'clean', 'sketchy'], 'sketchy'], ['sketchy', ['perfect', 'perfect', 'clean', 'clean'], 'clean'],
@@ -613,12 +628,59 @@ test('you make it across or you do not: the crevasse is never a landing', () => 
   assert(over > 20 && under > 40, `${over} over, ${under} in`); assert(foretold > under * 0.95, `${foretold} of ${under} foretold`);
 });
 
-test('lift towers are solid, and so are the legs of an arch, wherever it stands', () => {
-  const [x, , z] = w.posts, leg = [6, 1500 - 60 * Math.tan(20 * DEG), -60, 0.35];
-  for (const a of [rider(w, { x, d: -z - 8, speed: 15 }), rider({ ...slope(20), posts: new Float32Array(leg) }, { x: 6, d: 52, speed: 15 })]) {
-    a.reckless(); a.go(1);
-    assert.equal(a.heard('crash')[0]?.what, 'tree');
+test('lift towers are solid, and so are the legs of an arch, wherever it stands: hit one and it says so', () => {
+  const [x, , z] = w.posts, y = 1500 - 60 * Math.tan(20 * DEG), into = (posts, o) => { const a = rider({ ...slope(20), posts: new Float32Array(posts) }, { d: 52, ...o }); a.reckless(); return a; };
+  const lift = rider(w, { x, d: -z - 8, speed: 15 }); lift.reckless();
+  for (const [a, px, pz] of [[lift, x, z], [into([6, y, -60, 0.35], { x: 6, speed: 15 }), 6, -60], [into([0, y, -60, 7], { d: 45, speed: 12 }), 0, -60]]) {
+    a.go(2, () => (a.count('crash') ? null : REST));
+    assert.equal(a.heard('crash')[0]?.what, 'post'); assert.equal(a.R.crash.what, 'post'); assert.equal(a.heard('crash')[0].why, null);
+    const { c, v } = a.ph; // as from a tree: stopped dead, up in the air and back off it
+    assert(v[0] * (c[0] - px) + v[2] * (c[2] - pz) > 0 && v[1] > 2 && Math.hypot(v[0], v[2]) < 9, `thrown on at ${v.map((k) => k.toFixed(1))}`);
   }
+  const glance = into([0.7, y, -60, 0.55], { speed: 20 }); glance.go(1.5); // no branches on a tower
+  assert.equal(glance.count('crash'), 0); assert.equal(glance.count('brush'), 1); assert.equal(glance.heard('brush')[0].what, 'post');
+  assert(glance.R.speed > 14 && glance.R.pos[0] < 0, 'it shoulders you aside');
+});
+
+test('the legs of a sign are padded: beginners bounce off, on the other runs only a square hit at speed hurts', () => {
+  const world = (r, lessons) => { const w = slope(20, { groomed: true }); return { ...w, plan: { ...w.plan, lessons }, posts: new Float32Array([0, w.heightAt(0, -60), -60, r]) }; };
+  const beginners = world(0.35, [{ id: 'steer' }]), others = world(0.35, []), tower = world(0.55, [{ id: 'steer' }]);
+  const at = (w, x, speed, lift = 0) => { const a = rider(w, { x, d: 60 - speed * (lift ? 0.5 : 0.35), speed }); a.reckless(); if (lift) a.launch(lift); return a; };
+  for (const speed of [5, 9, 15, 22, 32]) for (const x of [0, 0.1, -0.3, 0.5]) for (const lift of [0, 1.5]) {
+    const a = at(beginners, x, speed, lift), before = a.R.speed, what = `${speed} m/s, ${x} m off the middle${lift ? ', in the air' : ''}`;
+    let turned = 0, inside = 0, passing = 0, shaken = 0;
+    a.go(5, (R) => {
+      const body = R.mode === 'air' ? a.ph.c : a.ph.p;
+      if (Math.hypot(body[0], body[2] + 60) < 0.35) inside++;
+      shaken = Math.max(shaken, R.wobble);
+      if (!passing && R.d > 61.5) { passing = R.speed; turned = Math.abs(R.heading); }
+      return R.d > 64 ? null : REST;
+    });
+    assert(passing && !a.count('crash'), `${what}: ${a.count('crash') ? 'crashed' : 'never got past'}`);
+    assert.equal(a.heard('brush').length, 1); assert.equal(a.heard('brush')[0].what, 'leg');
+    assert(passing > before * 0.7 && turned < 0.7 && !inside && shaken > 0.8, `${what}: ${before.toFixed(1)} to ${passing.toFixed(1)} m/s, turned by ${turned.toFixed(2)}`);
+    if (Math.abs(x) > 0.05) assert(a.R.pos[0] * x > 0, `${what}: went through to the other side`);
+  }
+  const crashes = (w, x, speed) => { const a = at(w, x, speed); a.go(2); assert(a.count('crash') + a.count('brush') > 0, 'missed it'); return a.count('crash'); };
+  assert.equal(crashes(others, 0, 20), 1); assert.equal(crashes(others, 0.1, 25), 1);
+  for (const x of [-0.32, 0.32, 0.45]) assert.equal(crashes(others, x, 20), 0, 'a glance'); assert.equal(crashes(others, 0, 8), 0, 'too slow to hurt');
+  assert.equal(crashes(tower, 0, 20), 1, 'lift towers are steel'); assert.equal(crashes(tower, 0, 8), 1);
+  const over = rider(others, { x: 0, d: 45, speed: 20 }); over.launch(12); over.go(3); // and none of it stands higher than it looks
+  assert.equal(over.count('crash') + over.count('brush'), 0);
+});
+
+test('nobody rides into a post with their eyes open', () => {
+  let blind = 0, seeing = 0, n = 0;
+  for (const r of [0.35, 0.55]) for (const speed of [12, 18, 24, 30]) for (const x of [-0.6, -0.2, 0.1, 0.4]) for (const steer of [0, 0.3]) {
+    const base = slope(20, { groomed: true }), w = { ...base, posts: new Float32Array([0, base.heightAt(0, -120), -120, r]) };
+    const go = (wary) => {
+      const a = rider(w, { x: x - steer * 14, d: 60, speed }); if (!wary) a.reckless();
+      a.go(8, (R) => (R.d > 124 ? null : { steer: clamp((x - R.pos[0]) * 0.12 * (steer ? 1 : 0) - R.heading * (steer ? 1.4 : 0), -steer, steer) }));
+      return a.count('crash') + a.count('brush') ? 1 : 0;
+    };
+    n++; blind += go(false); seeing += go(true);
+  }
+  assert(blind > n * 0.6, `only ${blind} of ${n} were on their way into it`); assert(seeing <= blind * 0.1, `${seeing} of ${n} hit it all the same, ${blind} blind`);
 });
 
 test('a run without a crevasse is just a run', () => {
@@ -630,6 +692,51 @@ test('a run without a crevasse is just a run', () => {
     assert.equal(a.count('crash'), 1); a.go(4, input);
     assert.equal(a.count('respawn'), 1); a.ph.respawn(500); a.go(3);
     assert(a.R.d > 510 && a.R.mode === 'ground');
+  }
+});
+
+// The gully of the mountain and two that are steeper than it. d0 to d1 is where it is at its full depth.
+const deepest = Math.max(...plan.trough), full = Array.from(plan.trough, (deep, i) => (deep > deepest - 0.1 ? i + D0 : -1)).filter((d) => d >= 0);
+const gullies = [gully(16), gully(15, 2.5), { ...w, d0: full[0], d1: full.at(-1) }];
+const fromBottom = ({ plan: p }, x, d) => x - p.at(p.cx, d) - p.at(p.bottom, d);
+// Someone in it, off metres right of its bottom, and what they do: a function of how far from the bottom they are.
+function surfer(g, { d = g.d0 + 5, off = 0, ...how } = {}) {
+  const { plan: p } = g, a = rider(g, { d, x: p.at(p.cx, d) + p.at(p.bottom, d) + off, ...how }), off0 = (R) => fromBottom(g, R.pos[0], R.d);
+  const ride = (secs, input, fps) => a.go(secs, (R, t) => (R.d > g.d1 - 5 ? null : input(off0(R), R, t)), fps);
+  return { ...a, ride, off: () => off0(a.R) };
+}
+// Up one wall and down, up the other and down, with keys: over to the other one as soon as you are this far from the bottom.
+function swing(turnAt, { side = 1, jump = false, fps = 60 } = {}) {
+  let steer = 0;
+  return (off, R) => {
+    if (R.mode === 'ground' && off * side > turnAt) side = -side;
+    const want = R.mode === 'ground' ? side : 0, k = (want ? 9 : 17) / fps;
+    steer += clamp(want - steer, -k, k);
+    return { steer, jump: jump && R.mode === 'ground' && off * side > turnAt - 5 };
+  };
+}
+
+test('the walls of a gully are for surfing: they keep your speed, throw you off the rim and take you back', () => {
+  for (const [i, g] of gullies.entries()) {
+    const straight = surfer(g, { speed: 22 }); straight.ride(40, () => REST);
+    const usual = (straight.R.d - g.d0) / straight.R.time; let all = 0, on = 0, out = 0;
+    for (const turnAt of [6, 8, 10]) for (const side of [-1, 1]) for (const jump of [false, true]) {
+      const a = surfer(g, { speed: 22 }), what = `gully ${i}, ${turnAt} m up, ${jump ? 'jumping' : 'riding'}`, airs = []; let secs = 0, least = 99, last = null;
+      const keys = swing(turnAt, { side, jump });
+      a.R.boost = 0;
+      a.ph.bus.on('takeoff', () => { last = a.R.air.off === 'rim' ? sign(a.off()) : 0; });
+      a.ph.bus.on('land', () => { const [x, , z] = a.ph.p; if (last) airs.push([a.R.air.t, fromBottom(g, x, -z) * last, a.R.heading * last]); });
+      a.ride(40, (off, R, t) => { secs = t; least = Math.min(least, R.speed); on++; if (R.mode === 'ground' && Math.abs(off) > 14) out++; return keys(off, R); });
+      assert.equal(a.count('crash'), 0, `${what}: fell`);
+      assert(least > 13, `${what}: down to ${least.toFixed(1)} m/s`);
+      between((a.R.d - g.d0) / secs / usual, jump ? 0.75 : 0.7, 1.3, `${what}: metres down the hill a second, of those riding straight`);
+      for (const [t, off, heading] of airs) {
+        between(t, 0.7, 2.8, `${what}: seconds over the rim`);
+        assert(off < 12.6, `${what}: down ${off.toFixed(1)} m from the bottom, outside the rim`); assert(heading < 0.35, `${what}: still going out, ${heading.toFixed(2)}`);
+      }
+      all += airs.length; if (jump || turnAt === 10) assert(airs.length > 0, `${what}: never off the rim`);
+    }
+    assert(all > 14, `gully ${i}: ${all} times off the rim`); assert(out < on * 0.03, `gully ${i}: out on the shoulder ${(100 * out / on).toFixed(1)}% of the time`);
   }
 });
 

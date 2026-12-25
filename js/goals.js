@@ -58,7 +58,7 @@ const KINDS = {
     of: (g) => g.n, hear: (s, name, e) => (name === 'land' && e.off === 'cliff' ? s.at + 1 : undefined),
   },
   gap: {
-    text: () => 'Clear the crevasse', short: () => 'Crevasse', tip: () => 'Boost down the run-in and let go of the jump at the lip.', move: 'boost',
+    text: () => 'Clear the crevasse', short: () => 'Crevasse', tip: () => 'Take the big ramp in the middle: it carries you across.', move: 'jump',
     hear: (s, name, e, R, g, plan) => (name === 'land' && plan?.gap && s.up < plan.gap.d0 && R.d > plan.gap.d1 - 3 ? 1 : undefined),
   },
   speed: {

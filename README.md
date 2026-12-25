@@ -7,16 +7,21 @@ the mountains, trees, rider, snow, music and every sound are made in code while 
 
 ![The rider at the gate, above a sea of clouds](docs/title.jpg)
 
-## The run
+## The levels
 
-3.4 km from a summit above the clouds to a village in the valley. It starts with a drop: two seconds after the gate you are in the air
-off the summit cornice. Then a gully to carve from wall to wall, a boulder field, a couloir between rock walls, a forest to thread,
-a terrain park with kickers and rails, a jump over a crevasse, and the ride home. It takes a little over two minutes.
+Six runs, and all of them are open from the start. Each has three goals: reach one for bronze, two for silver, all three for gold.
+
+| | | |
+| --- | --- | --- |
+| **First Tracks** | Learn every move, one at a time | Boards on the way say what to press and when to let go, and the world waits until you have done it |
+| **Old Growth** | Gates through tight trees | A forest at dawn, a creek to ride in, fallen trunks to slide along |
+| **Night Shift** | Jumps and rails under the lights | A park at night: rails, a halfpipe, a line of kickers and three seconds in the air off the big one |
+| **The Needle** | Straight down, four cliffs to drop | A couloir that gets steeper and narrower until it is eight metres wide |
+| **Top to Bottom** | The whole mountain, crevasse and all | 3.4 km from a summit above the clouds to a village in the valley |
+| **Free Ride** | A new mountain every time | Every seed is a different mountain with its own name, at first light, on a bluebird day or under the northern lights |
 
 Spin, flip, grab and slide rails to build a combo. Ride through gates and pass close to trees to stretch it. Land it to bank the points;
-crash and they are gone.
-Every seed is a different mountain with its own name, and each can be ridden at first light, on a bluebird day or under the northern lights.
-There are medals to win and four outfits to win them in, and the biggest jump of every run is played back at the end.
+crash and they are gone. The biggest jump of every run is played back at the end. There are four outfits to do all this in.
 
 ![Powder hanging in the trees](docs/glades.jpg)
 
@@ -46,7 +51,7 @@ It needs a browser with WebGL 2, and any web server, because browsers do not loa
 node tools/serve.mjs
 ```
 
-Then open http://localhost:8080. Useful extras in the address: `?seed=42`, `?cond=2` (0 to 2), `?q=low`, `?bot` to watch it ride by itself.
+Then open http://localhost:8080. Useful extras in the address: `?level=night-shift`, `?seed=42`, `?cond=2` (0 to 2), `?q=low`, `?bot` to watch it ride by itself.
 
 ## How it works
 

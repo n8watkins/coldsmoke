@@ -4,8 +4,9 @@
 //   heightAt(x, z)          snow plus kicker decks        terrainAt(x, z)   snow only
 //   normalAt(x, z, out?)    unit normal of heightAt       deckAt(x, z)      index of the kicker deck underfoot, or -1
 //   treesNear(x, z, r, cb)  cb(i, distance squared), i indexes trees.data in steps of 8. Same for rocksNear.
-//   posts                   x, y at the snow, z, radius: lift towers, buildings and the legs of arches, as solid as trunks
+//   posts                   x, y at the snow, z, radius: lift towers, buildings, the groomer, floodlights, the legs of arches and masts, as solid as trunks
 //   gates, signs            what stands along the run to read and to ride through, see ARCHITECTURE.md
+//   groomer                 { x, y, z, yaw } or null
 import { rng, clamp, lerp, sat, smooth, DEG, TAU } from './math.js';
 import { Noise } from './noise.js';
 import { D0, MAP_H } from './course.js';
@@ -70,6 +71,7 @@ export async function buildWorld(plan, field, region, tick = async () => {}) {
   // --- Rails and logs ---------------------------------------------------------------------------
   const rails = plan.rails.map((r, i) => makeRail(r, plan, terrainAt, rng(plan.seed * 131 + i * 17 + 7)));
   const gates = standGates(plan, terrainAt, lineX), signs = standSigns(plan, terrainAt);
+  const groomer = parkGroomer(plan, terrainAt, [[kickers, 24], [gates, 12], [signs.filter((s) => s.kind !== 'flag'), 26]]);
   await tick(0.1);
 
   // --- Keep-clear map ---------------------------------------------------------------------------
@@ -77,30 +79,34 @@ export async function buildWorld(plan, field, region, tick = async () => {}) {
   const zones = [];
   const keepClear = (d0, d1, x, half = CLEAR, fade = 14) => zones.push({ d0, d1, x, half, fade });
   for (const l of plan.lips) {
-    if (l.flow) keepClear(l.d - l.len - 16, l.d + 50, lineX, CLEAR, 7); // among the trees, so no more room than it takes
+    if (l.clear) keepClear(l.d - l.len - 14, l.d + 42, lineX, l.clear, 7);
+    else if (l.flow) keepClear(l.d - l.len - 16, l.d + 50, lineX, CLEAR, 7); // among the trees, so no more room than it takes
     else keepClear(l.d - l.len - 34, l.d + 66, () => at(plan.cx, l.d) + l.u, CLEAR + l.w * 0.6);
   }
-  for (const c of plan.cliffs) keepClear(c.d - 26, c.d + 62, (d) => at(plan.cx, d) + c.u * 0.5, CLEAR + 1);
+  for (const c of plan.cliffs) keepClear(c.d - 26, c.d + 62, (d) => at(plan.cx, d) + c.u * 0.5, c.clear ?? CLEAR + 1);
   for (const k of kickers) keepClear(-k.z - k.len - 60, -k.z + (k.mega ? 230 : 130), () => k.x, CLEAR + k.w / 2);
-  for (const r of rails) {
-    const n = r.pts.length / 3 - 1, xa = r.pts[0], za = r.pts[2], xb = r.pts[n * 3], zb = r.pts[n * 3 + 2];
+  rails.forEach((r, i) => {
+    const n = r.pts.length / 3 - 1, xa = r.pts[0], za = r.pts[2], xb = r.pts[n * 3], zb = r.pts[n * 3 + 2], { clear } = plan.rails[i];
     const m = (xb - xa) / (za - zb);
-    keepClear(-za - 8, -zb + 54, (d) => xa + m * (d + za), CLEAR, 6); // and where you come down if you pop off the end
-  }
-  for (const g of gates) keepClear(g.d - 12, g.d + 12, () => g.x, g.w / 2 + 2.2, 5);
+    keepClear(-za - 8, -zb + (clear ? 30 : 54), (d) => xa + m * (d + za), clear ?? CLEAR, 6); // and where you come down if you pop off the end
+  });
+  for (const g of gates) keepClear(g.d - 10, g.d + 10, () => g.x, g.w / 2 + 1, 5);
   for (const s of signs) if (s.kind !== 'flag') keepClear(-s.z - 5, -s.z + 5, () => s.x, 4 + (s.w || 0) / 2, 4);
+  const lamps = plan.lamps || [];
+  for (const l of lamps) keepClear(l.d - 3, l.d + 3, (d) => at(plan.cx, d) + l.u, 3.5, 2);
+  if (groomer) keepClear(-groomer.z - 7, -groomer.z + 7, () => groomer.x, 5.5, 4);
   for (const o of plan.open) keepClear(o.d0, o.d1, (d) => at(plan.cx, d) + o.u, o.half);
   zones.sort((a, b) => a.d0 - b.d0);
   // The lift line and the village are cleared whatever the slope is doing.
   const { lift, village } = plan;
   const reserved = (x, d) => (d > lift.d0 - 14 && d < lift.d1 + 20 && Math.abs(x - lift.at(d)) < lift.clear)
     || village.some((v) => Math.hypot(x - v.x, d - v.d) < v.r);
-  const blocked = (x, d) => {
+  const blocked = (x, d, closer = 0) => {
     if (reserved(x, d)) return true;
     for (const q of zones) {
       if (d < q.d0 - q.fade || d > q.d1 + q.fade) continue;
       const taper = Math.min(sat((d - q.d0 + q.fade) / q.fade), sat((q.d1 + q.fade - d) / q.fade));
-      if (Math.abs(x - q.x(d)) < q.half * taper) return true;
+      if (Math.abs(x - q.x(d)) < (q.half - closer) * taper) return true;
     }
     return false;
   };
@@ -112,14 +118,16 @@ export async function buildWorld(plan, field, region, tick = async () => {}) {
   const posts = new Float32Array([
     ...lift.towers.flatMap((d) => [lift.at(d), terrainAt(lift.at(d), -d), -d, 0.55]),
     ...village.flatMap((v) => [v.x, terrainAt(v.x, -v.d), -v.d, 0.55 * Math.max(v.w, v.l)]),
-    ...signs.flatMap((s) => (s.kind === 'arch' ? legs(s, terrainAt) : [])),
+    ...signs.flatMap((s) => (s.w ? legs(s, terrainAt) : s.kind === 'fork' ? [s.x, s.y, s.z, 0.35] : [])),
+    ...lamps.flatMap((l) => { const x = at(plan.cx, l.d) + l.u; return [x, terrainAt(x, -l.d), -l.d, 0.2]; }), // padded: they shove, they do not kill
+    ...(groomer ? [-2.3, 0, 2.3].flatMap((k) => [groomer.x + Math.sin(groomer.yaw) * k, groomer.y, groomer.z + Math.cos(groomer.yaw) * k, 2.1]) : []),
   ]);
   await tick(1);
 
   return {
     plan, field, region,
     heightAt, terrainAt, normalAt, deckAt, lineX,
-    kickers, rails, gates, signs, trees, rocks, posts,
+    kickers, rails, gates, signs, groomer, trees, rocks, posts,
     treesNear: near(trees), rocksNear: near(rocks),
   };
 }
@@ -148,6 +156,16 @@ function legs({ x, z, yaw, w }, terrainAt) {
     const lx = x + side * Math.cos(yaw) * w / 2, lz = z - side * Math.sin(yaw) * w / 2;
     return [lx, terrainAt(lx, lz), lz, 0.35];
   });
+}
+// The groomer stands where last night's shift ended: at the edge of the park, on the side the lift does not take. `away` lists what it
+// must not stand next to, with how far off that is.
+function parkGroomer({ at, cx, W, groom, lift, marks }, terrainAt, away) {
+  for (let d = marks.park + 16; d < marks.finish - 120; d += 4) {
+    if (at(groom, d) < 0.9) continue;
+    const side = at(cx, d) > lift.at(d) ? 1 : -1, x = at(cx, d) + side * (at(W, d) - 9), z = -d;
+    if (away.every(([things, far]) => things.every((o) => Math.hypot(o.x - x, o.z - z) > far))) return { x, y: terrainAt(x, z), z, yaw: side * 0.55 };
+  }
+  return null;
 }
 
 // --- The crevasse --------------------------------------------------------------------------------
@@ -269,7 +287,7 @@ async function plantTrees({ plan, terrainAt, steepness, blocked, reserved, lineX
   const data = new Float32Array(TREES_MAX * 8);
   let n = 0;
 
-  const plant = (x, z, y, open, slope) => {
+  const plant = (x, z, y, open, slope, old = 0) => {
     if (n >= TREES_MAX) return;
     const high = smooth(treeline - 210, treeline + 10, y); // 1 at the treeline: stunted, wind-dead
     const stand = N.fbm(x / 70 + 5, z / 70, 2);            // whole stands share a character
@@ -278,23 +296,31 @@ async function plantTrees({ plan, terrainAt, steepness, blocked, reserved, lineX
     if (k < lerp(0.012, 0.13, high)) { v = TREE.SNAG; h = r.range(5, 9); }
     else if (k < 0.13 + open * 0.16 + high * 0.14) { v = TREE.SAPLING; h = r.range(2, 4.5); }
     else {
-      const m = r() + stand * 0.9 - high * 0.35;
-      if (m > 0.6) { v = TREE.TALL; h = r.range(13, 20); }
+      const m = r() + stand * 0.9 - high * 0.35 + old * 0.35;
+      if (m > 0.6) { v = TREE.TALL; h = r.range(13, 20) + (old && old * r.range(1, 6)); }
       else if (m > 0.24) { v = TREE.LADEN; h = r.range(8, 13); }
       else { v = TREE.FIR; h = r.range(9, 15); }
       h = Math.max(h * lerp(1, 0.86, high), [13, 8, 9][v]);
     }
+    put(x, y, z, h, v, slope);
+  };
+  const put = (x, y, z, h, v, slope) => {
     const o = n++ * 8;
     data[o] = x; data[o + 1] = y - 0.12 - slope * trunkRadius(h); data[o + 2] = z;
     data[o + 3] = h; data[o + 4] = r() * TAU; data[o + 5] = v; data[o + 6] = r();
     data[o + 7] = Math.pow(r(), 2.2) * (v === TREE.SNAG ? 0.2 : 0.07);
   };
 
+  // The great trees first: they stand where the course wants them, right beside the gates, and the rest keep out of their way.
+  const giants = plan.giants.map(({ d, u, h }) => ({ x: at(plan.cx, d) + u, d, h })).filter((g) => !blocked(g.x, g.d, 0.6));
+  for (const { x, d, h } of giants) put(x, terrainAt(x, -d), -d, h, TREE.TALL, Math.min(steepness(x, -d, 1.5), 1));
+  const crowded = (x, d) => giants.some((g) => Math.abs(g.d - d) < 3.4 && Math.hypot(g.x - x, g.d - d) < 3.4);
+
   // The run and its walls, on a 5 m grid thinned by a density field.
   const CELL = 5;
   let rows = 0;
   for (let d = D0 + 8; d < 3955; d += CELL) {
-    const c = at(plan.cx, d), w = at(plan.W, d), dIn = at(plan.treeIn, d), dOut = at(plan.treeOut, d);
+    const c = at(plan.cx, d), w = at(plan.W, d), dIn = at(plan.treeIn, d), dOut = at(plan.treeOut, d), old = at(plan.old, d), lane = at(plan.room, d);
     if (dIn + dOut > 0.01) for (let gx = -MAP_EDGE + 1; gx < MAP_EDGE; gx += CELL) {
       const roll = r(), x = gx + r.range(-1.75, 1.75), z = -(d + r.range(-1.75, 1.75));
       const u = x - c, edge = Math.abs(u) - (w + N.n2(z / 23, u > 0 ? 3 : 90) * 9);
@@ -304,16 +330,16 @@ async function plantTrees({ plan, terrainAt, steepness, blocked, reserved, lineX
         // Tight at the edge of the run, a natural wall, then thinner where nobody will look closely.
         p = dOut * lerp(0.93, 0.36, smooth(26, 72, edge)) * lerp(0.72, 1, clump);
       } else if (dIn > 0) {
-        const off = Math.abs(x - lineX(-z)), room = 6.2 + N.n2(z / 17, 41) * 1.1;
+        const off = Math.abs(x - lineX(-z)), room = lane * (1 + N.n2(z / 17, 41) * 0.177);
         if (off < room) continue;
         open = 1 - clump;
-        p = lerp(0.07, 0.5, clump * clump);
+        p = lerp(lerp(0.07, 0.26, old), 0.5, clump * clump);
         p = lerp(p, 0.95, (1 - smooth(room + 2, room + 6, off)) * 0.95) * dIn; // crowd the line so you just miss them
       } else continue;
-      if (roll > p || blocked(x, -z)) continue;
+      if (roll > p || blocked(x, -z) || crowded(x, -z)) continue;
       const s = steepness(x, z, 1.5);
       if (s > 1.15) continue;
-      plant(x, z, terrainAt(x, z), open, Math.min(s, 1));
+      plant(x, z, terrainAt(x, z), open, Math.min(s, 1), old);
     }
     if ((++rows & 127) === 0) await tick(0.1 + 0.6 * d / 3955);
   }

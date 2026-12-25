@@ -126,7 +126,7 @@ export class Game {
     bus.on('goal', ({ i }) => { this.entry().done[i] = true; this.store.set('levels', this.record); }); // at once: they may never reach the finish
     bus.on('*', (name, e) => { if (this.lessons.on) for (const m of movesIn(name, e)) if (!this.known.includes(m)) { this.known.push(m); this.store.set('moves', this.known); } });
     bus.on('respawn', () => { this.dip = 1; });
-    for (const b of [bus, this.demoBus]) b.on('brush', (e) => this.forest.shake(e.x, e.y, e.z, e.strength));
+    for (const b of [bus, this.demoBus]) b.on('brush', (e) => { if ((e.what || 'tree') === 'tree') this.forest.shake(e.x, e.y, e.z, e.strength); });
     this.taps = [];
     this.still = matchMedia('(prefers-reduced-motion: reduce)'); // then: no shake, no motion blur, no slow motion
     addEventListener('resize', () => { this.sized = false; });
@@ -239,9 +239,11 @@ export class Game {
   // Draw a little of everything while nobody can see it, in a tiny picture. Many drivers build a pipeline only when it is first
   // used, and would otherwise stop for that in the middle of a ride.
   async warm() {
-    const { world: { plan }, view, demo, trails, demoBus } = this, { kickers, rails, gap } = plan, deep = plan.treeIn.indexOf(Math.max(...plan.treeIn)) + D0;
+    const { world: { plan, trees, lineX }, view, demo, trails, demoBus } = this, { kickers, rails, gap } = plan, deep = plan.treeIn.indexOf(Math.max(...plan.treeIn)) + D0;
+    let near = 1e9, tree = -1; // the one closest to the line: trees within arm's reach are drawn in a way of their own
+    for (let o = 0; o < trees.data.length; o += 8) { const d = -trees.data[o + 2], off = Math.abs(trees.data[o] - lineX(d)); if (off < near && d > 20 && d < plan.marks.finish) { near = off; tree = d; } }
     view.resize(160, 90, 1); this.sized = false;
-    for (const d of [0, kickers[0]?.d - 45, rails[0]?.d - 20, deep + 40, gap?.d0 - 60].filter((x) => x >= 0)) {
+    for (const d of [0, kickers[0]?.d - 45, rails[0]?.d - 20, deep + 40, tree - 5, gap?.d0 - 60].filter((x) => x >= 0)) {
       demo.reset(); demo.start(); if (d) demo.respawn(d); this.fresh();
       for (let i = 0; i < 3; i++) {
         demo.step(STILL, 1 / 60); this.moved = 1 / 60;
@@ -489,7 +491,8 @@ export class Game {
     if (view.cond.night) {
       const v = R.speed > 1 ? R.vel : [0, -0.2, -1], h = Math.hypot(v[0], v[2]) || 1, k = this.lampDir ||= [0, -0.3, -1];
       for (let i = 0; i < 3; i++) k[i] = damp(k[i], i === 1 ? clamp(v[1] / h, -0.7, 0.2) - 0.16 : v[i] / h, 5, dt);
-      view.lamp = { pos: [R.pos[0] + R.n[0] * 1.55, R.pos[1] + R.n[1] * 1.55, R.pos[2] + R.n[2] * 1.55], dir: norm(k), power: 5.2 };
+      const { lamps, marks } = this.world.plan, power = lamps ? 1.4 : lerp(5.2, 2.2, smooth(marks.park - 60, marks.park + 10, R.d)); // floodlit from there on: with both, the snow burns white
+      view.lamp = { pos: [R.pos[0] + R.n[0] * 1.55, R.pos[1] + R.n[1] * 1.55, R.pos[2] + R.n[2] * 1.55], dir: norm(k), power };
     } else view.lamp = null;
   }
 }

@@ -23,7 +23,7 @@ const STEER = { left: 1, right: 1, up: 1, down: 1 };
 // Standard gamepad mapping.
 const PAD = { jump: 0, mute: 1, indy: 2, tail: 3, melon: 5, boost: 7, up: 12, down: 13, left: 14, right: 15 };
 const PAD_TAP = [[0, 'confirm'], [9, 'pause'], [8, 'reset'], [4, 'camera']];
-const PAD_MENU = [[0, 'confirm'], [9, 'confirm'], [1, 'back'], [12, 'up'], [13, 'down'], [14, 'left'], [15, 'right']];
+const PAD_MENU = [[0, 'confirm'], [9, 'start'], [1, 'back'], [12, 'up'], [13, 'down'], [14, 'left'], [15, 'right']];
 
 // Keyboard steering: full lock in about a tenth of a second, let go in half that.
 const ATTACK = 9, RELEASE = 17;
@@ -52,7 +52,7 @@ export class Input {
     this.pads = 0;               // connected gamepads; no polling at all until there is one
     this.padHeld = 0;            // button bits last seen
     this.padIgnore = 0;          // buttons still down from a menu: they count again once released
-    this.padNav = { cmd: null, at: 0 };
+    this.padNav = { cmd: null, at: 0, wait: false };
     this.last = performance.now();
     this._menu = null;
     this._device = matchMedia('(hover: none) and (pointer: coarse)').matches ? 'touch' : 'keyboard';
@@ -78,13 +78,14 @@ export class Input {
   get device() { return this._device; }
   set device(d) { if (d !== this._device) { this._device = d; this.onDevice?.(d); } }
 
-  // While a menu is open it receives 'up' 'down' 'left' 'right' 'confirm' 'back' 'moves', and poll() reports a rider doing nothing.
+  // While a menu is open it receives 'up' 'down' 'left' 'right' 'confirm' 'back' 'moves' 'start', and poll() reports a rider doing nothing.
   // Whatever is held when it closes has to be let go first, so choosing "Drop in" with Space does not also jump.
   get menu() { return this._menu; }
   set menu(fn) {
     this.release();
     this._menu = fn;
     this.padIgnore = this.padHeld;
+    this.padNav.wait = true;     // a stick that was still steering has to come to rest before it chooses anything
     if (fn) this._watchPad();
   }
 
@@ -231,8 +232,9 @@ export class Input {
     let cmd = null;
     for (const [i, c] of PAD_MENU) if (fresh & (1 << i)) cmd = c;
     // The stick, and a held direction, repeat like a held key.
-    const x = pad.axes[0] || 0, y = pad.axes[1] || 0;
-    const lean = Math.max(Math.abs(x), Math.abs(y)) < 0.55 ? null : Math.abs(x) > Math.abs(y) ? (x > 0 ? 'right' : 'left') : (y > 0 ? 'down' : 'up');
+    const x = pad.axes[0] || 0, y = pad.axes[1] || 0, far = Math.max(Math.abs(x), Math.abs(y));
+    if (far < 0.4) nav.wait = false;
+    const lean = nav.wait || far < 0.55 ? null : Math.abs(x) > Math.abs(y) ? (x > 0 ? 'right' : 'left') : (y > 0 ? 'down' : 'up');
     if (lean !== nav.cmd) { nav.cmd = lean; nav.at = now + 380; if (lean) cmd = lean; }
     else if (lean && now > nav.at) { nav.at = now + 130; cmd = lean; }
     if (!cmd) return;

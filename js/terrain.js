@@ -276,6 +276,15 @@ export class Terrain {
       const o = Math.min(cells - 1, (j / k) | 0) * cells + Math.min(cells - 1, (i / k) | 0), h = r.H[j * r.w + i];
       if (h < lo[o]) lo[o] = h; if (h > hi[o]) hi[o] = h;
     }
+    // The course is finer than the region. Where it is steep, a cell reaches well past the few heights the coarse map has of it.
+    const { H } = this.field;
+    for (let j = 0; j < MAP_H; j++) {
+      const row = Math.floor((REG_Z0 + D0 + j) / 64) * cells;
+      for (let i = 0; i < MAP_W; i++) {
+        const o = row + Math.floor((X0 + i - REG_X0) / 64), h = H[j * MAP_W + i];
+        if (h < lo[o]) lo[o] = h; if (h > hi[o]) hi[o] = h;
+      }
+    }
     this.mm = [{ n: cells, lo, hi }];
     while (this.mm[this.mm.length - 1].n > 8) {
       const p = this.mm[this.mm.length - 1], m = p.n / 2;

@@ -405,12 +405,20 @@ const SECTIONS = {
 
 // Which grooves belong to which part of the mountain (names from course.js). The song follows the ride down.
 const PLAYLIST = {
+  'Bunny slope': ['fall', 'sunrise', 'fall', 'open'],
   'Summit bowl': ['fall', 'sunrise', 'fall', 'open'],
   'The gully': ['gully', 'sunrise', 'gully', 'open'],
   'Boulder field': ['boulders', 'fall', 'boulders', 'open'],
   Couloir: ['couloir', 'open', 'couloir', 'fall'],
+  'The throat': ['boulders', 'couloir', 'boulders'], // left, right, left between the teeth, then straight down
   Glades: ['glades', 'open', 'fall', 'glades', 'sunrise'],
+  'The creek': ['glades', 'open', 'glades'],
+  Deadfall: ['glades', 'fall', 'glades'],
   'Terrain park': ['sunrise', 'fall', 'open', 'couloir'],
+  'Jib yard': ['couloir', 'fall', 'sunrise', 'open'],
+  'The pipe': ['gully', 'open', 'gully'], // wall to wall, like the gully
+  'Kicker line': ['couloir', 'sunrise', 'fall'],
+  'The big one': ['climb', 'glory'],
   'The gap': ['climb', 'glory'],
   'Home run': ['glory'], // whatever happens there, it is the end of the story
   other: ['fall', 'sunrise', 'glades', 'open', 'sunrise', 'couloir'],
@@ -865,6 +873,18 @@ const RECIPES = {
     p.osc('sine', [[0, f * 1.5], [0.03, f], [0.3, f * 0.5]], [[0, 0], [0.004, 1], [0.1, 0.45], [0.4, 0]]);
     p.noise([[0, 0], [0.004, 0.9], [0.06, 0.25], [0.25, 0]], p.lp([[0, 900], [0.2, 200]], 0.7));
   }) },
+  // A padded pole. Foam gives way slowly, so the blow has no edge: a thump, and the air pressed out of the padding.
+  foam: { variants: 2, ...shot(0.36, (p) => {
+    const f = p.r.range(104, 118), pad = p.lp(1100, 0.5);
+    p.osc('sine', [[0, f * 1.5], [0.05, f], [0.3, f * 0.6]], [[0, 0], [0.008, 0.6], [0.07, 0.3], [0.3, 0]], pad);
+    p.noise([[0, 0], [0.012, 2.8], [0.06, 0.8], [0.34, 0]], p.lp([[0, 1000], [0.18, 300]], 0.6, p.hp(200, 0.5, pad)));
+    p.noise([[0, 0], [0.009, 1.9], [0.05, 0.4], [0.16, 0]], p.bp(430, 0.9, pad));
+  }) },
+  // The wood behind the padding takes the load and says so: stick and slip again, like the boots, but slower and in a thick pole.
+  grunt: { variants: 2, ...shot(0.32, (p) => {
+    const g = p.amp([[0, 0], [0.025, 1], [0.12, 0.5], [0.3, 0]]), saw = (to) => p.osc('sawtooth', [[0, 36], [0.08, 58], [0.3, 38]], 0.8, to);
+    p.body([[305, 8, 0.9], [480, 10, 1], [770, 9, 0.7]], g, saw, p.r.range(0.94, 1.06));
+  }) },
   crack: shot(0.4, (p) => {
     for (const [t, v] of [[0, 1], [0.034, 0.6], [0.09, 0.35]]) {
       p.at = t;
@@ -1140,6 +1160,7 @@ class Band {
     this.voices = []; this.pads = []; this.on = {}; this.visits = {}; this.changes = [];
     this.heat = 0.5; this.cap = 1; this.zone = 'other'; this.turn = 0; this.floating = false; this.touch = 0;
     this.name = null; this.pos = 0; this.t = 0; this.pending = null; this.cutAt = 0; this.past = []; this.began = 0;
+    this.since = 0; this.landed = false; this.back = 0; // when this tune began, was there a big landing yet, where to go on after a jump
     this.still = null; this.dipped = false; // time stands still, or nearly: see `hold` and `dip`
     this.rung = 0; this.proud = 0;          // how far up the stairs the gates have come; when the last horn call is over
     this.onNote = null; // dev tools draw the piano roll from this
@@ -1150,7 +1171,7 @@ class Band {
   }
 
   // ---- Transport ----
-  begin(name, t) { this.name = name; this.sec = SECTIONS[name]; this.pos = 0; this.t = this.began = t; this.enter(); }
+  begin(name, t) { this.name = name; this.sec = SECTIONS[name]; this.pos = 0; this.t = this.began = this.since = t; this.enter(); }
   enter() { this.take = this.visits[this.name] | 0; this.visits[this.name] = this.take + 1; this.cutAt = this.sec.chords.length; }
   // Change section at the next bar line.
   go(name) { this.pending = name === this.name ? null : name; }
@@ -1168,15 +1189,30 @@ class Band {
     this.t += STEP * (this.floating && !this.still ? this.lean() : 1); this.pos++;
     if (this.pos % 16 || this.still) return;
     if (this.pending) { this.jump(this.pending); this.pending = null; }
+    else if (this.floating) { if (this.pos / 16 >= this.sec.chords.length) this.pos = 0; } // what comes next is for the landing to say
     else if (this.pos / 16 >= this.cutAt) this.jump(this.sec.then || this.follow());
   }
   // `drop` remembers that the last section ended in silence, which the next one has to answer with a bang.
-  jump(name) { this.drop = this.sec.gap; this.name = name; this.sec = SECTIONS[name]; this.pos = 0; this.enter(); }
+  jump(name) {
+    if (this.sec.then !== name) this.since = this.t; // a hello and its build-up are one tune
+    this.drop = this.sec.gap; this.name = name; this.sec = SECTIONS[name]; this.pos = 0; this.enter();
+  }
   // What this part of the mountain wants next. A landing asks for something big, and never what is already playing.
   follow(drop) {
     const all = PLAYLIST[this.zone] || PLAYLIST.other;
     for (let i = 0; i < all.length; i++) { const n = all[this.turn++ % all.length]; if (n !== this.name && (!drop || SECTIONS[n].drop)) return n; }
     return drop && !this.sec.drop ? 'fall' : this.name;
+  }
+  // Has the present tune had its say, or may a landing not change it yet? Eight bars, but only three while the run is still waiting
+  // for its first drop. The tune that leads home never has to wait.
+  ripe(t) {
+    const { name, sec, zone } = this, first = !this.landed || sec.lanes; // under a moving filter there is no tune yet to tire of
+    return Math.round((t - this.since) / BAR) >= (first ? 3 : 8) || (name !== 'glory' && !!PLAYLIST[zone]?.includes('glory'));
+  }
+  // Where in the tune the ear is: the pen is always a little ahead of it, and may have turned the page already.
+  get heard() {
+    const now = this.ctx.currentTime, at = this.past.filter((b) => b.t <= now).at(-1);
+    return at && at.pos <= this.pos ? at.pos : this.pos;
   }
   // Next time the music crosses a multiple of `div` sixteenths. The last few beats may have been stretched, so look them up.
   grid(div, after = this.ctx.currentTime + 0.012) {
@@ -1388,8 +1424,10 @@ class Band {
     for (const x of this.changes) if (x.t <= t + 0.001) c = x.c;
     if (t < this.t || !this.sec || this.still) return c || CHORDS.G;
     // Not played yet, so look it up on the page, or on the next one.
-    const bar = Math.floor((this.pos + Math.round((t - this.t) / STEP)) / 16), end = this.pending ? Math.floor(this.pos / 16) + 1 : this.cutAt;
-    return CHORDS[bar < end ? this.sec.chords[bar] : this.coming().chords[bar - end]] || c || CHORDS.G;
+    const { chords } = this.sec, bar = Math.floor((this.pos + Math.round((t - this.t) / STEP)) / 16);
+    if (this.floating) return CHORDS[chords[bar % chords.length]];
+    const end = this.pending ? Math.floor(this.pos / 16) + 1 : this.cutAt;
+    return CHORDS[bar < end ? chords[bar] : this.coming().chords[bar - end]] || c || CHORDS.G;
   }
   // The section after this one, without turning the page.
   coming() { const { turn } = this, name = this.pending || this.sec.then || this.follow(); this.turn = turn; return SECTIONS[name]; }
@@ -1403,6 +1441,8 @@ class Band {
 
   float() {
     const now = this.ctx.currentTime, { mix } = this;
+    // The tune waits below. A phrase that the jump cuts short will start over, one that was nearly done gives way to the next.
+    this.back = Math.round(this.heard / 32) * 32;
     this.floating = true; this.airNote = 0;
     mix.shut(this.lid, now, 0.16); mix.wash.gain.setTargetAtTime(1.6, now, 0.3); mix.hall.decay(7, now, 0.3);
     mix.drums.gain.cancelScheduledValues(now); mix.drums.gain.setTargetAtTime(0.12, now, 0.12);
@@ -1420,14 +1460,20 @@ class Band {
   }
   // The landing is the drop: whatever bar we were in, touchdown is beat one of a new phrase. The ticks have been leaning
   // toward this moment, so there is nearly always one within a blink of it. If not, the snow outranks the click track.
+  // Where jumps come thick and fast, a new tune every time would be a mess, so most landings bring the old one back.
   land({ quality = 'clean' }) {
     if (!this.floating) return;
     const now = this.ctx.currentTime + 0.004, beat = this.grid(2, now), t = beat - now < 0.05 ? beat : now;
-    const next = this.follow(true);
-    this.visits[next] ||= 1; // straight into the full version, tune and all
-    this.rebar(t, next); this.settle(t);
+    const fresh = this.ripe(t) || this.back >= this.cutAt * 16;
+    if (fresh) {
+      const next = this.follow(true);
+      this.visits[next] ||= 1; // straight into the full version, tune and all
+      this.rebar(t, next);
+    } else { this.tear(t); this.pos = this.back; }
+    this.landed = true; this.settle(t);
     this.heat = Math.max(this.heat, quality === 'sketchy' ? 0.5 : 0.72);
     this.play('impact', undefined, t, quality === 'perfect' ? 1 : quality === 'clean' ? 0.8 : 0.5, this.mix.impact, { dear: true });
+    if (!fresh && (this.pos || !this.on.kick)) this.hit('crash', t, 0.9); // the top of a page brings its own
   }
   crash() {
     const now = this.ctx.currentTime;
@@ -1445,10 +1491,9 @@ class Band {
   hold() {
     if (this.still) return;
     this.dipped = false;
-    const now = this.ctx.currentTime, { mix } = this, at = this.past.filter((b) => b.t <= now).at(-1), c = this.chordAt(now);
-    const pos = at && at.pos <= this.pos ? at.pos : 0, glow = this.floating ? [] : this.glow(0.2, 0.3);
+    const now = this.ctx.currentTime, { mix, heard: pos } = this, c = this.chordAt(now), glow = this.floating ? [] : this.glow(0.2, 0.3);
     this.tear(now + 0.25);
-    this.still = { pos, glow };
+    this.still = { pos, glow, from: now };
     mix.brake(now, 0.42); mix.shut(this.lid, now, 0.1);
     for (const m of [c.bass + 12, c.five + 12]) glow.push(this.play('pad', m, now + 0.15, 0.5, mix.breath, { attack: 0.5, dear: true, free: true }));
     this.t = now + 0.5; this.pos = 0;
@@ -1467,7 +1512,8 @@ class Band {
     const now = this.ctx.currentTime, t = now + 0.014, { mix } = this;
     if (this.dipped) this.loosen(now);
     if (!this.still) return;
-    const { pos } = this.still, early = !!this.sec.lanes;
+    const { pos, from } = this.still, early = !!this.sec.lanes;
+    this.since += t - from; this.past.length = 0; // for the tune, too, no time has passed
     if (early && !this.floating) { const next = this.follow(true); this.visits[next] ||= 1; this.rebar(t, next); }
     else { this.tear(t); this.pos = pos - pos % 16; }
     if (this.floating) return; // still in the air: the ticks go on, and the landing will do the rest
@@ -1480,7 +1526,7 @@ class Band {
   start() {
     const t = this.grid(4);
     if (this.floating) this.settle(this.ctx.currentTime, 0.1);
-    this.visits = {}; this.zone = 'other'; this.turn = 0; this.cap = 1; this.rung = 0; this.began = t;
+    this.visits = {}; this.zone = 'other'; this.turn = 0; this.cap = 1; this.rung = 0; this.began = t; this.landed = false;
     this.hush(t); this.rebar(t, 'intro');
   }
   // Back to the menus. A beat that is still going stops at the next one, a quiet page is played to the end of the bar, and then
@@ -1494,14 +1540,17 @@ class Band {
   }
   enterZone(name) {
     if (name === this.zone) return;
-    // Runs that start below the summit are short, so their hello is too.
-    const short = this.zone === 'other' && this.name === 'intro' && this.pos < 16 && !['Summit bowl', 'The gully'].includes(name);
-    this.zone = name; this.turn = 0;
+    // Runs that start below the summit are short, so their hello is too. Only the one at night starts in a park, and it opens with
+    // the darkest groove the park has.
+    const short = this.zone === 'other' && this.name === 'intro' && this.pos < 16 && !['Bunny slope', 'Summit bowl', 'The gully'].includes(name);
+    this.zone = name; this.turn = short && name === 'Terrain park' ? PLAYLIST[name].indexOf('couloir') : 0;
     if (short) { this.rebar(Math.max(this.began, this.ctx.currentTime + 0.004), 'dropin'); return; }
     if (this.sec.then || this.sec.lanes || PLAYLIST[name]?.includes(this.name)) return;
+    // The page may have been turned a moment ago, and nobody has heard the new one yet: then it is not too late for another.
+    if (this.since > this.ctx.currentTime + 0.004) { this.rebar(this.since, this.follow()); return; }
     // Do not sit out a long phrase on the wrong side of the mountain: turn the corner at the next four-bar line. On the home
     // stretch there is no time even for that, so the fill comes now and the next bar is home.
-    const home = name === 'Home run', bar = (this.still ? this.still.pos : this.pos) / 16;
+    const home = name === 'Home run', bar = (this.floating ? this.back : this.still ? this.still.pos : this.pos) / 16;
     this.cutAt = Math.min(this.cutAt, home ? Math.ceil(bar + 0.3) : Math.ceil((bar + 1) / 4) * 4);
     if (home && this.on.snare && this.sec.groove !== 'half') this.fill = FILLS[0];
   }
@@ -1619,6 +1668,8 @@ class Band {
 
 // What each kind of rail sounds like. Kinked rails are tubes too, and a rainbow is a bent box.
 const MADE_OF = { rail: 'steel', kink: 'steel', box: 'box', rainbow: 'box', log: 'log' };
+// The first knock of a crash: what, how loud and how fast. A lift tower, a wall or a parked groomer is as hard as rock, but bigger.
+const KNOCK = { tree: ['crack', 0.7, 0.85], rock: ['clack', 0.7, 0.85], post: ['clack', 1.3, 0.6], ground: ['slap', 0.7, 0.85] };
 
 class Mountain {
   constructor(ctx, mix, bank, band) {
@@ -1771,14 +1822,21 @@ class Mountain {
   gate({ side = 0 }) { this.fire('flag', 0.2, { rate: this.r.range(0.95, 1.2), pan: clamp(side, -1, 1) * 0.7 }); }
   // A knock on wood from the next room. The gate after that is not worth even as much.
   gateMiss(lost) { this.fire('slap', lost ? 0.42 : 0.18, { rate: 0.72, lp: 700 }); }
-  brush({ strength = 0.5 }) {
-    this.fire('branch', 0.4 + 0.6 * sat(strength), { rate: this.r.range(0.9, 1.1), pan: this.r.range(-0.4, 0.4), to: this.mix.far });
+  brush({ strength = 0.5, what }) {
+    const s = sat(strength), rate = this.r.range(0.9, 1.1), pan = this.r.range(-0.4, 0.4), { far } = this.mix;
+    if (what === 'post') { this.fire('clack', 0.3 + 0.4 * s, { rate: rate * KNOCK.post[2], pan, to: far }); return; }
+    if (what !== 'leg') { this.fire('branch', 0.4 + 0.6 * s, { rate, pan, to: far }); return; }
+    // The leg of an arch is padded. A light touch is all foam; the harder the blow, the more of it reaches the pole.
+    this.fire('foam', 0.5 + 1.2 * s, { rate: rate * (1.15 - 0.2 * s), pan: pan / 2 });
+    this.fire('grunt', 1.3 * s * s, { rate, pan: pan / 2, at: 0.04 });
+    this.mix.bow(1 - 0.4 * s, 0.12, 0.12);
   }
   // A tumble is never the same twice: thuds and thrown snow, closer together as the body slows, all of it under a coat of snow.
   crash({ what, impact = 8 }) {
     const { far } = this.mix, w = sat(impact / 18);
     if (what === 'gap') { this.fire('fall', 0.9, { to: far }); return; }
-    this.fire(what === 'tree' ? 'crack' : what === 'rock' ? 'clack' : 'slap', 0.7, { rate: 0.85, to: far });
+    const [knock, loud, rate] = KNOCK[what] || KNOCK.ground;
+    this.fire(knock, loud, { rate, to: far });
     if (what === 'tree') this.fire('branch', 0.8, { to: far, at: 0.05 });
     let t = 0;
     for (let i = 0; i < 5; i++) {

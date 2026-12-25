@@ -5,31 +5,18 @@
 // Sizes are in sign units (`--u` in ui.css), so one set of numbers covers a phone and a cinema display.
 import { rng, clamp, lerp } from './math.js';
 import { stickSteer, stickPitch } from './input.js';
-import { MEDALS } from './tricks.js';
+import { planCourse } from './course.js';
+import { ZONES, levelOf } from './levels.js';
+import { medalFor } from './goals.js';
 import { MOVES, SCENE, moveOf, scene, tile } from './moves.js';
+import { RunMap } from './runmap.js';
+import { h, picture, flag, num, clock, count, units, CODE_COLOUR, GRADE, codeSvg, codeOf, viewOf, bust, medalDisc, tick, ARROW, ARROWS, key, stickCap, LEFT_HAND, ON_ARROWS, ON_PAD, UNDER_THUMB, PUSH,
+  LIGHTS, lamp, POSTER, trail, trailMap } from './plates.js';
 
 const FONTS = 'https://fonts.googleapis.com/css2?family=Anybody:wdth,wght@50..150,800&family=Overpass:wght@600..700&display=swap';
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
 // ---- Small helpers ------------------------------------------------------------------------------
-
-// h('button', 'board yellow', { onclick }, 'Drop in'): strings and nodes are children, plain objects are properties.
-function h(tag, cls, ...kids) {
-  const e = document.createElement(tag);
-  if (cls) e.className = cls;
-  for (const k of kids) {
-    if (k == null) continue;
-    if (k instanceof Node || typeof k === 'string') e.append(k);
-    else for (const key in k) { if (key in e) e[key] = k[key]; else e.setAttribute(key, k[key]); }
-  }
-  return e;
-}
-const picture = (markup) => { const t = document.createElement('template'); t.innerHTML = markup; return t.content.firstChild; };
-const flag = (el, name, on) => { if (on) el.dataset[name] = ''; else delete el.dataset[name]; };
-const num = (n) => String(Math.round(n)).replace(/\B(?=(\d{3})+$)/g, ',');
-const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
-const count = (x) => (Array.isArray(x) ? x.length : x || 0);
-const units = (n) => `calc(${+n.toFixed(2)} * var(--u))`;
 
 // Bars are driven every frame, from strings made once.
 const SCALE_X = Array.from({ length: 101 }, (_, i) => `scaleX(${i / 100})`);
@@ -102,6 +89,7 @@ class Signwriter {
     const now = (v) => (typeof v === 'function' ? v() : v);
     return this.put(el, this.fit(text, now(width), now(size), options));
   }
+  forget(box) { for (const el of box.querySelectorAll('.let')) this.signs.delete(el); }
   repaint() { for (const [el, s] of this.signs) this.paint(el, s.text, s.width, s.size, s.options); }
   recut() { this.em.clear(); this.measure(ALPHABET); this.repaint(); }
 }
@@ -145,6 +133,7 @@ const bump = (el, by = 1.16) => calm.matches || el.animate([{ transform: `scale(
 const CRASH = {
   tree: ['Hit a tree', 'Hold {down} to slow down where they stand close.'],
   rock: ['Hit a rock', 'Steer round it, or jump over it.'],
+  post: ['Hit something solid', 'Steer round it.'], // a lift tower, a building, the groomer, a sign
   gap: ['Fell in the crevasse', 'Hold {boost} on the way in, and let go of {jump} right at the edge.'],
   sideways: ['Landed sideways', 'Let go of the spin a little sooner.'],
   over: ['Flipped too far', 'Let go of the flip a little sooner.'],
@@ -156,83 +145,32 @@ const LANDING = { perfect: 'Perfect landing', clean: 'Clean landing', sketchy: '
 const NEAR = { tree: 'Tree', rock: 'Rock' };
 const CONDITIONS = { dawn: 'First light', bluebird: 'Bluebird', aurora: 'Northern lights' };
 
-// How hard each part of the run is, in the signs used on North American trail maps. They differ in shape as well as colour.
-const CODES = { 'Summit bowl': 'black', Couloir: 'double', Glades: 'blue', 'Terrain park': 'park', 'The gap': 'double', 'Home run': 'green' };
-const CODE_COLOUR = { green: '#23934a', blue: '#1f66ad', black: '#0b211b', double: '#0b211b', park: '#f0741f' };
-const CODE_SHAPE = {
-  green: '<circle cx="20" cy="20" r="16"/>', blue: '<path d="M5 5h30v30H5z"/>', black: '<path d="M20 1l17 19-17 19L3 20z"/>',
-  double: '<path d="M18 1l16 19-16 19L2 20zM50 1l16 19-16 19-16-19z"/>', park: '<ellipse cx="27" cy="20" rx="25" ry="15"/>',
-};
-const CODE_WIDTH = { double: 68, park: 54 };
-const GRADE = { green: 'Easy', blue: 'Medium', black: 'Hard', double: 'Very hard' };
-const codeSvg = (c) => `<svg viewBox="0 0 ${CODE_WIDTH[c] || 40} 40" fill="${CODE_COLOUR[c]}" aria-hidden="true">${CODE_SHAPE[c]}</svg>`;
-const codeSign = (name) => codeSvg(CODES[name] || 'blue');
-
-// The conditions, as enamel pictograms: one ridge under three skies.
-const RIDGE = ['M-4 64 22 34 33 42 53 14 71 40 80 34 112 64Z', 'M-4 64 22 34 20 46 27 52 21 64ZM53 14 49 34 57 41 52 52 60 64H36L45 46ZM80 34 78 47 86 64H72Z'];
-const view = (sky, lit, shade) => `<svg viewBox="0 0 144 64" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${sky}<path fill="${lit}" d="${RIDGE[0]}"/><path fill="${shade}" d="${RIDGE[1]}"/></svg>`;
-const VIEWS = {
-  dawn: view('<path fill="#8fb7dc" d="M0 0h144v64H0z"/><path fill="#ffdf9e" d="M0 28h144v36H0z"/><circle cx="97" cy="35" r="12" fill="#ffc21a"/>', '#f4f8fb', '#86a8d2'),
-  bluebird: view('<path fill="#2f7fd0" d="M0 0h144v64H0z"/><circle cx="98" cy="23" r="8" fill="#f4f8fb"/>', '#f4f8fb', '#a5c8ea'),
-  aurora: view('<path fill="#0d2036" d="M0 0h144v64H0z"/><path fill="#35c987" d="M0 24C26 4 50 28 84 14s44-10 60-4v14c-18-6-38 8-62 8S28 24 0 40z"/>', '#a3bdd2', '#38546f'),
-};
-// The game may name its conditions differently; match on what it calls them.
-const viewOf = (c) => VIEWS[c.id] || (/north|aurora|night/i.test(c.id + c.name) ? VIEWS.aurora : /blue|noon|day/i.test(c.id + c.name) ? VIEWS.bluebird : VIEWS.dawn);
-
-// An outfit, as the rider wears it from the waist up.
-const bust = (o) => `<svg viewBox="0 -1 64 35" aria-hidden="true"><g fill="${o.ink}" stroke="${o.ink}" stroke-width="2.6" stroke-linejoin="round"><path d="M9 35c0-11 6-15.5 16-15.5h14c10 1 16 5.5 16 15.5z"/><path d="M21 14.5C21 6 25.5 2 32 2s11 4 11 12.5l-3 1.5H24z"/></g>
-<path fill="${o.main}" d="M9 34c0-10 6-14.5 16-15.5h14c10 1 16 5.5 16 15.5z"/>
-<path fill="${o.second}" d="M12.5 25.5c2.5-4.5 7-6.5 12.5-7h14c5.5.5 10 2.5 12.5 7z"/><path fill="${o.pack}" d="M21 18.6h4.2V34H21zm17.8 0H43V34h-4.2z"/><path fill="${o.neck}" d="M25.5 13h13v7h-13z"/>
-<path fill="${o.shell}" d="M21 14.5C21 6 25.5 2 32 2s11 4 11 12.5l-3 1.5H24z"/><path fill="${o.shell2}" d="M29.5 2.2 32 2l2.5.2V8h-5z"/><rect fill="${o.ink}" x="22.5" y="8" width="19" height="7.6" rx="3.4"/><rect fill="${o.lensA}" x="24" y="9.3" width="16" height="5" rx="2.3"/></svg>`;
-
-const METAL = { gold: ['#ffc21a', '#c98d00'], silver: ['#d5dfe5', '#8fa1ac'], bronze: ['#d79a63', '#94592a'] };
-function medalDisc(m) {
-  const [face, line] = METAL[m] || ['none', '#c3d9d6'];
-  return `<svg viewBox="0 0 56 56" aria-hidden="true"><circle cx="28" cy="28" r="26" fill="${face}" stroke="${line}" stroke-width="3"/>
-<path fill="${line}" d="M10 38 24 18l6 8 4-5 12 17z"/></svg>`;
+// A goal where there is little room: '15 gates', 'Backflip', '130 km/h'. Three of a kind share the last one's word.
+const ask = (g) => (g.unit === 'points' ? `${num(g.of)} points` : g.unit === 'km/h' ? `${g.of} km/h` : g.unit === 'count' && g.of > 1 ? `${g.of} ${g.short.toLowerCase().replace(' tried', '')}` : g.short);
+const asks = (goals) => goals.map((g, i) => (i < goals.length - 1 && goals.every((o) => o.unit === 'points') ? num(g.of) : ask(g)));
+// How it stands on the way: [its name, how far along].
+function stands({ short, unit, of, at = 0, done, lost }) {
+  if (done || lost) return [short, lost ? 'Next time' : ''];
+  if (unit === 's') return [short, `${clock(Math.max(0, of - at))} left`];
+  return [short, unit === 'count' && of === 1 ? '' : `${num(at)}/${num(of)}${unit === 'km/h' ? ' km/h' : ''}`];
 }
-
-const ARROW = { left: 'M9 0v10L0 5z', right: 'M1 0v10l9-5z', up: 'M0 9h10L5 0z', down: 'M0 1h10L5 10z' };
-const key = (k) => h('kbd', '', ARROW[k] ? picture(`<svg viewBox="0 0 10 10" aria-label="${k} arrow"><path d="${ARROW[k]}"/></svg>`) : k);
-const ARROWS = ['left', 'right', 'up', 'down'];
-// Where each control is. A stick, on a pad or under a thumb, is drawn as one that is pushed that way.
-const LEFT_HAND = { left: 'A', right: 'D', up: 'W', down: 'S', indy: 'J', melon: 'K', mute: 'L', tail: 'I' };
-const ON_ARROWS = { indy: 'Z', melon: 'X', mute: 'C', tail: 'V' };
-const ON_PAD = { jump: 'A', boost: 'RT', indy: 'X', melon: 'RB', mute: 'B', tail: 'Y' };
-const UNDER_THUMB = { jump: 'Jump', boost: 'Boost', indy: 'left', melon: 'down', mute: 'right', tail: 'up' };
-const PUSH = { left: [-4.5, 0, 0], right: [4.5, 0, 180], up: [0, -4.5, 90], down: [0, 4.5, 270] };
-const stickCap = (way) => { const [x, y, turn] = PUSH[way]; return h('kbd', 'stick-cap', picture(`<svg viewBox="-11 -11 22 22" role="img" aria-label="stick ${way}"><circle r="11"/><circle cx="${x}" cy="${y}" r="6"/><path transform="translate(${x} ${y}) rotate(${turn})" d="M2-3.4v6.8L-3.6 0z"/></svg>`)); };
-
-// The landing light, and the signs drivers already know: a round one to go, a triangle to beware, eight corners to stop.
-const LIGHTS = {
-  perfect: { word: 'Perfect', face: '#1c8a48', mark: '#fff', shape: '<circle cx="20" cy="20" r="18"/>', sign: '<path d="M20 7l3.9 8.3 9.1 1.1-6.7 6.2 1.8 9L20 27.2 11.9 31.6l1.8-9L7 16.4l9.1-1.1z"/>' },
-  clean: { word: 'Clean', face: '#1c8a48', mark: '#fff', shape: '<circle cx="20" cy="20" r="18"/>', sign: '<path d="M8.7 21.4l4-4 4.9 4.9L27.6 12l4 4-14 14.2z"/>' },
-  sketchy: { word: 'Sketchy', face: '#ffc21a', mark: '#0b211b', shape: '<path d="M20 5 36 33.5H4z" stroke-width="5" stroke-linejoin="round"/>', sign: '<path d="M17.3 12.5h5.4l-1 11.5h-3.4zM17.3 26.3h5.4v5h-5.4z"/>' },
-  crash: { word: 'Crash', face: '#cf2e24', mark: '#fff', shape: '<path d="M12.5 2h15L38 12.5v15L27.5 38h-15L2 27.5v-15z"/>', sign: '<path d="M10.4 14.2l3.8-3.8L20 16.2l5.8-5.8 3.8 3.8L23.8 20l5.8 5.8-3.8 3.8L20 23.8l-5.8 5.8-3.8-3.8 5.8-5.8z"/>' },
-};
-// On its own a lamp is coloured; on a board of its colour the two change places.
-const lamp = (state, swap) => { const l = LIGHTS[state], [face, mark] = swap ? [l.mark, l.face] : [l.face, l.mark]; return picture(`<svg class="lamp" viewBox="0 0 40 40" data-lamp="${state}" role="img" aria-label="${l.word}"><g fill="${face}" stroke="${face}" stroke-width="0">${l.shape}</g><g fill="${mark}">${l.sign}</g></svg>`); };
-
-// The loading picture: a trail map painted for the wall of a lift station, and the run down it.
-const RUN = 'M905 196C900 236 948 250 940 292S868 338 884 384s74 40 66 88-96 40-92 92 92 34 90 86-104 42-98 96 84 32 100 78';
-const POSTER = 'viewBox="0 0 1600 900" preserveAspectRatio="xMidYMax slice" aria-hidden="true"';
-const trail = `<svg ${POSTER} fill="none" stroke-linecap="round" stroke-linejoin="round">
-<path d="${RUN}" stroke="#0b211b" stroke-width="17"/><path d="${RUN}" stroke="#ffc21a" stroke-width="9"/></svg>`;
-function trailMap() {
-  const r = rng(11), trees = [];
-  for (let i = 0; i < 210; i++) {
-    const y = 560 + 330 * r() ** 0.8, x = r.range(-10, 1610), s = 9 + (y - 540) * 0.075, near = Math.abs(x - (900 + 40 * Math.sin(y / 45)));
-    if (near < 46 + (y - 560) * 0.1 || (y < 690 && r() < 0.45)) continue;
-    trees.push([y, `<path fill="${y > 800 ? '#123c30' : r() < 0.5 ? '#1c5644' : '#2b6b57'}" d="M${x | 0} ${(y - s * 4.2) | 0}l${s | 0} ${(s * 4.4) | 0}h-${(s * 2) | 0}z"/>`]);
-  }
-  trees.sort((a, b) => a[0] - b[0]);
-  return `<svg ${POSTER}>
-<path fill="#8fb7dc" d="M0 0h1600v900H0z"/><path fill="#b9d3e6" d="M0 250h1600v650H0z"/><path fill="#ffdf9e" d="M0 400h1600v500H0z"/><circle cx="1290" cy="380" r="74" fill="#ffc21a"/>
-<path fill="#c9dcea" d="M0 520 130 420l90 60 150-150 120 130 110-70 160 150 340-60 150-120 100 90 110-80 140 160v420H0z"/>
-<path fill="#f4f8fb" d="M0 800 300 610l130 60 190-240 70 40 215-280 95 130 60-40 230 290 90-50 230 260v130H0z"/>
-<path fill="#93b4d9" d="M905 190 690 470l-70-40-190 240-130-60L40 775 330 740l120-60 90 30 130-190 70 50 90-140-20-60zM1060 280l-60 40 60 90-20 80 90 90 40 80 120-10zM1380 520l-90 50 60 70-10 60 120-10z"/>
-<path fill="#dbe7f1" d="M0 800 300 700l260 60 240-90 220 80 200-60 190 60 190-40v190H0z"/>${trees.map((t) => t[1]).join('')}</svg>`;
+// And once the run is over: what was missing.
+function missed({ unit, of, at = 0, lost }, r) {
+  if (unit === 'points') return `${num(of - Math.min(r.score, of))} to go`;
+  if (unit === 's') { const over = Math.max(1, Math.ceil(r.time - of)); return `${over < 60 ? `${over} s` : clock(over)} too slow`; }
+  if (unit === 'km/h') return `${num(at)} km/h`;
+  if (of > 1) return `${num(at)} of ${num(of)}`;
+  return lost ? (count(r.crashes) === 1 ? '1 crash' : `${count(r.crashes)} crashes`) : 'Not yet';
 }
+// From 0 to 1: how close it was.
+function nearly({ unit, of, at = 0, lost }, r) {
+  if (unit === 's') return clamp(1 - (r.time - of) / of * 2, 0, 1);
+  if (unit === 'km/h') return clamp((at / of - 0.5) * 2, 0, 1);
+  if (of > 1) return clamp((unit === 'points' ? r.score : at) / of, 0, 1);
+  return lost && count(r.crashes) === 1 ? 0.8 : 0;
+}
+const low = (text) => text[0].toLowerCase() + text.slice(1), high = (text) => text[0].toUpperCase() + text.slice(1);
+const alike = (goals) => goals.length > 1 && goals.every((g) => g.tip === goals[0].tip);
 
 // ---- Mountain names -----------------------------------------------------------------------------
 
@@ -267,19 +205,22 @@ export class UI {
     Object.assign(this, { root, bus, input });
     root.classList.add('cs');
     this.settings = { quality: 'auto', music: 0.7, effects: 0.8, muted: false, keys: true };
-    this.info = { mountain: '', conditions: [], condition: null, best: 0 };
+    this.info = { mountain: '', conditions: [], condition: null };
     this.fn = () => {};
     this.open = null;            // the menu that has the keys, or null while riding
     this.aside = null;           // 'settings' or 'moves', while one of them covers the menu it was opened from
     this.leaving = [];           // boards on their way down
-    this.opening = [0, 0];       // the middle of what the menu leaves uncovered, -1 to 1 right and up: a place to frame a subject
+    this._deaf(0);
+    // What the menu leaves uncovered, a place to frame a subject: its middle, -1 to 1 right and up, and its height as a part of the page.
+    this.opening = [0, 0, 1];
     this.letters = new Signwriter(root);
     // Cut the lettering again once the real typeface is here. If it never comes, the fallback is already up. (Asked for by name:
     // Safari never fires `loadingdone`.)
-    const recut = () => document.fonts?.load('800 50px Anybody').then((f) => { if (f.length) this.letters.recut(); }, () => {});
+    const recut = () => { if (document.fonts) for (const f of ['800 50px Anybody', '600 16px Overpass', '700 16px Overpass']) document.fonts.load(f).then((got) => { if (!got.length) return; if (/Any/.test(f)) this.letters.recut(); this.map.drawn = 0; this._settle(); }, () => {}); };
     if (!document.querySelector(`link[href="${FONTS}"]`)) document.head.append(h('link', '', { rel: 'stylesheet', href: FONTS, onload: recut })); else recut();
     // Room for lettering on a signpost board, in sign units.
     this.column = () => ({ wide: 440, short: 420, tall: this.room, pane: (this.room - 12) / 2 })[this.form] - 40;
+    this.broad = (half) => ({ wide: 500, short: 460, tall: this.room, pane: half ? (this.room - 12) / 2 : this.room })[this.form]; // on the title, and on the briefing (half)
 
     this._sheets();
     this.rideHud = new Ride(this);
@@ -293,6 +234,7 @@ export class UI {
     input.onDevice = () => this._device();
     root.addEventListener('pointerover', (e) => { if (e.pointerType === 'mouse' && e.target.closest?.('button') !== this._over) { this._over = e.target.closest('button'); if (this._over) this.sound('hover'); } });
     addEventListener('pointerdown', () => flag(root, 'keys', false), { capture: true, passive: true });
+    root.addEventListener('click', (e) => { if (e.isTrusted && performance.now() < this.deaf.clicks) { e.stopPropagation(); e.preventDefault(); } }, { capture: true });
     addEventListener('keydown', (e) => { if (e.key === 'Tab' && this.open) flag(root, 'keys', true); });
     // A pinch or a double tap would zoom the page out from under the thumbs.
     for (const type of ['gesturestart', 'dblclick']) root.addEventListener(type, (e) => e.preventDefault());
@@ -306,6 +248,7 @@ export class UI {
   // ---- Screens ---------------------------------------------------------------------
 
   loading(p, label) {
+    if (this.screen === 'brief' && this.waiting) return this._raising(p, label);
     if (this.screen !== 'loading') {
       this._clear();
       this.screen = 'loading';
@@ -322,34 +265,64 @@ export class UI {
     this.stepDone.data = `${Math.round(p * 100)}%`;
   }
 
-  title({ mountain, seed, conditions, condition, best, settings } = {}) {
-    const info = this.info, first = this.screen !== 'title';
-    if (mountain !== undefined) info.mountain = mountain;
-    if (seed !== undefined) info.seed = seed;
-    if (condition !== undefined) info.condition = condition;
-    if (best !== undefined) info.best = best;
+  // The levels, as the list of runs at the foot of a lift. `level` is the one to ride next.
+  title({ levels, level, settings }) {
+    const from = this.screen;
     if (settings) this.setSettings(settings);
-    if (conditions) this._conditions(conditions);
-    this._pick(info.condition);
-    this.letters.paint(this.nameText, info.mountain || 'Unnamed peak', this.column, () => (this.form === 'short' ? 36 : 44), { max: 138 });
-    this.bestText.replaceChildren(...(info.best ? ['Best score here ', h('b', '', num(info.best))] : ['No score here yet']));
-    if (!first) return;
-    const opening = this.screen === 'loading';
+    this._runs(levels, level);
+    if (from === 'title') return;
+    const opening = from === 'loading', chosen = from === 'brief' && this._run(this.level.id);
     this._clear(opening);
     this.screen = 'title';
     if (opening) {
       const fade = this.painting.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 500, fill: 'forwards' });
       fade.onfinish = () => { this.painting.hidden = true; };
     }
-    this._raise('title', { without: [this.step], keep: opening ? [this.mark] : [] });
-    this._menu(this.sign, this.go);
+    this._raise('title', { keep: opening ? [this.mark] : [] });
+    this._menu(this.sign, chosen || this._run(level));
   }
 
-  ride(plan) {
+  // What a level asks for, with a map of its run. It is up at once: `plan` is null until the mountain stands, then the game calls again.
+  brief({ level, goals = level.goals, plan, conditions, condition, mountain, seed }) {
+    const first = this.screen !== 'brief', other = first || level.id !== this.level.id || seed !== this.seed, free = !level.light;
+    if (conditions) this._conditions(conditions);
+    this._pick(condition);
+    this.waiting = !plan;
+    if (first) this._clear();
+    if (other) {
+      Object.assign(this, { level, seed, eager: false, mountain });
+      this.absent.brief = free ? [] : [this.wild];
+      this.levelCode.innerHTML = codeSvg(level.grade); this.levelNumber.data = level.n;
+      this.letters.paint(this.levelName, level.name, () => this.broad(true) - 112, () => (this.form === 'short' ? 38 : 52), { max: 112 });
+      this.levelAbout.data = `${GRADE[level.grade]}. ${level.about}`;
+      this.letters.paint(this.nameText, mountain || 'Unnamed peak', () => this.broad(true) - 190, () => (this.form === 'short' ? 26 : 30), { max: 120 });
+      this._goals(goals);
+      this.map.show(plan || planCourse(seed, levelOf(level.id)), condition, goals.map((g) => g.move));
+      this._raising(0);
+    }
+    if (plan) { if (this.eager) this.sound('start'); this._raising(1); }
+    if (!first) return this._settle();
+    this.screen = 'brief';
+    this._raise('brief');
+    this._menu(this.sign, this.dropIn);
+    this._deaf(500);
+  }
+
+  // The button of the briefing. Pressed while the mountain is still going up, it says so, and the game drops in when that is done.
+  _raising(p, label = 'Raising the mountain') {
+    const { waiting, eager, dropIn } = this;
+    flag(dropIn, 'wait', waiting); flag(dropIn, 'eager', waiting && eager);
+    dropIn.style.setProperty('--p', p);
+    this.letters.paint(this.dropText, waiting && eager ? 'Dropping in' : 'Drop in', () => this.broad(true) - (this.input.device === 'touch' ? 74 : 150), () => (this.form === 'short' ? 40 : 48), { max: 118 });
+    this.dropNote.data = !waiting ? 'Goals you reach stay ticked' : eager ? 'As soon as the mountain is up' : `${label}, ${Math.round(p * 100)}%`;
+  }
+
+  ride(plan, { level, goals = [] } = {}) {
     this._clear();
     this.screen = 'ride';
+    this.level = level;
     this._menu(null);
-    this.rideHud.start(plan);
+    this.rideHud.start(plan, goals);
     this._device();
   }
 
@@ -361,6 +334,9 @@ export class UI {
     if (show) {
       this.screen = 'pause';
       this.rideHud.el.hidden = true;
+      const { goals } = this.rideHud, reached = goals.filter((g) => g.done).length;
+      this.pauseHead.replaceChildren(h('span', '', this.level?.name || 'This run'), h('b', '', goals.length ? `${reached} of ${goals.length} goals` : ''));
+      this._aims(this.pauseAims, goals, (g) => (g.done ? 'Reached' : stands(g)[1]));
       this._device();
       this._raise('pause');
       this._menu(this.sign, this.resume);
@@ -374,22 +350,26 @@ export class UI {
     }
   }
 
-  // `r` is the data of the `finish` event. `photo` is an image URL, a canvas or an image element.
-  results(r, { best, isNew, photo } = {}) {
+  // `r` is the data of the `finish` event. `photo` is an image URL, a canvas or an image element. What was asked for comes first,
+  // then the one thing to do next, and beside them how the run went.
+  results(r, { best, isNew, photo, goals = [], medal, next, level = this.level } = {}) {
     this._clear();
     this.screen = 'results';
-    const L = this.letters, won = METAL[r.medal] ? r.medal : null;
-    const next = Object.keys(MEDALS).sort((a, b) => MEDALS[a] - MEDALS[b]).find((m) => MEDALS[m] > r.score);
-    if (isNew) this.info.best = r.score; else if (best) this.info.best = best;
+    this.level = level;
+    const L = this.letters, done = goals.filter((g) => g.done).length, left = goals.length - done, grown = goals.some((g) => g.fresh), won = medal || medalFor(done);
 
-    flag(this.total, 'new', isNew);
-    this.total.classList.toggle('yellow', !!isNew);
-    L.paint(this.totalText, num(r.score), this.column, 92, { max: 112 });
-    this.record.replaceChildren(...(isNew ? [`New best on ${this.info.mountain || 'this mountain'}`] : best ? [`Best on ${this.info.mountain || 'this mountain'} `, h('b', '', num(best))] : ['First run on this mountain']));
-    this.medal.replaceChildren(picture(medalDisc(won)), h('div', '',
-      h('strong', 'let', won ? `${won[0].toUpperCase()}${won.slice(1)} medal` : 'No medal'),
-      h('p', '', next ? `${num(MEDALS[next] - r.score)} more for ${next}` : 'There is nothing above it')));
+    // The level, and the medal for the goals reached so far.
+    this.sumCode.innerHTML = codeSvg(level?.grade || 'blue'); this.sumNumber.data = level?.n ?? '';
+    L.paint(this.sumName, level?.name || 'This run', () => this.broad(true) - 190, () => (this.form === 'short' ? 32 : 40), { max: 112 });
+    this.sumLine.data = won ? `${high(won)} medal${left ? `, ${left}\u00a0${left === 1 ? 'goal' : 'goals'} to go for gold` : '. Every goal reached.'}` : 'One goal is enough for bronze';
+    this.sumMedal.replaceChildren(picture(medalDisc(won)));
+    this.plate.classList.toggle('yellow', !left && grown);
+    this._aims(this.sumAims, goals, (g) => (g.fresh ? 'New' : g.done ? 'Reached before' : missed(g, r)));
+    this._onward(r, goals, next, level);
 
+    // How it went.
+    L.paint(this.totalText, num(r.score), this.column, () => (this.form === 'short' ? 50 : 64), { max: 106 });
+    this.record.data = !isNew ? `Your best here is ${num(best)}` : best ? `Your best yet, up from ${num(best)}` : 'Your first score here';
     this.photo.hidden = !photo;
     if (photo) {
       const shot = typeof photo === 'string' ? h('img', '', { src: photo, alt: 'The rider in the air' }) : photo;
@@ -406,7 +386,7 @@ export class UI {
     const list = [...sums.values()].sort((a, b) => b.points - a.points), top = r.bestTrick?.name ? r.bestTrick : null;
     this.bestTrick.hidden = !top;
     if (top) {
-      L.paint(this.bestTrickText, top.name, this.column, 34, { max: 125 });
+      L.paint(this.bestTrickText, top.name, this.column, 30, { max: 115 });
       this.bestTrickPoints.data = num(top.points);
     }
     const landed = count(r.tricks), sum = landed === 1 ? '1 trick landed' : landed ? `${landed} tricks landed` : 'No tricks landed this time';
@@ -420,7 +400,24 @@ export class UI {
     this._more();
     const boards = [...this.resultsEl.querySelectorAll('.board, .go, .photo, .tricks')].filter((b) => !b.closest('[hidden]') && !b.parentElement.closest('.board'));
     boards.forEach((b, i) => slam(b, 60 + i * 45, i ? 0.35 : 0.8, i % 2 ? -1 : 1));
-    this._menu(this.resultsEl, this.again);
+    // Then what is new is stamped on, one after the other, and the medal for it last.
+    const stamps = [...this.sumAims.querySelectorAll('[data-fresh]')];
+    stamps.forEach((b, i) => { for (const part of [b.firstChild, b.querySelector('b')]) slam(part, 700 + i * 320, 2.2, i % 2 ? -1 : 1); this.rideHud.glint(b, 740 + i * 320); });
+    if (grown) slam(this.sumMedal.firstChild, 760 + stamps.length * 320, 2.4, 1);
+    this._menu(this.resultsEl, this.onward);
+    this._deaf(700, 700);
+  }
+
+  // The yellow button: the next level, unless one goal was so close, or nothing was reached yet. Then another go, for a goal it names.
+  _onward(r, goals, next, level) {
+    const open = goals.filter((g) => !g.done).sort((a, b) => nearly(b, r) - nearly(a, r)), done = goals.length - open.length, goal = open[0];
+    const again = !next || (open.length > 0 && (!done || (open.length === 1 && nearly(goal, r) >= 0.6))), retry = goal ? 'Try again' : 'Ride again';
+    const [text, note, name] = again ? [retry, goal ? `For ${medalFor(done + 1)}: ${low(goal.text)}` : 'Every goal here is reached', 'restart'] : [`Next: ${next.name}`, levelOf(next.id).about, 'next'];
+    this.letters.paint(this.onwardText, text, () => this.broad(true) - (this.input.device === 'touch' ? 74 : 150), () => (this.form === 'short' ? 40 : 46), { max: 118 });
+    this.onwardNote.data = note;
+    this.onward.onclick = () => { this.sound(again ? 'start' : 'click'); this.fn(name, 'results'); };
+    const button = (label, action, sound = 'click') => h('button', 'board small', { type: 'button', onclick: () => { this.sound(sound); this.fn(action, 'results'); } }, label);
+    this.others.replaceChildren(...[!again && button(retry, 'restart', 'start'), again && next && button(`Next: ${next.name}`, 'next'), level && !level.light && button('New mountain', 'reroll'), button('All levels', 'quit', 'back')].filter(Boolean));
   }
 
   hide() { this._clear(); this.screen = null; this._menu(null); this._device(); }
@@ -468,22 +465,33 @@ export class UI {
     const learn = (text) => h('button', 'board small learn', { type: 'button', onclick: (e) => this._moves(null, e.currentTarget) }, h('span', '', text), key('H'));
 
     // Title, which is also the loading screen: the wordmark goes up first and stays up.
-    this.mark = mark('h1', 'mark', 'Coldsmoke', cut(96, 74));
+    this.mark = mark('h1', 'mark', 'Coldsmoke', cut(96, 74), undefined, () => (this.form === 'pane' ? this.column() : this.broad() - 40));
     this.stepName = new Text(); this.stepDone = new Text();
     this.step = h('div', 'board snow small step', { role: 'status' }, h('span', '', this.stepName), h('b', '', this.stepDone));
-    this.nameText = h('span', 'let');
-    this.bestText = h('p', 'board small');
-    this.tiles = h('div', 'tiles', { role: 'radiogroup', 'aria-label': 'Conditions' });
-    this.go = go('Drop in', act('start', undefined, 'start'));
-    this.controls = h('dl', 'board keys');
+    this.runs = h('div', 'runs', { role: 'group', 'aria-label': 'Levels' });
     const title = h('section', 'sheet front', { 'aria-label': 'Coldsmoke' }, this.mark, this.step,
-      h('h2', 'board snow name', this.nameText), h('div', 'row here', this.bestText, button('', 'New mountain', act('reroll', 'title'))),
-      gap(), this.tiles, gap(), this.go, gap(), this.controls, h('div', 'row more', learn('Moves'), button('', 'Settings', (e) => this._settings(e))));
+      h('p', 'board snow small rule', 'Every level has three goals. Reach all three for gold.', picture(medalDisc('gold'))), this.runs, gap(),
+      h('div', 'row more', learn('Moves'), button('', 'Settings', (e) => this._settings(e))));
+
+    // The briefing. Free Ride also lets you choose the mountain and the light.
+    this.levelCode = h('span'); this.levelNumber = new Text(); this.levelName = h('span', 'let'); this.levelAbout = new Text();
+    this.nameText = h('span', 'let');
+    this.tiles = h('div', 'tiles', { role: 'radiogroup', 'aria-label': 'Light' });
+    this.wild = h('div', 'wild', h('div', 'row', h('p', 'board snow name', this.nameText), button('', 'New mountain', act('reroll', 'title'))), this.tiles);
+    this.goals = h('div', 'goals', { role: 'group', 'aria-label': 'Goals' });
+    this.map = new RunMap();
+    this.dropText = h('span', 'let'); this.dropNote = new Text(); this.dropKey = h('span', 'cap');
+    this.dropIn = h('button', 'finger go drop', { type: 'button', onclick: () => this._drop() }, h('i'), h('span', 'word', this.dropText, h('span', 'under', this.dropNote)), this.dropKey);
+    const brief = h('section', 'sheet brief', { 'aria-label': 'About this level' },
+      h('h2', 'board plate', h('span', 'code', this.levelCode, h('b', '', this.levelNumber)), h('span', 'what', this.levelName, h('span', 'about', this.levelAbout))),
+      this.wild, this.goals, this.map.el, this.dropIn, h('div', 'row more', button('', 'All levels', act('quit', undefined, 'back')), learn('Moves'), button('', 'Settings', (e) => this._settings(e))));
 
     this.resume = go('Resume', act('resume'));
     this.allControls = h('dl', 'board keys');
-    const pause = h('section', 'sheet halted', { 'aria-label': 'Paused' }, mark('h2', 'mark', 'Paused', cut(74, 60), { max: 120 }), gap(), this.resume, gap(),
-      h('div', 'row more', button('', 'Restart', act('restart', 'pause')), button('', 'Settings', (e) => this._settings(e)), button('', 'Leave the run', act('quit', 'pause', 'back'))), gap(), learn('How to do every move'), this.allControls);
+    this.pauseHead = h('p', 'board snow small tallied'); this.pauseAims = h('div', 'aims', { role: 'group', 'aria-label': 'Goals' });
+    const pause = h('section', 'sheet halted', { 'aria-label': 'Paused' }, mark('h2', 'mark', 'Paused', cut(74, 52), { max: 120 }), gap(), this.resume, gap(), h('div', 'stand', this.pauseHead, this.pauseAims), gap(),
+      h('div', 'row more', button('', 'Restart', act('restart', 'pause')), button('', 'Settings', (e) => this._settings(e)), button('', 'Leave the run', act('quit', 'pause', 'back'))),
+      h('div', 'aid', learn('How to do every move'), this.allControls));
 
     const settings = h('section', 'sheet tuning', { 'aria-label': 'Settings' }, mark('h2', 'mark', 'Settings', cut(74, 60), { max: 120 }), gap(), ...this._options(), gap(), go('Done', () => this._return()));
 
@@ -495,17 +503,21 @@ export class UI {
     this.reload = go('Reload', () => location.reload());
     const error = h('section', 'sheet trouble', { 'aria-label': 'Problem', role: 'alert' }, mark('h1', 'mark red', 'Game stopped', cut(74, 60), { max: 120 }), this.trouble, gap(), this.reload);
 
-    this.sheets = { title, pause, settings, moves, error };
+    this.sheets = { title, brief, pause, settings, moves, error };
+    this.absent = { title: [this.step], brief: [] }; // boards that are not wanted at the moment
     this.sign = h('div', 'sign', h('div', 'post'), ...Object.values(this.sheets));
     this.painting = h('div', 'painting', picture(trailMap()), h('div', 'reveal', h('div', '', picture(trail))));
     this.painting.style.setProperty('--p', 0);
 
     // Results.
-    this.totalText = h('span', 'let');
-    this.total = h('h2', 'board total', this.totalText);
-    this.medal = h('div', 'board medal');
-    this.record = h('p', 'board snow small');
-    this.again = go('Ride again', act('restart', 'results', 'start'));
+    this.sumCode = h('span'); this.sumNumber = new Text(); this.sumName = h('span', 'let'); this.sumLine = new Text(); this.sumMedal = h('span', 'medal');
+    this.plate = h('h2', 'board plate', h('span', 'code', this.sumCode, h('b', '', this.sumNumber)), h('span', 'what', this.sumName, h('span', 'about', this.sumLine)), this.sumMedal);
+    this.sumAims = h('div', 'aims', { role: 'group', 'aria-label': 'Goals' });
+    this.onwardText = h('span', 'let'); this.onwardNote = new Text(); this.onwardKey = h('span', 'cap');
+    this.onward = h('button', 'finger go drop', { type: 'button' }, h('span', 'word', this.onwardText, h('span', 'under', this.onwardNote)), this.onwardKey);
+    this.others = h('div', 'row more');
+    this.totalText = h('span', 'let'); this.record = new Text();
+    this.total = h('div', 'board total', h('p', '', h('span', '', 'Score'), h('span', '', this.record)), this.totalText);
     this.photo = h('figure', 'photo');
     this.facts = h('dl', 'facts');
     this.bestTrickText = h('span', 'let'); this.bestTrickPoints = new Text();
@@ -513,9 +525,9 @@ export class UI {
     // The line that adds them up stays in sight, with an arrow while there are more to scroll to.
     this.tricks = h('ul', 'tricks', { tabIndex: 0, 'aria-label': 'Tricks landed', onscroll: () => this._more() });
     this.resultsEl = h('section', 'results', { 'aria-label': 'Results', hidden: true },
-      h('div', 'head', this.total, this.record, this.medal),
-      this.tally = h('div', 'tally', { onscroll: () => this._more() }, this.photo, this.facts, this.bestTrick, this.tricks),
-      h('div', 'foot', this.again, h('div', 'row more', button('', 'New mountain', act('reroll', 'results')), button('', 'Back to title', act('quit', 'results', 'back')))));
+      h('div', 'head', this.plate, this.sumAims),
+      this.tally = h('div', 'tally', { onscroll: () => this._more() }, this.total, this.bestTrick, this.photo, this.facts, this.tricks),
+      h('div', 'foot', this.onward, this.others));
   }
 
   _options() {
@@ -543,16 +555,52 @@ export class UI {
 
   _conditions(list) {
     this.info.conditions = list.map((c) => (typeof c === 'string' ? { id: c, name: CONDITIONS[c] || c } : { id: c.id, name: c.name || c.label || CONDITIONS[c.id] || c.id }));
-    const choose = (id) => { this._pick(id); this.sound('click'); this.fn('condition', id); };
-    this.tiles.replaceChildren(...this.info.conditions.map((c) => h('button', 'tile', { type: 'button', role: 'radio', value: c.id, onclick: () => choose(c.id) }, picture(viewOf(c)), h('span', '', c.name))));
+    const choose = (id) => { this._pick(id); this.map.paint(id); this.sound('click'); this.fn('condition', id); };
+    this.tiles.replaceChildren(...this.info.conditions.map((c) => h('button', 'tile', { type: 'button', role: 'radio', value: c.id, onclick: () => choose(c.id) }, picture(viewOf(c.id)), h('span', '', c.name))));
   }
   _pick(id) { this.info.condition = id; for (const t of this.tiles.children) t.setAttribute('aria-checked', t.value === id); }
+
+  _run(id) { return [...this.runs.children].find((b) => b.value === id); }
+  _runs(levels, next) {
+    const { letters } = this, begun = levels.some((l) => l.medal || l.best);
+    letters.forget(this.runs);
+    this.runs.replaceChildren(...levels.map((l) => {
+      const up = l.id === next, name = h('span', 'let');
+      letters.paint(name, l.name, () => (up ? { wide: 270, short: 230, tall: this.room - 150, pane: 440 }[this.form] : 226), () => (this.form === 'short' ? (up ? 32 : 21) : up ? 38 : 25), { max: up ? 104 : 92 });
+      return h('button', up ? 'run finger' : 'run board', { type: 'button', value: l.id, onclick: () => { this.sound('click'); this.fn('level', l.id); } },
+        h('span', 'code', picture(codeSvg(l.grade)), h('b', '', String(l.n))),
+        h('span', 'what', name, up ? h('span', 'about', l.about) : null, h('span', 'asks', ...asks(l.goals).map((t, i) => h('span', '', tick(l.goals[i].done && 'done'), t)))),
+        l.medal ? picture(medalDisc(l.medal)) : null, h('span', 'sky', picture(viewOf(l.light))), up ? h('b', 'tab', begun ? 'Next' : 'Start here') : null);
+    }));
+  }
+
+  // The goals of a level, each with how to go about it. Three of the same kind need telling only once.
+  _goals(goals) {
+    const same = alike(goals), show = (g) => h('span', 'tile', picture(tile(g.move)), h('span', '', 'Show me')), open = (g) => ({ type: 'button', onclick: (e) => this._moves(g.move, e.currentTarget) });
+    flag(this.goals, 'same', same);
+    this.goals.replaceChildren(...goals.map((g) => {
+      const lamp = tick(g.done && 'done'), word = (text, more) => h('span', 'word', h('span', 'let', text), h('span', 'tell', more));
+      return same ? h('div', 'board goal', lamp, word(num(g.of), g.unit)) : h('button', 'board goal', open(g), lamp, word(g.text, g.tip), show(g));
+    }), ...(same ? [h('button', 'board goal', open(goals[0]), h('span', 'word', h('span', 'tell', goals[0].tip)), show(goals[0]))] : []));
+  }
+  // The same for somebody in the middle of it, or done with it: how each one stands, and a way to see how the open ones are done.
+  _aims(box, goals, status) {
+    box.replaceChildren(...goals.map((g) => {
+      const state = g.done ? 'done' : g.lost ? 'lost' : 'open', data = { 'data-state': state, ...(g.fresh && { 'data-fresh': '' }) }, kids = [tick(state), h('span', 'let', g.text), h('b', '', status(g))];
+      return g.done ? h('div', 'board aim', data, ...kids) : h('button', 'board aim', { type: 'button', onclick: (e) => this._moves(g.move, e.currentTarget), ...data }, ...kids, h('span', 'show', 'Show me'));
+    }));
+  }
+  _drop() {
+    if (this.waiting) { if (this.eager) return; this.eager = true; this.sound('click'); this._raising(this.dropIn.style.getPropertyValue('--p')); } else this.sound('start');
+    this.fn('start');
+  }
 
   // Settings and moves cover the menu they were opened from, and give it back when they are done.
   _cover(name, opener, first) {
     this.sound('click');
     this._opener = opener;
     this.aside = name;
+    this.resultsEl.hidden = true;
     this._raise(name);
     this._menu(this.sign, first);
   }
@@ -562,7 +610,8 @@ export class UI {
     this.sound('back');
     if (brisk) return this.fn('resume');
     this._shut();
-    this._raise(this.screen, { without: [this.step] });
+    if (this.screen === 'results') { this._lower(); this.resultsEl.hidden = false; return this._menu(this.resultsEl, this._opener); }
+    this._raise(this.screen);
     this._menu(this.sign, this._opener);
   }
   _settings(e) {
@@ -571,7 +620,7 @@ export class UI {
   }
   _moves(id, opener = document.activeElement) {
     if (this.aside === 'moves') return this._return();
-    if (this.aside || !this.sheets[this.screen]) return;
+    if (this.aside || !(this.sheets[this.screen] || this.screen === 'results')) return;
     this._cover('moves', opener, this.book.open(id));
     this.book.centre(true);
   }
@@ -603,16 +652,17 @@ export class UI {
       touch: [[['Left thumb'], 'Up to tuck for speed, down to brake']],
     }[d];
     const fill = (el, list, foot) => el.replaceChildren(...list.flatMap(([k, text]) => [h('dt', '', ...k.map(key)), h('dd', '', text)]), foot ? h('p', '', foot) : '');
-    fill(this.controls, rows, d === 'keyboard' ? (wasd ? 'Arrow keys with Z X C V work too' : 'W A S D with J K L I work too') : null);
     fill(this.allControls, [...rows, ...more]);
+    for (const el of [this.dropKey, this.onwardKey]) el.replaceChildren(...{ keyboard: [key('Enter')], gamepad: [h('kbd', 'round', 'A')], touch: [] }[d]);
   }
 
   // ---- Raising and lowering ---------------------------------------------------------
 
-  _raise(name, { only, without = [], keep = [] } = {}) {
+  _raise(name, { only, keep = [] } = {}) {
+    const without = this.absent[name] || [];
     for (const a of this.leaving) a.cancel();
-    this.sign.hidden = false;
-    flag(this.sign, 'full', name === 'moves');
+    this.sign.hidden = this.sign.inert = false;
+    flag(this.sign, 'full', name === 'moves' || name === 'brief' || name === 'pause'); this.sign.dataset.on = name;
     for (const key in this.sheets) this.sheets[key].hidden = key !== name;
     const parts = [...this.sheets[name].children];
     for (const part of parts) {
@@ -630,19 +680,41 @@ export class UI {
       flag(sheet, 'over', false);
       if (!sheet.hidden && !this.sign.hidden) flag(sheet, 'over', sheet.scrollHeight > sheet.clientHeight + 1);
     }
-    const upright = this.form === 'pane' || this.form === 'tall';
-    if (this.screen === 'results') this.opening = [0, upright ? 0.5 : 0];
-    if (this.screen !== 'title' || this.sheets.title.hidden) return;
-    // Offsets, not client rectangles: the boards may still be in the air.
-    const { sign, mark, go } = this, below = mark.offsetTop + mark.offsetHeight, above = this.nameText.parentNode.offsetTop;
-    // On a short page the controls stand in the far corner, so the room is above them.
-    const lift = this.form === 'short' ? (this.controls.offsetHeight + 14) / this.height : 0;
-    this.opening = upright ? [0, 1 - (2 * sign.offsetTop + below + above) / this.height] : [(sign.offsetLeft + go.offsetLeft + go.offsetWidth) / this.width, lift];
+    if (this.screen === 'results' && !this.aside) this.opening = this._between();
+    if (this.sheets[this.screen]?.hidden !== false) return;
+    const upright = this.form === 'pane' || this.form === 'tall', { sign, width, height } = this;
+    // Offsets, not client rectangles: the boards may still be in the air. In between them is the room; beside them on a page that lies.
+    const under = (el) => sign.offsetTop + el.offsetTop + el.offsetHeight, over = (el) => sign.offsetTop + el.offsetTop, past = (el) => (sign.offsetLeft + el.offsetLeft + el.offsetWidth) / width;
+    const band = (right, from, to) => [right, 1 - (from + to) / height, Math.max(to - from, 0) / height];
+    if (this.screen === 'title') {
+      const rule = this.runs.previousSibling;
+      this.opening = upright ? band(0, under(this.mark), over(rule)) : band(past(this.runs), 0, this.form === 'short' ? over(rule) : height);
+    } else if (this.screen === 'brief') {
+      this.map.place();
+      const top = Math.min(...[this.map.el, this.goals, this.wild].filter((b) => !b.hidden).map(over));
+      this.opening = upright ? band(0, under(this.levelCode.closest('.plate')), top) : band(past(this.goals), 0, over(this.map.el));
+    }
+  }
+
+  // The results: between their two columns, above them in a narrow window, below the left one on a phone on its side. Upright phones have
+  // no room at all, unless there is little to tell.
+  _between() {
+    const { width, height, form, tally, resultsEl } = this, [head, , foot] = resultsEl.children, last = tally.lastElementChild, end = (el) => el.offsetTop + el.offsetHeight;
+    const band = (right, from, to) => [right, 1 - (from + to) / height, (to - from) / height];
+    if (form === 'wide') { // a gap that is higher than it is wide: far enough back for the length of the board to fit in
+      const from = foot.offsetLeft + this.onward.offsetLeft + this.onward.offsetWidth, to = tally.offsetLeft;
+      return [(from + to) / width - 1, 0, clamp((to - from) / height * 1.6, 0.3, 1)];
+    }
+    if (form === 'pane') return band(0, 0, Math.min(head.offsetTop, tally.offsetTop));
+    if (form === 'short') return band(tally.offsetLeft / width - 1, foot.offsetTop + end(this.others), height);
+    const from = tally.offsetTop + Math.min(end(last), tally.clientHeight);
+    return foot.offsetTop - from > height * 0.12 ? band(0, from, foot.offsetTop) : [0, 0, 1];
   }
 
   // Leaving the signpost: every board drops off it, bottom one first.
   _lower() {
     if (this.sign.hidden) return;
+    this.sign.inert = true; // nobody can press a board that is falling off
     const sheet = Object.values(this.sheets).find((s) => !s.hidden), parts = [...sheet.children].filter((p) => !p.hidden && p.className !== 'gap').reverse();
     const drop = calm.matches ? [{ opacity: 1 }, { opacity: 0 }] : [{ transform: 'none' }, { transform: 'translateY(105%)' }];
     const post = this.sign.firstChild.animate(drop, { duration: calm.matches ? 120 : 380, delay: 60, easing: 'cubic-bezier(.6, 0, 1, .7)', fill: 'forwards' });
@@ -656,25 +728,32 @@ export class UI {
     this.resultsEl.hidden = true;
     if (!keepPainting) this.painting.hidden = true;
     this._shut();
-    if (this.screen === 'title' || this.screen === 'pause') { this.open = null; this._lower(); } else if (!keepPainting) this.sign.hidden = true;
+    if (this.screen === 'title' || this.screen === 'brief' || this.screen === 'pause') { this.open = null; this._lower(); } else if (!keepPainting) this.sign.hidden = true;
   }
 
   // ---- Finding your way around with keys or a stick ----------------------------------
+
+  // For a moment after a screen has come up, a press can still be meant for the one before: the other half of a double click, or the thumb
+  // that is still drumming on Jump when the results come up.
+  _deaf(clicks, keys = 0) { const now = performance.now(); this.deaf = { clicks: now + clicks, keys: now + keys }; }
 
   // `el` gets the keys. With null they belong to the ride, and with nothing at all nobody is listening.
   _menu(el, first) {
     this.open = el || null;
     this.first = first;
+    this._deaf(el ? 300 : 0);
     this.input.menu = el === null ? null : (cmd) => { if (this.open) this._nav(cmd); };
     if (first) first.focus({ preventScroll: true });
     else if (this.root.contains(document.activeElement)) document.activeElement.blur();
   }
 
   _nav(cmd) {
+    if (performance.now() < this.deaf.keys) return;
     const at = this.open.contains(document.activeElement) ? document.activeElement : null, seen = 'keys' in this.root.dataset;
     flag(this.root, 'keys', true);
     if (cmd === 'back') return this._back();
     if (cmd === 'moves') return this._moves();
+    if (cmd === 'start') return this.aside ? this._return() : [...this.open.querySelectorAll('.finger')].find((b) => b.getClientRects().length)?.click(); // the yellow one, wherever the ring is
     if (cmd === 'confirm') return (at || this.first)?.click();
     if (!at) return this.first?.focus();
     const across = cmd === 'left' || cmd === 'right', way = cmd === 'right' || cmd === 'down' ? 1 : -1;
@@ -700,6 +779,7 @@ export class UI {
   _back() {
     if (this.aside) return this._return();
     if (this.screen === 'pause') { this.sound('back'); this.fn('resume'); }
+    if (this.screen === 'brief') { this.sound('back'); this.fn('quit'); }
     if (this.screen === 'results') { this.sound('back'); this.fn('quit', 'results'); }
   }
 
@@ -739,7 +819,7 @@ export class UI {
     this.root.dataset.device = this.input.device;
     if (this.thumbs) this.thumbs.show(touch && riding);
     this._explain();
-    this.rideHud?.coach.reword();
+    this.rideHud?.coach.reword(); this.rideHud?.lesson.reword();
     this.rideHud?.hands.label();
     if (this.aside === 'moves') this.book.reword();
   }
@@ -760,8 +840,10 @@ class Ride {
     this.pot = h('div', 'pot', this.mult, this.points, this.timer);
     this.nowBox = h('div', 'now'); this.past = h('div', 'past');
 
-    this.zoneSign = h('div', 'zone', h('div', 'code'), h('div', 'let'));
+    this.zoneCode = h('div', 'code'); this.zoneName = h('div', 'let'); this.zoneTip = h('p');
+    this.zoneSign = h('div', 'zone', this.zoneCode, h('div', '', this.zoneName, this.zoneTip));
     this.dot = h('i'); this.map = h('div', 'place');
+    this.list = h('ul', 'tasks'); this.flags = h('div', 'flags'); this.cheers = h('div', 'cheers');
     this.speed = h('div', 'let'); this.speedText = text(this.speed);
     this.speedBoard = h('div', 'board speed', this.speed, h('span', '', 'km/h'));
     this.level = h('i');
@@ -772,17 +854,18 @@ class Ride {
       return { el, a, b };
     }) }));
     this.coachBox = h('div', 'coach');
-    this.hands = new Hands(ui);
-    this.el = h('div', '', { hidden: true }, h('div', 'hud',
-      h('div', 'earn', this.score, this.pot, this.nowBox, this.past), h('div', 'gantry', this.zoneSign), this.map,
+    this.hands = new Hands(ui); this.lesson = new Lesson(ui);
+    this.el = h('div', '', { hidden: true }, this.lesson.shade, h('div', 'hud',
+      h('div', 'earn', this.score, this.pot, this.nowBox, this.past), h('div', 'gantry', this.zoneSign), this.flags, this.cheers, this.map, this.list,
       h('div', 'motion', this.speedBoard, h('div', 'stake', this.level), this.ready),
-      ...this.nears.flatMap((n) => n.slots.map((s) => s.el)), this.hands.el, this.coachBox));
+      ...this.nears.flatMap((n) => n.slots.map((s) => s.el)), this.hands.el, this.coachBox, this.lesson.el));
     this.coach = new Coach(ui, this.coachBox);
 
     const on = (name, fn) => ui.bus.on(name, (e) => { if (ui.screen === 'ride') fn.call(this, e || {}); });
     on('trick', this.trick); on('land', this.land); on('near', this.near); on('zone', this.zone);
     on('combo', this.comboUp); on('bank', this.bank); on('comboLost', this.lost); on('crash', this.crash);
     on('boostReady', this.boostReady); on('respawn', this.respawn); on('finish', this.finish); on('pop', this.pop);
+    on('progress', this.progress); on('goal', this.goal); on('gate', (e) => this.gate(e, true)); on('gateMiss', (e) => this.gate(e, false)); on('lesson', (e) => this.lesson.hear(e));
     this.reset();
   }
 
@@ -792,14 +875,17 @@ class Ride {
     this.combo = {}; this.emptyPot();
     this.up = null; this.landing = null; this.lastLost = null; this.finale = null; this.airText = '';
     this.x = -99;
-    this.nowBox.replaceChildren(); this.past.replaceChildren();
+    this.run = null; this.quiet = 0; this.cheering = [];
+    for (const box of [this.nowBox, this.past, this.cheers, this.flags]) box.replaceChildren();
     for (const a of this.el.getAnimations({ subtree: true })) a.cancel();
-    this.coach.reset(); this.hands.reset();
+    this.coach.reset(); this.hands.reset(); this.lesson.reset();
   }
 
-  start(plan) {
+  start(plan, goals) {
     this.reset();
     this.drawMap(plan);
+    this.taught = !!plan.lessons?.length;
+    this.setGoals(goals);
     this.el.hidden = false;
     slam(this.score, 80, 0.4, 1);
     slam(this.map, 140, 0.4, -1);
@@ -824,14 +910,62 @@ class Ride {
     this.chain(R.combo);
     this.flight(R);
     this.age(dt);
-    this.coach.update(R, dt);
-    this.hands.update(R, !!this.coach.now);
+    if (!this.taught) this.coach.update(R, dt);
+    this.lesson.update(R, dt);
+    this.hands.update(R, !!this.coach.now, this.lesson.on);
   }
 
   roll(score, dt) {
     const gap = score - this.shown, step = Math.max(Math.abs(gap) * (1 - Math.exp(-9 * dt)), 500 * dt);
     this.shown = calm.matches || Math.abs(gap) <= step ? score : this.shown + Math.sign(gap) * step;
     this.scoreText.data = num(this.shown);
+  }
+
+  // ---- What the level asks for -------------------------------------------------------
+
+  // A list at the edge of the page: large for a moment as you drop in, then out of the way.
+  setGoals(goals) {
+    this.goals = goals.map((g) => { const lamp = h('span', 'lamp'), name = new Text(), at = new Text(), bar = h('i'); return { ...g, lamp, name, count: at, bar, el: h('li', 'board', { 'data-unit': g.unit }, lamp, h('b', '', at), h('span', '', name), bar) }; });
+    this.list.replaceChildren(...this.goals.map((g) => g.el));
+    this.goals.forEach((g) => this.tell(g));
+    this.goals.forEach((g, i) => slam(g.el, 260 + i * 70, 0.4, -1));
+    if (this.taught || calm.matches || this.ui.form === 'tall') return;
+    const transform = this.ui.form === 'short' ? 'scale(1.25)' : 'scale(1.55)';
+    this.list.animate([{ transform }, { transform, offset: 0.92, easing: 'cubic-bezier(.6, 0, .3, 1)' }, { transform: 'none' }], { duration: 4600 });
+  }
+  tell(g) {
+    const state = g.done ? 'done' : g.lost ? 'lost' : 'open', [name, at] = stands(g);
+    if (state !== g.state) { g.state = g.el.dataset.state = state; g.lamp.replaceChildren(tick(state)); }
+    // Three scores: only the next one says how far it is.
+    const waits = state === 'open' && this.goals.some((o) => o !== g && !o.done && o.unit === g.unit && g.unit === 'points' && o.of < g.of);
+    if (g.name.data !== name) g.name.data = name;
+    const count = waits ? num(g.of) : at; if (g.count.data !== count) g.count.data = count;
+    g.bar.style.transform = SCALE_X[state === 'open' && g.of > 1 ? Math.round(clamp(g.at / g.of, 0, 1) * 100) : 0];
+  }
+  progress({ i, at, lost }) {
+    const g = this.goals[i];
+    if (!g || g.done) return;
+    Object.assign(g, { at, lost });
+    this.tell(g);
+    if (g.unit === 'count' || lost) bump(g.el, 1.12);
+  }
+  goal({ i, text, done, of }) {
+    const g = this.goals[i];
+    if (g) { g.done = g.fresh = true; this.goals.forEach((o) => this.tell(o)); bump(g.el, 1.3); }
+    const el = h('div', done === of ? 'board cheer yellow' : 'board cheer', picture(medalDisc(medalFor(done))), h('div', '', h('div', 'let', text), h('p', '', done === of ? 'All goals reached. That is gold!' : `Goal reached, ${done} of ${of}`)));
+    this.cheers.append(el); this.cheering.push({ el, age: 0 });
+    if (this.cheering.length > 2) this.cheering.shift().el.remove();
+    slam(el, 0, 1.1, 1); this.glint(el, 0);
+  }
+
+  // A flag for every gate of the string you are in: green once you are through, red where you were not.
+  gate({ run, i, of }, hit) {
+    if (of < 3) return;
+    if (run !== this.run) { this.run = run; this.flags.replaceChildren(...Array.from({ length: of }, () => h('i'))); slam(this.flags, 0, 0.3, 1); }
+    const f = this.flags.children[i];
+    if (!f) return;
+    f.dataset.hit = hit ? 'yes' : 'no'; bump(f, 1.5);
+    this.quiet = i === of - 1 ? 1.3 : 3;
   }
 
   // ---- The combo pot ---------------------------------------------------------------
@@ -955,12 +1089,10 @@ class Ride {
     const el = h('div', `callout ${kind}`, ...boards);
     this.nowBox.replaceChildren(el);
     this.up = { el, kind, life, age: 0, name };
-    boards.forEach((b, i) => {
-      slam(b, i * 60, power * (i ? 0.75 : 1), i % 2 ? -1 : 1);
-      // A glint on the boards that carry the news.
-      if (/yellow|red/.test(b.className) && !calm.matches) b.animate([{ opacity: 0 }, { opacity: 0.85, offset: 0.35 }, { opacity: 0 }], { duration: 280, delay: i * 60, pseudoElement: '::after' });
-    });
+    boards.forEach((b, i) => { slam(b, i * 60, power * (i ? 0.75 : 1), i % 2 ? -1 : 1); if (/yellow|red/.test(b.className)) this.glint(b, i * 60); });
   }
+  // On the boards that carry the news.
+  glint(b, delay) { if (!calm.matches) b.animate([{ opacity: 0 }, { opacity: 0.85, offset: 0.35 }, { opacity: 0 }], { duration: 280, delay, pseudoElement: '::after' }); }
 
   // The moment has passed. A trick in a running combo leaves a small board behind.
   drop() {
@@ -987,8 +1119,10 @@ class Ride {
   age(dt) {
     if (this.up) { this.up.age += dt; if (this.up.age > this.up.life) this.drop(); }
     if (this.lastLost && (this.lastLost.age += dt) > 1) this.lastLost = null;
+    if (this.quiet && (this.quiet -= dt) <= 0) { this.quiet = 0; this.run = null; fall(this.flags).onfinish = () => { if (this.run === null) this.flags.replaceChildren(); for (const a of this.flags.getAnimations()) a.cancel(); }; }
+    for (const c of this.cheering) if ((c.age += dt) > 3.4) { this.cheering.shift(); fall(c.el).onfinish = () => c.el.remove(); break; }
     if (this.finale && (this.finale.wait -= dt) < 0) {
-      this.post('finish', [...this.cut('Top to bottom', 'yellow'), h('div', 'board line', h('span', '', 'Your time'), h('b', '', clock(this.finale.time)))], 9, 0.8);
+      this.post('finish', [...this.cut('You made it', 'yellow'), h('div', 'board line', h('span', '', 'Your time'), h('b', '', clock(this.finale.time)))], 9, 0.8);
       this.finale = null;
     }
     if (this.landing && (this.landing.wait -= dt) < 0) {
@@ -1022,9 +1156,9 @@ class Ride {
   // Trail signs hang over the way in to each part of the run.
   zone({ name }) {
     if (!name) return;
-    const [code, label] = this.zoneSign.children, tall = this.ui.form === 'tall';
-    code.innerHTML = codeSign(name);
-    label.textContent = name;
+    const tall = this.ui.form === 'tall';
+    this.zoneCode.innerHTML = codeSvg(codeOf(name));
+    this.zoneName.textContent = name; this.zoneTip.textContent = ZONES[name]?.tip || '';
     for (const a of this.zoneSign.getAnimations()) a.cancel();
     const away = tall ? 'translateX(110%)' : 'translateY(-105%)', past = tall ? 'translateX(-3%)' : 'translateY(7%)';
     this.zoneSign.animate(calm.matches ? [{ opacity: 0 }, { opacity: 1, offset: 0.08 }, { opacity: 1, offset: 0.92 }, { opacity: 0 }] : [
@@ -1033,7 +1167,7 @@ class Ride {
       { opacity: 1, transform: 'none', offset: 0.14 },
       { opacity: 1, transform: 'none', offset: 0.93, easing: 'cubic-bezier(.6, 0, 1, .6)' },
       { opacity: 1, transform: away },
-    ], { duration: 2900 });
+    ], { duration: 3800 });
   }
 
   boostReady() {
@@ -1056,7 +1190,7 @@ class Ride {
       const k = Math.max(2, Math.ceil((b - a) / end * n)), spot = (d) => `${(d / end * W).toFixed(1)} ${(at(d) + dy).toFixed(1)}`;
       return 'M' + Array.from({ length: k + 1 }, (_, i) => spot(lerp(a, b, i / k))).join('L');
     };
-    const parts = plan.zones.map((z) => [clamp(z.d0, 0, end), clamp(z.d1, 0, end), CODE_COLOUR[CODES[z.name] || 'blue']]).filter(([a, b]) => b > a);
+    const parts = plan.zones.map((z) => [clamp(z.d0, 0, end), clamp(z.d1, 0, end), CODE_COLOUR[codeOf(z.name)]]).filter(([a, b]) => b > a);
     this.map.replaceChildren(picture(`<svg viewBox="0 0 ${W} ${H + foot}" aria-hidden="true"><path fill="#123c30" d="${line(0, end)}V${H + foot}H0z"/>
 <path d="${line(0, end, 4.5)}" fill="none" stroke="#f4f8fb" stroke-width="9"/>${parts.map(([a, b, c]) => `<path d="${line(a, b, 4.5)}" fill="none" stroke="${c}" stroke-width="4"/>`).join('')}</svg>`), this.dot);
   }
@@ -1127,6 +1261,74 @@ class Coach {
   }
 }
 
+// ---- Lessons -------------------------------------------------------------------------------------------
+
+// First Tracks says one thing at a time: what is coming, what to press, when to let go. For each move and each state of its lesson
+// there is a line in large letters and one below it. {way} is the side to lean to, 'free' is after the key has been let go.
+const PUSHES = { keyboard: 'Hold', gamepad: 'Push', touch: 'Slide' };
+const TEACH = {
+  steer: { name: 'Steer', next: ['Gates ahead', 'Ride between the poles'], now: ['[push] {way}', 'Turn towards the gate'], hold: ['Let go', 'You are lined up'], done: 'You can steer' },
+  jump: { name: 'Jump', next: ['A bump ahead', 'Get ready for {jump}'], now: ['Hold {jump}', 'Crouch before the edge'], hold: ['Keep holding', 'Let go at the edge'], free: ['Up you go', ''], release: ['Let go!', ''], done: 'You can jump' },
+  spin: { name: 'Spin', next: ['A ramp ahead', 'Ride straight over it'], now: ['[push] {left} or {right}', 'You turn for as long as you hold'], hold: ['Keep holding', 'A star means: let go'], free: ['Now land it', 'The board comes round by itself'], release: ['Let go!', 'The star is a perfect landing'], done: 'You can spin' },
+  flip: { name: 'Backflip', next: ['A big ramp ahead', 'Ride straight over it'], now: ['[push] {down}', 'Lean back and round you go'], hold: ['Keep holding', 'A star means: let go'], free: ['Now land it', 'The board comes round by itself'], release: ['Let go!', 'The star is a perfect landing'], done: 'You can flip' },
+  grab: { name: 'Grab', next: ['Another ramp', 'Grab the board while you fly'], now: ['Hold {indy}', { keyboard: '{melon} {mute} {tail} are other grabs', gamepad: '{tail} {mute} {melon} are other grabs', touch: 'Slide it to pick another grab' }], hold: ['Keep holding', 'Let go before you land'], free: ['Now land it', ''], release: ['Let go!', 'Here comes the snow'], done: 'You can grab' },
+  grind: { name: 'Rail', next: ['Rails ahead', 'Ride onto the end of one'], now: ['[push] {way}', 'Line up with the rail'], hold: ['Straight on', 'You are lined up'], on: ['You are on it', 'Ride it to the end'], done: 'You can ride rails' },
+};
+class Lesson {
+  constructor(ui) {
+    this.ui = ui;
+    this.count = new Text(); this.name = new Text();
+    this.line = h('div', 'let'); this.more = h('p'); this.lamps = h('div', 'lamps', ...Object.keys(LIGHTS).map((k) => lamp(k)));
+    this.board = h('div', 'board', h('div', 'which', h('span', '', this.count), h('b', '', this.name)), h('div', 'say', this.line, this.more), this.lamps);
+    // Like the boards on a sharp bend: this way.
+    this.bend = h('div', 'bend', h('i'), h('i'), h('i'));
+    this.el = h('div', 'lesson', this.board); this.shade = h('div', 'shade', this.bend);
+    this.reset();
+  }
+  reset() { this.on = false; flag(this.ui.root, 'lesson', false); this.id = this.state = this.said = null; this.board.hidden = true; for (const a of this.board.getAnimations()) a.cancel(); this.point(null); }
+
+  hear({ id, n, of, state, way }) {
+    const fresh = !this.on;
+    this.on = !!state; flag(this.ui.root, 'lesson', this.on);
+    if (!state) { this.said = null; this.point(null); fall(this.board).onfinish = (e) => { if (!this.on) this.board.hidden = true; e.target.cancel(); }; return; }
+    Object.assign(this, { id, state, way: way === 'back' ? 'down' : way });
+    this.count.data = `${n} of ${of}`; this.name.data = TEACH[id].name;
+    this.board.hidden = false;
+    if (fresh) { for (const a of this.board.getAnimations()) a.cancel(); slam(this.board, 0, 0.5, 1); }
+    this.say();
+  }
+
+  // 'hold' also comes when the key is up again, and a rail is lined up with before it is ridden: look at the hands and the board.
+  update(R) {
+    if (!this.on) return;
+    const k = this.ui.input.out, held = { jump: k.jump, spin: Math.abs(k.steer) > 0.3, flip: Math.abs(k.pitch) > 0.3, grab: !!k.grab }[this.id];
+    const part = this.state !== 'hold' ? this.state : this.id === 'grind' ? (R.mode === 'grind' ? 'on' : 'hold') : held === false ? 'free' : 'hold';
+    if (part !== this.part) { this.part = part; this.say(); }
+    // At the start of a turn the light still shows a star, for a landing without any. Here a star means let go, so it waits until that is due.
+    const lit = (this.id === 'spin' || this.id === 'flip') && R.mode === 'air' && ['hold', 'release'].includes(this.state), light = !lit ? null : this.part === 'hold' && R.air.now === 'perfect' ? 'soon' : R.air.now;
+    if (light !== this.light) { this.light = light; this.lamps.dataset.now = light || 'none'; }
+  }
+
+  say(again) {
+    const { ui, id, state, way } = this, { device } = ui.input, part = this.part && state === 'hold' ? this.part : state, said = [id, part, way, device].join();
+    if (said === this.said && !again) return;
+    const first = this.said?.split(',')[1] !== part; this.said = said;
+    const t = TEACH[id], [line, more] = part === 'done' ? ["That's it!", t.done] : part === 'again' ? ['Not quite', 'Another one is coming'] : t[part] || t.hold || t.now;
+    const words = (text) => ui.words((typeof text === 'string' ? text : text[device]).replace('[push]', PUSHES[device]).replace('{way}', `{${way || 'left'}}`)).filter((w) => w !== ' ').map((w) => (typeof w === 'string' ? h('span', '', w.trim()) : w));
+    this.line.replaceChildren(...words(line)); this.more.replaceChildren(...words(more)); this.more.hidden = !more;
+    this.board.dataset.state = part;
+    if (first) bump(this.board, part === 'release' || part === 'now' ? 1.14 : 1.05);
+    this.point(part === 'now' ? { steer: way, grind: way, spin: 'spin', flip: 'down', jump: 'jump', grab: 'grab' }[id] : null, part === 'now' && (id === 'steer' || id === 'grind') ? way : null);
+  }
+  reword() { if (this.on) this.say(true); }
+
+  // While time stands still everything but the one thing to press steps back.
+  point(at, side) {
+    if (at !== this.at) { this.at = at; flag(this.ui.root, 'still', !!at); this.ui.thumbs?.hint(at); }
+    this.shade.dataset.side = side || '';
+  }
+}
+
 // ---- What the keys do right now -----------------------------------------------------------------------
 
 // Laid out the way the hands lie on the keys. Up in the air each key says what it does, a held one lights up, and between the hands
@@ -1181,11 +1383,11 @@ class Hands {
 
   show(what) { if (this.what === what) return; this.what = what; this.el.dataset.show = what; this.ui.thumbs?.aloft(what === 'aloft'); }
 
-  update(R, hushed) {
+  update(R, hushed, taught) {
     const { input, settings } = this.ui, k = input.out, air = R.mode === 'air' ? R.air : null;
     if (input.wasd !== this.wasd || input.device !== this.device) this.label();
     let what = 'none';
-    if (settings.keys !== false) {
+    if (settings.keys !== false && !taught) {
       // In the air only with time to do something. Then it stays until the board is down.
       if (air) what = this.what === 'aloft' || (air.free !== false && air.eta > 0.55) ? 'aloft' : 'none';
       else if (R.mode === 'grind') what = 'rail';
@@ -1408,5 +1610,5 @@ class Thumbs {
   ready() { if (!this.el.hidden) bump(this.pads.boost, 1.2); }
   aloft(up) { flag(this.el, 'aloft', up); }
   lit(bits) { this.ways.forEach((w, i) => flag(w, 'on', bits >> i & 1)); }
-  hint(lesson) { for (const k in this.pads) flag(this.pads[k], 'hint', k === lesson); flag(this.stick, 'hint', lesson === 'steer' || lesson === 'spin'); }
+  hint(at) { for (const k in this.pads) flag(this.pads[k], 'hint', k === at); if (['steer', 'spin', 'left', 'right', 'up', 'down'].includes(at)) this.stick.dataset.hint = at; else delete this.stick.dataset.hint; }
 }

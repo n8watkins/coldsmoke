@@ -14,12 +14,13 @@ const FULL = ['cornice', 'gully', 'lip', 'boulders', 'rollers', 'fork', 'couloir
   { part: 'jump', size: 2 }, 'gap', 'home']; // the whole mountain, for a level that names no parts
 
 // What a part can set about the ground. It holds until a later part says otherwise. W is half the width of the run, wallH and wallW
-// the height and width of its walls, trough the depth of the gully, weave how many metres the easy line swings. The rest are 0 to 1:
-// rock in the walls, lumps in the snow, grooming, trees on the run and beside it, and how much the run winds.
-const GROUND = { W: 34, wallH: -10, wallW: 90, trough: 0, weave: 0, rocky: 0, rough: 0.7, groom: 0, treeIn: 0, treeOut: 0, bend: 0 };
+// the height and width of its walls, trough the depth of the gully and pipe how far from its bottom the walls are steepest, weave how
+// many metres the easy line swings, room how far from it the trees begin. The rest are 0 to 1: rock in the walls, lumps in the snow,
+// grooming, trees on the run and beside it, how old the forest is, and how much the run winds.
+const GROUND = { W: 34, wallH: -10, wallW: 90, trough: 0, pipe: 12.5, weave: 0, room: 6.2, rocky: 0, rough: 0.7, groom: 0, treeIn: 0, treeOut: 0, old: 0, bend: 0 };
 const MARKS = ['chute', 'chuteEnd', 'glade', 'gladeEnd', 'park', 'parkEnd', 'mega', 'finish']; // from the top down
 const JIBS = ['rail', 'box', 'kink', 'rainbow'];
-const PIPE = 12.5; // metres from the bottom of the gully to where its walls are steepest
+const VALLEY = 95; // about how high its floor lies (region.js)
 
 const tan = (deg) => Math.tan(deg * DEG);
 const everyMetre = (f) => Float32Array.from({ length: MAP_H }, (_, i) => f(i + D0));
@@ -44,6 +45,8 @@ class Builder {
     this.d = D0;                                    // where the next part begins
     this.v = 7.5;                                   // how fast somebody is going there who just lets it run
     this.top = 1500;                                // height of the gate
+    this.fallen = 0;                                // metres the run has come down since
+    this.lit = 0;                                   // at night: on which side the last floodlight stands, -1 or 1
     this.angles = new Float32Array(MAP_H);
     this.frames = Object.fromEntries(Object.entries(GROUND).map(([k, v]) => [k, [[D0, v]]]));
     this.easy = [[D0, 0]]; this.bottom = [[D0, 0]]; // [d, u] the easy line and the bottom of the gully pass through
@@ -51,7 +54,7 @@ class Builder {
     this.plan = {
       seed, zones: [], marks: {}, calm: [], treeline: 1070, gap: null, lift: null, village: [], at,
       lips: [], cliffs: [], rollers: [], kickers: [], rails: [], pillows: [], // things to ride
-      boulders: [], scree: [], open: [],                                      // rocks one by one, places strewn with them, lanes without
+      boulders: [], scree: [], open: [], giants: [],                          // rocks one by one, places strewn with them, lanes without, great trees
       gates: [], signs: [], lessons: [],
     };
   }
@@ -63,7 +66,7 @@ class Builder {
       if (this.d < END) this.angles[this.d - D0] = angle;
       // Gravity, friction and drag as in RIDE (physics.js).
       const pull = 10.5 * (Math.sin(a) - grip * Math.cos(a)) - 0.0041 * this.v * this.v;
-      if (this.d >= 0) this.v = Math.sqrt(Math.max(this.v * this.v + 2 * pull / Math.cos(a), 25));
+      if (this.d >= 0) { this.v = Math.sqrt(Math.max(this.v * this.v + 2 * pull / Math.cos(a), 25)); this.fallen += tan(angle); }
     }
     return this.d;
   }
@@ -88,6 +91,7 @@ class Builder {
   // What can only be placed once the run is bent into shape.
   then(fn) { this.later.push(fn); }
 
+  within(name) { const { zones } = this.plan; return zones[zones.length - 1]?.name === name; }
   zone(name, { arch = 0, from = this.d } = {}) {
     const { zones } = this.plan, was = zones[zones.length - 1];
     if (was?.name === name) return;
@@ -99,40 +103,76 @@ class Builder {
   sign(kind, d, u, more) { this.plan.signs.push({ kind, d, u, ...more }); }
   gate(run, d, u, w = 5) { this.plan.gates.push({ d, u, w, run }); }
   rock(d, u, r) { this.plan.boulders.push({ d, u, r }); }
+  giant(d, u, h = this.r.range(21, 27)) { this.plan.giants.push({ d, u, h }); }
   // A wind lip here: the snow swept up into a ramp h high over len metres.
   lip(o) { this.plan.lips.push({ d: this.d, u: 0, len: 14, h: 1, w: 10, ...o }); }
   cliff(o) { this.plan.cliffs.push({ d: this.d, u: 0, w: 25, h: 5, ...o }); }
+  // At night a floodlight beside the run, first on one side and then on the other: one for every place where something happens, and
+  // the dark in between. Each is a cost on weak machines, so a dozen or so have to do for a whole run.
+  lamp(d, side = (this.lit = -this.lit)) {
+    if (this.lit) this.then((plan) => (plan.lamps ||= []).push({ d, u: side * (at(plan.W, d) + 1.2) }));
+  }
+  // A half-pipe of snow. It snakes away from its gates, so riding from one to the next takes you up one wall and then the other.
+  pipe({ gates, beat, swing, deep, slope, w = 5, snake = 0.65 }) {
+    this.shape({ trough: deep }, 44, 30);
+    const run = this.strings++, s = this.r.sign();
+    this.lead(0); this.bottom.push([this.d, 0]); this.gate(run, this.d, 0, w + 1);
+    this.slope(this.secs(beat * 0.9), slope);
+    for (let i = 0; i < gates; i++) {
+      const u = (i % 2 ? -s : s) * swing * (i ? 1 : 0.8);
+      this.lead(u); this.bottom.push([this.d, -u * snake]); this.gate(run, this.d, u, w);
+      this.slope(this.secs(beat), slope);
+    }
+    this.lead(0); this.bottom.push([this.d, 0]);
+    this.shape({ trough: 0 }, 34, 6);
+  }
+  // What has been put down since `from` is where a move can be learned. The stretch is announced three seconds before the first chance,
+  // but not before the last one of the lesson above it has been landed.
+  lesson(id, from) {
+    const { gates, lips, kickers, rails, lessons } = this.plan;
+    const all = ({ steer: gates, grind: rails }[id] || [...lips, ...kickers]).filter((s) => s.d >= from).sort((a, b) => a.d - b.d), first = all[0].d;
+    const d0 = Math.max(first - this.secs(3), (lessons[lessons.length - 1]?.d1 ?? 0) + 4);
+    lessons.push({ id, d0, d1: all[all.length - 1].d + 6 });
+    // You ride in under its name, before anybody has picked a lane: its legs are solid. Not so close to an arch that one hides the other.
+    let d = Math.max(18, first - 48);
+    for (const s of this.plan.signs) if (s.kind === 'arch' && Math.abs(s.d - d) < 45) d = s.d + 45;
+    this.sign('lesson', d, 0, { id, w: 22 });
+  }
+}
+
+// The angle a kicker has to end at to keep somebody in the air for t seconds who leaves it at v m/s and does nothing: over ground that
+// falls away by near for the first few metres and by steep from there.
+function lipFor(t, v, len, near, steep) {
+  const tail = 8;
+  let lip = -12;
+  for (let left = -1; left < 0 && lip < 24; lip += 0.25) {
+    const a = lip * DEG, x = v * Math.cos(a) * t, h = len * (Math.sin(a) + Math.sin(near * DEG)) / 2;
+    left = h + v * Math.sin(a) * t - 5.25 * t * t + Math.min(x, tail) * tan(near) + Math.max(0, x - tail) * tan(steep);
+  }
+  return lip;
 }
 
 // --- The parts -----------------------------------------------------------------------------------
 // c is the run so far. What follows is what a level can ask for, and what it gets if it does not say.
 const PARTS = {
   // The gate stands on a ledge that carries on while the mountain falls away beneath it, and breaks off. Two seconds in you are in the air.
-  cornice(c, { top = 1500, edge = 7.5, steep = 39, land = 46 }) {
+  cornice(c, { top = 1500, edge = 7.5, steep = 39, land = 46, W = 42, wallH = 0, wallW = 90, rocky = 0 }) {
     c.top = top;
     c.zone('Summit bowl', { from: -40 });
-    c.shape({ W: 42, wallH: 0, rough: 0.06 }, 118);
+    c.shape({ W, wallH, wallW, rough: 0.06, rocky }, 118);
     c.slope(108, 14); c.slope(20, 3);
     c.cliff({ d: edge, w: 27, hold: 4 });
     c.slope(land, steep); c.slope(14, 27);
     c.calm(-60);
   },
 
-  // A snaking natural half-pipe. It bends away from the gates, so riding from one to the next takes you up one wall and then the other.
+  // The wind has carved a gully between rocks.
   gully(c, { gates = 7, beat = 1.35, swing = 3.8, deep = 5.5, slope = 15.5 }) {
     c.zone('The gully');
     c.shape({ W: 40, wallH: 20, wallW: 70, rough: 0.35, bend: 0.7 }, 70, 20);
-    c.shape({ trough: deep }, 44, 30);
-    const from = c.d, run = c.strings++, s = c.r.sign();
-    c.lead(0); c.bottom.push([c.d, 0]); c.gate(run, c.d, 0, 6);
-    c.slope(c.secs(beat * 0.9), slope);
-    for (let i = 0; i < gates; i++) {
-      const u = (i % 2 ? -s : s) * swing * (i ? 1 : 0.8);
-      c.lead(u); c.bottom.push([c.d, -u * 0.65]); c.gate(run, c.d, u, 5);
-      c.slope(c.secs(beat), slope);
-    }
-    c.lead(0); c.bottom.push([c.d, 0]);
-    c.shape({ trough: 0, bend: 0 }, 34, 6);
+    const from = c.d;
+    c.pipe({ gates, beat, swing, deep, slope });
+    c.shape({ bend: 0 }, 34, 6);
     for (let d = from + 6; d < c.d - 10; d += c.r.range(9, 15)) c.plan.scree.push({ d0: d, d1: d + 4, u0: 25, u1: 38, n: 2, big: [1.4, 3.8], bits: 2 });
   },
 
@@ -308,30 +348,249 @@ const PARTS = {
     c.then(() => { plan.gap = crevasse(plan, d); });
   },
 
+  // --- a couloir to be afraid of ---
+
+  // The walls come closer from drop to drop, every drop is higher than the one before, and none shows what lies below it. Before the
+  // last drop of `cliffs` the couloir is no wider than a road, with teeth of rock reaching in from both sides.
+  needle(c, { cliffs = [4, 5.2, 6.5], wide = [19, 15, 10.5], steep = 32, run = 1.7, teeth = 5, beat = 1.05 }) {
+    const { r } = c;
+    c.plan.treeline = c.top - 700; // nothing grows on ground like this
+    c.mark('chute');
+    c.zone('Couloir', { arch: 30 });
+    cliffs.forEach((h, i) => {
+      const W = wide[i], last = i === cliffs.length - 1;
+      c.shape({ W, wallH: 62, wallW: 31, rocky: 1, rough: 0.7, bend: 1.7 }, 70, 24);
+      c.slope(c.secs(run), steep);
+      if (last) {
+        c.zone('The throat', { arch: 22 });
+        for (let k = 0, s = r.sign(); k < teeth; k++, s = -s) {
+          const d = c.slope(c.secs(beat), steep), big = r.range(2, 3.2);
+          c.lead(-s * 0.9); c.rock(d, s * (big + r.range(2.7, 3.3)), big);
+        }
+        c.slope(c.secs(0.8), steep);
+      }
+      c.lead(0);
+      c.slope(26, 21);
+      c.cliff({ h, w: W + 9 });
+      c.calm(c.d - 24, c.d + 60);
+      c.slope(7, 21); c.slope(c.secs(2.8), steep + 3); // even up to the edge: were it to bend over before, you would leave the snow too early
+    });
+  },
+
+  // Straight, and steeper than anything above it. At its foot the walls all but close, and right behind that gap the mountain stops.
+  eye(c, { pitch = 3.3, steep = 37, h = 8, gap = 4.2 }) {
+    c.shape({ W: 13, wallH: 66, wallW: 34, bend: 0.4 }, 60, 20);
+    c.slope(c.secs(pitch), steep);
+    c.slope(24, 24);
+    c.shape({ W: gap, wallH: 46, wallW: 17 }, 46, 58);
+    for (const s of [-1, 1]) { const big = c.r.range(2.2, 3); c.rock(c.about(c.d - 8, 1.5), s * (gap + 1.6 + big), big); }
+    c.cliff({ h, w: 24 });
+    c.calm(c.d - 60, c.d + 90);
+    c.shape({ W: 44, wallH: 26, wallW: 60, rocky: 0.5, bend: 0.5 }, 60, -4);
+    c.slope(7, 24); c.slope(c.secs(3), steep - 2); c.slope(24, 27);
+    c.mark('chuteEnd');
+  },
+
+  // --- an old forest ---
+
+  // The gate stands on a logging road along the hill. Its bank falls away into the trees.
+  road(c, { top = 1000, edge = 9.5, steep = 33, land = 20, W = 44, room = 5 }) {
+    c.top = top; c.plan.treeline = top + 400; // it takes shelter to grow this old
+    c.zone('Glades', { from: -40 });
+    c.shape({ W, wallH: 16, wallW: 80, rough: 0.5, room, old: 1, treeIn: 1, treeOut: 1 }, 20);
+    c.mark('glade', 0);
+    c.slope(118, 7); c.slope(13, 4);
+    c.lead(0, edge); c.lead(0, edge + 10);
+    c.cliff({ d: edge, w: 15, hold: 4, clear: 6.5 });
+    for (const s of [-1, 1]) c.giant(c.about(edge + 4, 1), s * c.about(6.6, 0.4));
+    c.slope(land, steep); c.slope(14, 20);
+    c.calm(-60);
+  },
+
+  // Gates between old trees, one to the left and one to the right: each hangs between two giants.
+  wood(c, { gates = 8, beat = 1.7, swing = 3.4, w = 5, loose = 1, room = 4.6, slope = 10.5, bend = 1, clumps = 0.5 }) {
+    const { r } = c, run = c.strings++;
+    let s = r.sign();
+    c.shape({ room, bend, treeIn: 1 }, 40, 10);
+    for (let i = 0; i < gates; i++, s = -s) {
+      const u = s * swing * (i ? r.range(0.75, 1.15) : 0.5);
+      c.lead(u); c.gate(run, c.d, u, w);
+      // The outer one hugs its pole. The inner one leaves room for those who come late from the other side.
+      c.giant(c.d + r.range(0, 2.5), u + s * (w / 2 + 0.45 + loose * r.range(0, 0.7)));
+      if (i % 3 !== 2) c.giant(c.d + r.range(-1, 1), u - s * (w / 2 + 1 + loose * r.range(0.3, 1.2)));
+      // The hill goes down in steps: a short pitch, then a bench to turn on.
+      const next = c.d + c.secs(beat) * r.range(0.95, 1.05);
+      c.slope((next - c.d) * 0.4, slope + 5); c.slope(next - c.d, slope - 2.5);
+      if (r() < clumps) c.plan.pillows.push({ d: next - c.secs(beat) * 0.5, u: r.range(-2, 2), r: r.range(2.6, 3.8), h: r.range(0.38, 0.6) });
+    }
+    c.lead(0);
+  },
+
+  // A lip the wind has built in a small clearing.
+  hop(c, { h = 0.9, len = 11, w = 6.5, slope = 10, steep = 19, run = 1 }) {
+    const from = c.d;
+    c.lead(0); c.slope(c.secs(run), slope);
+    c.lip({ h, len, w, clear: 8.5 });
+    c.slope(6, slope); c.slope(c.secs(1.3), steep); c.slope(c.secs(1), slope);
+    c.lead(0); c.calm(from);
+  },
+
+  // A creek bed under the snow, trees along both its banks.
+  creek(c, { gates = 7, beat = 1.5, swing = 3.4, deep = 3.2, width = 8.5, slope = 11 }) {
+    c.zone('The creek', { arch: 22 });
+    c.shape({ room: 8, pipe: width, bend: 1 }, 40);
+    c.slope(c.secs(1.2), slope);
+    c.pipe({ gates, beat, swing, deep, slope });
+  },
+
+  // Where a storm has been: one fallen trunk after another, and the line goes over them.
+  deadfall(c, { n = 4, beat = 2.4, swing = 2, slope = 11 }) {
+    const { r } = c; let s = r.sign();
+    c.zone('Deadfall', { arch: 22 });
+    c.shape({ room: 5.4, bend: 0.4 }, 40);
+    c.lead(0); c.slope(c.secs(1.3), slope);
+    for (let i = 0; i < n; i++, s = -s) {
+      const d = c.d, u = s * swing, len = r.range(10, 14);
+      c.lead(u, d - 4); c.lead(u, d + len);
+      c.then(({ cx, rails }) => rails.push({ d, u, len, kind: 'log', yaw: (at(cx, d + len) - at(cx, d)) / len, clear: 5.2 }));
+      c.slope(c.secs(beat), slope);
+    }
+    c.lead(0);
+  },
+
+  // --- for beginners: wide, groomed, and nothing on it that hurts ---
+
+  // The gate stands at the edge of a meadow among the trees.
+  meadow(c, { top = 500, W = 30 }) {
+    c.top = top;
+    c.zone('Bunny slope', { from: -40 });
+    c.shape({ W, wallH: 9, wallW: 55, rough: 0.08, groom: 1, treeOut: 0.8 }, 20);
+    c.slope(126, 5); c.slope(26, 13);
+  },
+
+  // Gates to one side and to the other: you have to turn for every one. With `soft` there is one on the way back in between, so that
+  // whoever has made the first is nearly through the second.
+  slalom(c, { gates = 7, soft = false, beat = 2, swing = 4.6, w = 7, slope = 8, W = 30, bend = 0, trees = 0.8, run = 1.6 }) {
+    const string = c.strings++, s = c.r.sign(), swings = soft ? [1, 0.2, -1, -0.2] : [1, -1];
+    c.shape({ W, bend, treeOut: trees }, 50, 10);
+    c.slope(c.secs(run), slope);
+    for (let i = 0; i < gates; i++) { c.gate(string, c.d, s * swing * swings[i % swings.length], w); c.slope(c.secs(beat), slope); }
+    c.shape({ bend: 0 }, 50);
+  },
+
+  // Low wind lips right across the run, far enough apart to get ready for each.
+  bumps(c, { n = 3, beat = 2.5, h = 0.9, len = 11, w = 15, slope = 8, steep = 14, run = 2.1 }) {
+    const from = c.d;
+    c.slope(c.secs(run), slope);
+    for (let i = 0; i < n; i++) { const next = c.d + c.secs(beat); c.lip({ h, len, w }); c.slope(5, slope); c.slope(c.secs(beat * 0.45), steep); c.slope(next - c.d, slope); }
+    c.calm(from);
+  },
+
+  // Kickers given by the seconds they keep somebody in the air who does nothing. The one on the easy line is as wide as a barn door, and
+  // beside it stands a bigger one for those who want more. Each has a gate to line up on.
+  // With `poles: false`, a short `run` and a short `land` they become a line in which every landing is the run-in to the next.
+  ramps(c, { n = 2, air = 1.2, grow = 0, more = 0.35, len = 9, slope = 7.5, steep = 19, run = 2, land = 1.6, W = 42, trees = 0.45, poles = true }) {
+    const { marks } = c.plan, easy = c.strings, hard = easy + 1;
+    if (poles) c.strings += 2;
+    c.shape({ W, wallH: 10, rough: 0.06, groom: 1, treeOut: trees }, 60, 10);
+    if (c.within('Terrain park')) c.mark('park');
+    for (let i = 0, s = c.r.sign(); i < n; i++, s = -s, air += grow) {
+      const from = c.d, d = c.slope(c.secs(run), slope), v = c.v, kick = (t, l) => ({ d, len: l, lip: lipFor(t, v, l, slope, steep) });
+      c.plan.kickers.push({ ...kick(air, len), u: -s * 2, w: 11, tone: 0 }, { ...kick(air + more, len + 2), u: s * 9.5, w: 8, tone: 1 });
+      if (poles) { c.gate(easy, d - len - c.secs(0.9), -s * 2, 8); c.gate(hard, d - len - c.secs(0.9), s * 9.5, 6.5); }
+      c.lamp(d + v * air * 0.4); // it reaches the lip and the landing
+      c.slope(8, slope); c.slope(v * air * land + 6, steep); c.slope(12, 13);
+      c.calm(from);
+    }
+    if (marks.park !== undefined) marks.parkEnd = c.d;
+  },
+
+  // Rows of rails side by side, so close that every line down the hill meets one.
+  yard(c, { rows = 3, lanes = 5, apart = 5.2, len = 16, slope = 9, run = 1.7 }) {
+    const { r } = c, from = c.d, i0 = r.int(0, 3);
+    for (let k = 0; k < rows; k++) {
+      c.slope(c.secs(run), slope);
+      for (let i = 0; i < lanes; i++) {
+        const kind = k === 0 ? 'box' : JIBS[(i0 + i + k) % 4];
+        c.plan.rails.push({ d: c.d + (i % 2 ? 4 : 0), u: (i - (lanes - 1) / 2) * apart, len, kind });
+      }
+      if (k === rows >> 1) c.lamp(c.d + len * 0.4);
+      c.slope(len, slope);
+    }
+    c.slope(12, slope);
+    c.calm(from);
+    c.plan.marks.parkEnd = c.d;
+  },
+
+  // --- a park at night ---
+
+  // The gate stands on top of a start hill, with the lights already on: straight down it and up the first kicker.
+  hill(c, { top = 900, run = 17, steep = 31, W = 30 }) {
+    c.top = top; c.plan.treeline = top + 250; c.lit = 1;
+    c.zone('Terrain park', { from: -40 });
+    c.shape({ W, wallH: 10, wallW: 60, rough: 0.06, groom: 1, treeOut: 1 }, 20);
+    c.slope(120, 6); c.slope(5, 3);
+    c.mark('park', 0);
+    c.slope(run, steep);
+    c.calm(-60);
+  },
+
+  // A half-pipe cut into the park, its walls groomed: up one, jump, come down on it, and up the other.
+  halfpipe(c, { gates = 7, beat = 1.5, swing = 4.6, deep = 5, width = 10.5, slope = 11, snake = 0.3 }) {
+    c.zone('The pipe', { arch: 30 });
+    c.shape({ pipe: width }, 40);
+    const from = c.slope(c.secs(1), slope);
+    c.pipe({ gates, beat, swing, deep, slope, w: 5.5, snake });
+    c.lamp(lerp(from, c.d, 0.25)); c.lamp(lerp(from, c.d, 0.72));
+    c.plan.marks.parkEnd = c.d;
+  },
+
+  // The biggest kicker of the night, alone in the middle and so wide that nobody can miss it.
+  big(c, { air = 2.8, len = 16, w = 19, slope = 9, steep = 29, run = 1.7 }) {
+    const from = c.d;
+    c.lead(0);
+    c.slope(c.secs(run * 0.6), 22); c.slope(c.secs(run * 0.4), slope);
+    c.mark('mega');
+    const { d, v } = c;
+    c.plan.kickers.push({ d, u: 0, w, len, lip: lipFor(air, v, len, slope, steep), tone: 2, mega: true });
+    c.sign('jump', d - 50, c.r.sign() * 15, { what: 'jump' });
+    c.lamp(d - 2); c.lamp(d + v * air * 0.8);
+    c.slope(8, slope); c.slope(v * air * 1.25 + 6, steep); c.slope(16, 19);
+    c.calm(from);
+    c.plan.marks.parkEnd = c.d;
+  },
+
   // One last thing to jump off in front of the crowd, and the finish.
-  home(c, { chalets = 20, beyond = 1.2, lift = null }) {
+  home(c, { chalets = 20, beyond = 1.2, reach = 420, lift = null, last = 1.1 }) {
     const { plan } = c;
     c.zone('Home run', { arch: 34 });
-    c.shape({ rough: 0.08, groom: 1, bend: 0.4, W: 58, wallH: 5, wallW: 70 }, 170);
-    c.slope(28, 14);
-    c.lip({ len: 15, h: 1.1, w: 14 }); c.calm(c.d - 60, c.d + 70);
-    c.slope(8, 14); c.slope(58, 21); c.slope(44, 11); c.slope(38, 7);
+    c.mark('gladeEnd');
+    c.shape({ rough: 0.08, groom: 1, bend: 0.4, W: 58, wallH: 5, wallW: 70 }, 170); c.shape({ treeIn: 0 }, 30);
+    if (last) {
+      c.slope(28, 14);
+      c.lip({ len: 15, h: last, w: 14 }); c.calm(c.d - 60, c.d + 70);
+      c.slope(8, 14); c.slope(c.secs(2.1), 21);
+    }
+    c.slope(c.secs(last ? 1.5 : 1), 11); c.slope(c.secs(last ? 1.1 : 0.7), 7);
     c.shape({ bend: 0 }, 40);
     c.mark('finish');
     c.shape({ treeOut: 0.55 }, 40);
     c.slope(60, 5);
     c.shape({ groom: 0, treeOut: 0.15, rough: 0.4, W: 90, wallH: 0, wallW: 90 }, 300);
     if (beyond > 5) c.slope(40, 2);
-    c.slope(Math.max(END - c.d, 0), beyond);
-    c.then(() => { plan.lift = chairlift(plan, lift ?? plan.marks.park - 46); plan.village = village(plan, chalets); });
+    c.slope(Math.min(Math.max(c.top - c.fallen - VALLEY, 0) / tan(beyond), END - c.d), beyond);
+    c.slope(END - c.d, 0.3);
+    c.then(() => { plan.lift = chairlift(plan, lift ?? Math.min(plan.marks.park - 46, plan.marks.finish - 360)); plan.village = village(plan, chalets, reach); });
   },
 };
 
 export function planCourse(seed, level) {
   const c = new Builder(seed), { plan, r } = c;
   for (const item of level?.course || FULL) {
-    const { part, ...options } = typeof item === 'string' ? { part: item } : item;
+    const { part, zone, teach, ...options } = typeof item === 'string' ? { part: item } : item, from = c.d;
+    if (zone) c.zone(zone, { arch: 34, from: from - (teach ? 62 : 0) }); // room for the sign of the lesson
     PARTS[part](c, options);
+    if (teach) c.lesson(teach, from);
   }
   for (let i = MARKS.length - 1; i >= 0; i--) plan.marks[MARKS[i]] ??= plan.marks[MARKS[i + 1]]; // no such part: both its ends in one place
   if (level) plan.level = level.id;
@@ -426,10 +685,10 @@ function chairlift({ cx, W, marks: { finish } }, la) {
 
 // The village at the foot: a lodge facing the finish and chalets scattered down the valley.
 // Each is { x, d, w (across the ridge), l (along it), floors, yaw, kind, r (keep-clear radius) }.
-function village({ seed, cx, lift, marks: { finish } }, chalets) {
+function village({ seed, cx, lift, marks: { finish } }, chalets, reach) {
   const r = rng(seed * 379 + 5), x = at(cx, finish), list = [{ x: x - lift.side * 66, d: finish + 52, w: 15, l: 30, floors: 3, yaw: lift.side * 0.5, kind: 'lodge', r: 22 }];
   for (let i = 0; i < 400 && list.length <= chalets; i++) {
-    const vd = finish + r.range(28, 420), vx = x + r.sign() * r.range(54, 175), w = r.range(8, 11.5), l = w * r.range(1.1, 1.5), rad = 12 + l * 0.35;
+    const vd = finish + r.range(28, reach), vx = x + r.sign() * r.range(54, 175), w = r.range(8, 11.5), l = w * r.range(1.1, 1.5), rad = 12 + l * 0.35;
     if (Math.abs(vx - lift.at(Math.min(vd, lift.d1))) < 26 && vd < lift.d1 + 34) continue;
     if (list.some((v) => Math.hypot(v.x - vx, v.d - vd) < v.r + rad)) continue;
     list.push({ x: vx, d: vd, w, l, floors: r.int(1, 2), yaw: r.range(-0.7, 0.7) + (r() < 0.4 ? Math.PI / 2 : 0), kind: 'chalet', r: rad });
@@ -460,14 +719,14 @@ export class Heightfield {
 }
 
 // The gully across: hardly rising in the middle, steeper and steeper, then rounded off at the rim. 0 at the bottom, 1 on the shoulder.
-function pipe(q) {
+function bank(q) {
   if (q < 0.8) return Math.pow(q, 2.2);
   return q < 1.26 ? 1 - (1.26 - q) * (1.26 - q) * 1.83 : 1;
 }
 
 // Fill the 1 m course map from the plan, blending into the regional mountain at its edges.
 export async function sculpt(plan, region, tick) {
-  const { P, cx, W, wallH, wallW, rough, still, groom, rocky, trough, bottom } = plan;
+  const { P, cx, W, wallH, wallW, rough, still, groom, rocky, trough, pipe, bottom } = plan;
   const N = new Noise(plan.seed * 31 + 5);
   const H = new Float32Array(MAP_W * MAP_H);
   for (let row = 0; row < MAP_H; row++) {
@@ -481,7 +740,7 @@ export async function sculpt(plan, region, tick) {
       if (k < 1) {
         const side = smooth(0, 1, (au - w) / ww);
         y = p + wh * side + Math.min(au, w + 30) * au * 0.0011 * (1 - gr * 0.55);
-        if (deep > 0) y += deep * pipe(Math.abs(u - bottom[row]) / PIPE);
+        if (deep > 0) y += deep * bank(Math.abs(u - bottom[row]) / pipe[row]);
         const inRun = 1 - smooth(w - 14, w + 24, au);
         const a = ro * lerp(1, calm, inRun);
         y += N.n2(x / 47, z / 47) * 3.4 * a + N.n2(x / 19 + 40, z / 23) * 1.05 * a;

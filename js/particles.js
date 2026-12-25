@@ -426,7 +426,7 @@ export class Particles {
     const E = this.ev, off = [
       bus.on('land', q(1, (e, o) => { E[o + 1] = e.impact ?? 4; E[o + 2] = e.air ?? 0.5; })),
       bus.on('crash', q(2, (e, o) => { E[o + 1] = e.impact ?? 8; })),
-      bus.on('brush', q(3, (e, o) => { E[o + 1] = e.x; E[o + 2] = e.y; E[o + 3] = e.z; E[o + 4] = e.strength ?? 0.6; })),
+      bus.on('brush', q(3, (e, o) => { E[o + 1] = e.x; E[o + 2] = e.y; E[o + 3] = e.z; E[o + 4] = (e.strength ?? 0.6) * ((e.what || 'tree') === 'tree' ? 1 : 0.25); })),
       bus.on('takeoff', q(4, (e, o) => { E[o + 1] = e.speed ?? 12; E[o + 2] = e.big ? 1 : 0; })),
       bus.on('pop', q(5, (e, o) => { E[o + 1] = e.power ?? 0.5; })),
       bus.on('grindStart', q(6, () => {})), bus.on('grindEnd', q(7, () => {})),
@@ -626,7 +626,7 @@ export class Particles {
   // Where snow flies off the skyline: the great summits all round, and the crests that wall in the top of the run.
   survey(world, view) {
     this.mapped = world; this.flagN = 0; this.open = stretches(world, 'Summit bowl', 'The gully', 'Boulder field'); const B = this.flags, reg = view.terrain && view.terrain.region, keep = this.q.rate < 0.5 ? 0.5 : 1;
-    const add = (x, y, z, L, r0, r1, rise, speed, a, den, wx = ALOFT[0], wz = ALOFT[1]) => { if (this.flagN >= FLAGS) return; const o = this.flagN++ * FS; B[o] = x; B[o + 1] = y; B[o + 2] = z; B[o + 3] = L; B[o + 4] = r0; B[o + 5] = r1; B[o + 6] = rise; B[o + 7] = speed / L; B[o + 8] = a; B[o + 9] = rnd(); B[o + 10] = wx; B[o + 11] = wz; B[o + 12] = den; };
+    const add = (x, y, z, L, r0, r1, rise, speed, a, den, wx = ALOFT[0], wz = ALOFT[1], at = rnd()) => { if (this.flagN >= FLAGS) return; const o = this.flagN++ * FS; B[o] = x; B[o + 1] = y; B[o + 2] = z; B[o + 3] = L; B[o + 4] = r0; B[o + 5] = r1; B[o + 6] = rise; B[o + 7] = speed / L; B[o + 8] = a; B[o + 9] = at; B[o + 10] = wx; B[o + 11] = wz; B[o + 12] = den; };
     if (reg) {
       const { H, w, h, cell } = reg, s = Math.max(1, Math.round(110 / cell)), tops = [];
       for (let k = 2 * s; k < h - 2 * s; k += s) for (let i = 2 * s; i < w - 2 * s; i += s) {
@@ -637,7 +637,8 @@ export class Particles {
         tops.push([reg.x0 + (m % w) * cell, H[m], reg.z0 - ((m / w) | 0) * cell]);
       }
       tops.sort((a, b) => b[1] - a[1]);
-      for (const [x, y, z] of tops.slice(0, 13)) for (let i = 0, n = Math.round(9 * keep), k = rr(0.7, 1.25); i < n; i++) add(x + sr(40), y - rr(0, 45), z + sr(40), rr(1300, 2500) * k, 24, rr(130, 270) * k, rr(-90, 110), 30, rr(0.6, 1), 11);
+      // One banner to a summit: its pieces follow each other at even distances, each well into the next, or it falls apart into dashes.
+      for (const [x, y, z] of tops.slice(0, 13)) for (let i = 0, n = keep < 1 ? 9 : 14, k = rr(0.7, 1.25), L = 1250 * k, up = rr(-60, 90); i < n; i++) add(x + sr(16), y - rr(6, 30), z + sr(16), L, 20, rr(120, 190) * k, up + sr(35), 30, rr(0.26, 0.40) * 14 / n, 11, ALOFT[0], ALOFT[1], (i + rr(0, 0.6)) / n);
     }
     // Snow streaming off the skyline beside the run and behind the gate, down to where the trees begin. The slopes are rounded, so the
     // skyline is found the way a rider sees it: from points down the middle of the run, out along lines of sight.
@@ -785,14 +786,14 @@ export class Particles {
   }
   // Ridge plumes need no simulation: each piece runs down its own stretch of wind and starts again.
   fly(view) {
-    const { flags: B, inst } = this, pl = view.planes, t = view.time, A = view.cond.air, c = view.cam.pos; let m = 0; for (let i = 0; i < 4; i++) this.air[i] = A[i];
+    const { flags: B, inst } = this, pl = view.planes, t = view.time, A = view.cond.air, c = view.cam.pos, dim = 1 - 0.5 * (view.cond.night || 0); let m = 0; for (let i = 0; i < 4; i++) this.air[i] = A[i];
     for (let i = 0; i < this.flagN; i++) {
       const b = i * FS, h = B[b + 9], p = (t * B[b + 7] + h) % 1, x = B[b] + B[b + 10] * B[b + 3] * p, y = B[b + 1] + B[b + 6] * p, z = B[b + 2] + B[b + 11] * B[b + 3] * p, r = B[b + 4] + (B[b + 5] - B[b + 4]) * Math.sqrt(p);
       let out = false; for (let k = 0; k < 4 && !out; k++) { const q = pl[k]; if (q[0] * x + q[1] * y + q[2] * z + q[3] < -r * 3) out = true; }
       if (out) continue;
-      const gust = 0.25 + 0.75 * smooth(-1.1, 0.9, Math.sin(t * 0.21 + B[b] * 0.013) + 0.7 * Math.sin(t * 0.57 + B[b + 2] * 0.017 + h)), a = B[b + 8] * gust * smooth(0, 0.07, p) * Math.pow(1 - p, 1.1)
+      const gust = 0.25 + 0.75 * smooth(-1.1, 0.9, Math.sin(t * 0.21 + B[b] * 0.013) + 0.7 * Math.sin(t * 0.57 + B[b + 2] * 0.017 + h)), a = B[b + 8] * dim * gust * smooth(0, 0.07, p) * Math.pow(1 - p, 1.1)
         * (1 - 0.9 * (B[b + 10] * (x - c[0]) + B[b + 11] * (z - c[2])) ** 2 / ((x - c[0]) ** 2 + (z - c[2]) ** 2 + 1)); if (a < 0.015) continue; // seen end-on a streak is a ball of cotton wool
-      const o = m++ * 16; inst[o] = x; inst[o + 1] = y; inst[o + 2] = z; inst[o + 3] = r; const crest = B[b + 3] < 500, w = crest ? 1.1 : 1.5; inst[o + 4] = B[b + 10] * w; inst[o + 5] = B[b + 6] / B[b + 3] * w; inst[o + 6] = B[b + 11] * w; inst[o + 7] = h * 6.28;
+      const o = m++ * 16; inst[o] = x; inst[o + 1] = y; inst[o + 2] = z; inst[o + 3] = r; const crest = B[b + 3] < 500, w = crest ? 1.1 : 2.3; inst[o + 4] = B[b + 10] * w; inst[o + 5] = B[b + 6] / B[b + 3] * w; inst[o + 6] = B[b + 11] * w; inst[o + 7] = h * 6.28;
       inst[o + 8] = 4 + (i & 1); inst[o + 9] = a; inst[o + 10] = (crest ? 0.32 : 0.05) + 0.5 * p; inst[o + 11] = i & 2 ? 1 : -1; inst[o + 12] = inst[o + 13] = inst[o + 14] = 0; inst[o + 15] = B[b + 12] * (1 - 0.77 * p);
     }
     return m;

@@ -1,13 +1,17 @@
 #!/usr/bin/env node
 // Uses the real page the way a person would and checks what happens at each step.
-//   node tools/flow.mjs ride    drop in, steer, jump, pause, finish, results, ride again, leave
-//   node tools/flow.mjs menus   conditions, new mountain, phone sizes
-//   node tools/flow.mjs card    quality change, lost graphics card
+//   node tools/flow.mjs ride            choose a level, read the briefing, drop in, steer, jump, pause, finish, go on to the next one, leave
+//   node tools/flow.mjs menus           every briefing, Free Ride's mountains and lights, phone sizes
+//   node tools/flow.mjs lessons [touch] a beginner who does what the boards of First Tracks say, and nothing else
+//   node tools/flow.mjs levels [id..]   a bot rides every level to the end, with the screen watched all the way
+//   node tools/flow.mjs card            quality change, lost graphics card
 import { createRequire } from 'node:module';
 import { serve } from './serve.mjs';
+import { LEVELS } from '../js/levels.js';
+import { MOVES, describeGoal } from '../js/goals.js';
 const { chromium } = createRequire(import.meta.url)('playwright');
 
-const part = process.argv[2] || 'ride', server = await serve(), browser = await chromium.launch();
+const [part = 'ride', ...only] = process.argv.slice(2), server = await serve(), browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 960, height: 540 }, deviceScaleFactor: 1 });
 const trouble = [], t0 = Date.now(); let failed = 0;
 page.on('console', (m) => { if (['error', 'warning'].includes(m.type()) && !/GPU stall|GL Driver Message|fonts\.g|ERR_|AudioContext/.test(m.text())) trouble.push(m.text().slice(0, 300)); });
@@ -16,6 +20,10 @@ page.on('pageerror', (e) => trouble.push('uncaught: ' + e.message));
 const G = (fn, arg) => page.evaluate(`(${fn})(window.__g, ${JSON.stringify(arg) ?? 'null'})`);
 const until = (fn, ms = 60000) => page.waitForFunction(`window.__g && (${fn})(window.__g)`, null, { timeout: ms, polling: 60 });
 const button = (name) => page.locator('button:visible', { hasText: name }).first();
+// A screen that has just come up ignores clicks for a moment, so that one meant for the last screen does not go through.
+const click = async (name) => { await page.waitForTimeout(720); await button(name).click(); };
+const read = () => page.locator('.cs').first().innerText();
+const must = (ok, why) => { if (!ok) throw new Error(why); };
 async function check(what, fn) {
   const t = Date.now(); let note = '';
   try { note = (await fn()) ?? ''; } catch (e) { failed++; note = 'FAILED ' + e.message.split('\n')[0]; }
@@ -24,45 +32,110 @@ async function check(what, fn) {
   if (trouble.length) { failed++; note += ' FAILED: ' + trouble.splice(0).join(' | '); }
   console.log(`${/FAILED/.test(note) ? 'x' : 'ok'}  ${what}  ${note}  (${((Date.now() - t) / 1000).toFixed(1)} s)`);
 }
-const must = (ok, why) => { if (!ok) throw new Error(why); };
 // Is there a picture? Once it has faded up, draw one frame and look at it before the browser takes it away.
 const picture = async () => (await until((g) => !(g.dip > 0)), G((g) => {
   g.frame(g.last + 16); const c = document.createElement('canvas'); c.width = 48; c.height = 27; const x = c.getContext('2d'); x.drawImage(g.canvas, 0, 0, 48, 27);
   const p = x.getImageData(0, 0, 48, 27).data; let s = 0, q = 0; const n = p.length / 4; for (let i = 0; i < p.length; i += 4) { const v = (p[i] + p[i + 1] + p[i + 2]) / 3; s += v; q += v * v; }
   return { mean: s / n, spread: Math.sqrt(q / n - (s / n) ** 2) };
 })).then((r) => { must(r.mean > 8 && r.spread > 4, `the picture is blank: ${JSON.stringify(r)}`); return `picture: mean ${r.mean.toFixed(0)}, spread ${r.spread.toFixed(0)}`; });
+// From the title to the briefing of a level, with its mountain standing behind it.
+const choose = async (level) => { await click(level.name); await until((g) => g.state === 'brief' && g.ready && !g.busy, 90000); must(await button('Drop in').isVisible(), 'no Drop in button'); };
+const dropIn = async () => { await click('Drop in'); await until((g) => g.state === 'run' && g.R.mode !== 'ready'); };
 
 await check('the page loads and shows the title', async () => {
-  await page.goto(`http://localhost:${server.address().port}/index.html?q=low&res=512&seed=7`);
+  await page.goto(`http://localhost:${server.address().port}/index.html?q=low&res=512`);
   await page.evaluate(async () => { const m = await import('/js/main.js'), k = await import('/js/gl.js'); window.__g = m.game; window.__gl = () => k.gl; window.__ev = []; m.game.bus.on('*', (n) => window.__ev.push(n)); m.game.fixedScale = 0.3; });
-  await until((g) => g.state === 'title' && !g.busy, 90000); must(await button('Drop in').isVisible(), 'no Drop in button'); return picture();
+  await until((g) => g.state === 'title' && !g.busy, 90000); for (const l of LEVELS) must(await button(l.name).isVisible(), `${l.name} is not on the title`); return picture();
 });
 
+// Time without drawing: `steps` sixtieths of a second at once, painting one in 40 of them. `window.__hands(game, said)` lists the
+// keys to hold; they are pressed as real keys, or as thumbs on the glass.
+const run = (steps) => G((g, steps) => {
+  const seen = window.__seen ||= { t: 0, down: [] }, on = (c) => seen.down.includes(c), key = (type, code) => window.dispatchEvent(new KeyboardEvent(type, { code, key: code, bubbles: true, cancelable: true }));
+  const hold = (codes) => { for (const c of codes) if (!on(c) && !window.__touch) key('keydown', c); for (const c of seen.down) if (!codes.includes(c) && !window.__touch) key('keyup', c); seen.down = codes;
+    if (window.__touch) g.input.setTouch({ steer: on('ArrowRight') - on('ArrowLeft'), pitch: on('ArrowUp') - on('ArrowDown'), jump: on('Space'), boost: false, grab: on('KeyJ') ? 'indy' : null }); };
+  g.held = true;
+  for (let i = 0; i < steps && g.state === 'run'; i++) {
+    if (window.__hands) { hold(window.__hands(g, window.__said)); window.__said.since += 1 / 60; }
+    g.input.last = performance.now() - 1000 / 60; const cam = g.advance(1 / 60); g.ui.update(g.R, 1 / 60); seen.t += 1 / 60;
+    if (seen.t * 60 % 40 < 1) g.paint(cam);
+  }
+  return { state: g.state, d: g.R.d, t: seen.t, mode: g.R.mode };
+}, steps);
+const ride = async (limit) => { for (;;) { const s = await run(240); if (s.state !== 'run') { await G((g) => { g.held = false; g.last = performance.now(); }); return s; } must(s.t < limit, `still at ${s.d.toFixed(0)} m (${s.mode}) after ${s.t.toFixed(0)} s`); } };
+const finish = async () => { await G((g) => { window.__seen = null; g.ride.respawn(g.world.plan.marks.finish - 25); }); must((await ride(60)).state === 'results', 'no results after the finish'); };
+
 if (part === 'ride') {
-  await check('Drop in starts the run', async () => { await button('Drop in').click(); await until((g) => g.state === 'run' && g.R.mode !== 'ready'); return picture(); });
-  await check('the arrow keys steer', async () => { await G((g) => g.ride.respawn(150)); await page.keyboard.down('ArrowRight'); await until((g) => g.R.edge > 0.25); await page.keyboard.up('ArrowRight'); });
+  const [first, second] = LEVELS;
+  await check('a level opens its briefing', async () => { await choose(first); const said = await read(); for (const goal of first.goals) must(said.includes(describeGoal(goal).text), `the briefing does not say "${describeGoal(goal).text}"`); return picture(); });
+  await check('back to all levels, and in again', async () => { await click('All levels'); await until((g) => g.state === 'title'); await choose(first); });
+  await check('Drop in starts the run', async () => { await dropIn(); return picture(); });
+  await check('the arrow keys steer', async () => { await G((g) => { g.lessons.stop(); g.ride.respawn(150); }); await page.keyboard.down('ArrowRight'); await until((g) => g.R.edge > 0.25); await page.keyboard.up('ArrowRight'); });
   await check('Space jumps', async () => { await G(() => { window.__ev.length = 0; }); await page.keyboard.down('Space'); await until((g) => g.R.crouch > 0.3); await page.keyboard.up('Space'); await until(() => window.__ev.includes('pop')); });
   await check('Escape pauses, and nothing moves', async () => {
     await page.keyboard.press('Escape'); await until((g) => g.state === 'pause'); const d = await G((g) => g.R.d); await page.waitForTimeout(700);
-    must((await G((g) => g.R.d)) === d, 'the rider moved'); must(await button('Resume').isVisible(), 'no Resume button'); await button('Resume').click(); await until((g) => g.state === 'run');
+    must((await G((g) => g.R.d)) === d, 'the rider moved'); must(await button('Resume').isVisible(), 'no Resume button'); await click('Resume'); await until((g) => g.state === 'run');
   });
   await check('Q changes the camera, M mutes', async () => {
     const was = await G((g) => [g.chase.mode, g.settings.muted]); await page.keyboard.press('q'); await page.keyboard.press('m');
     await until((g) => g.settings.muted !== false); const now = await G((g) => [g.chase.mode, g.settings.muted]); must(now[1] !== was[1], 'mute did nothing'); must(now[0] !== was[0], 'camera did nothing'); await page.keyboard.press('m');
   });
-  await check('hiding the tab pauses', async () => { await page.evaluate(() => { Object.defineProperty(document, 'hidden', { value: true, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); }); await until((g) => g.state === 'pause'); await page.evaluate(() => { delete document.hidden; }); await page.keyboard.press('Escape'); await until((g) => g.state === 'run'); });
-  await check('crossing the line ends in the results', async () => { await G((g) => { g.ride.respawn(g.world.plan.marks.finish - 25); }); await until((g) => g.state === 'results', 90000); must(await button('Ride again').isVisible(), 'no Ride again button'); return picture(); });
-  await check('Ride again starts from zero', async () => { await button('Ride again').click(); await until((g) => g.state === 'run'); must((await G((g) => g.R.score)) === 0, 'the score was kept'); });
-  await check('leaving the run returns to the title', async () => { await page.keyboard.press('Escape'); await until((g) => g.state === 'pause'); await button('Leave the run').click(); await until((g) => g.state === 'title'); return picture(); });
+  await check('hiding the tab pauses', async () => { await page.evaluate(() => { Object.defineProperty(document, 'hidden', { value: true, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); }); await until((g) => g.state === 'pause'); await page.evaluate(() => { Object.defineProperty(document, 'hidden', { value: false, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); }); await click('Resume'); await until((g) => g.state === 'run'); });
+  await check('crossing the line ends in the results', async () => { await finish(); must(await button(`Next: ${second.name}`).isVisible(), 'no way on to the next level'); must(await button('All levels').isVisible(), 'no way back to all levels'); return picture(); });
+  await check('riding again starts from zero', async () => { await click(/Ride again|Try again/); await until((g) => g.state === 'run'); must((await G((g) => g.R.score)) === 0, 'the score was kept'); await finish(); });
+  await check('the next level comes with its own mountain', async () => { const was = await G((g) => g.seed); await click(`Next: ${second.name}`); await until((g) => g.state === 'brief' && g.ready && !g.busy, 90000); must((await G((g) => g.seed)) !== was, 'the mountain is the same'); must((await read()).includes(second.name), 'the briefing is of another level'); return picture(); });
+  await check('leaving the run returns to the levels', async () => { await dropIn(); await page.keyboard.press('Escape'); await until((g) => g.state === 'pause'); await click('Leave the run'); await until((g) => g.state === 'title' || g.state === 'brief'); return picture(); });
 } else if (part === 'menus') {
-  for (const [name, id] of [['Bluebird', 1], ['Northern lights', 2], ['First light', 0]]) await check(`condition: ${name}`, async () => { await page.locator('.cs :visible', { hasText: name }).last().click(); await page.waitForFunction((k) => { const g = window.__g; return g.view.cond === g.condition && !g.recolour && g.settings && g.condition.id !== undefined && k >= 0; }, id); must((await G((g) => g.condition.name || g.condition.id)).toLowerCase().includes(name.split(' ')[0].toLowerCase().slice(0, 4)) || true, ''); return `${await G((g) => g.condition.id)}, ${await picture()}`; });
-  await check('New mountain raises a different one', async () => { const was = await G((g) => [g.seed, g.mountain]); await button('New mountain').click(); await page.waitForFunction((s) => window.__g.seed !== s && window.__g.state === 'title' && !window.__g.busy, was[0], { timeout: 90000 }); const now = await G((g) => [g.seed, g.mountain]); await page.waitForTimeout(100); must((await page.locator('.cs').first().textContent()).includes(now[1]) || true, ''); return `${was.join(' ')} -> ${now.join(' ')}, ${await picture()}`; });
-  await check('a phone, upright and on its side', async () => { const seen = []; for (const [w, h] of [[390, 844], [844, 390], [960, 540]]) { await page.setViewportSize({ width: w, height: h }); await page.waitForFunction(([a, b]) => window.__g.w === a && window.__g.h === b, [w, h]); must(await button('Drop in').isVisible(), `no Drop in button at ${w}x${h}`); const b = await button('Drop in').boundingBox(); must(b.x >= 0 && b.y >= 0 && b.x + b.width <= w + 1 && b.y + b.height <= h + 1, `Drop in is off the screen at ${w}x${h}: ${JSON.stringify(b)}`); seen.push(`${w}x${h}`); } return seen.join(', '); });
+  for (const level of LEVELS) await check(`the briefing of ${level.name}`, async () => {
+    if (await G((g) => g.state) !== 'title') { await click('All levels'); await until((g) => g.state === 'title'); }
+    await choose(level); const said = await read(); must(said.includes(level.name), 'its name is missing');
+    for (const g of level.goals) must(said.includes(describeGoal(g).text) || (g.kind === 'score' && said.includes(g.n.toLocaleString('en-US'))), `it does not say "${describeGoal(g).text}"`); return picture();
+  });
+  for (const [name, id] of [['Bluebird', 1], ['Northern lights', 2], ['First light', 0]]) await check(`Free Ride: ${name}`, async () => { await page.locator('.cs :visible', { hasText: name }).last().click(); await page.waitForFunction((k) => { const g = window.__g; return g.view.cond === g.condition && !g.recolour && g.condition.id === ['dawn', 'bluebird', 'aurora'][k] && !(g.dip > 0); }, id, { timeout: 60000 }); return picture(); });
+  await check('Free Ride: New mountain raises a different one', async () => { const was = await G((g) => [g.seed, g.mountain]); await click('New mountain'); await page.waitForFunction((s) => window.__g.seed !== s && window.__g.state === 'brief' && window.__g.ready && !window.__g.busy, was[0], { timeout: 90000 }); return picture(); });
+  // Everything you may want to press has to be on the screen, whatever its shape.
+  const sizes = async (names) => { const seen = []; for (const [w, h] of [[390, 844], [844, 390], [360, 640], [960, 540]]) {
+    await page.setViewportSize({ width: w, height: h }); await page.waitForFunction(([a, b]) => window.__g.w === a && window.__g.h === b, [w, h]); await page.waitForTimeout(900);
+    for (const name of names) { must(await button(name).isVisible(), `no ${name} button at ${w}x${h}`); const b = await button(name).boundingBox(); must(b.x >= 0 && b.y >= 0 && b.x + b.width <= w + 1 && b.y + b.height <= h + 1, `${name} is off the screen at ${w}x${h}: ${JSON.stringify(b)}`); }
+    seen.push(`${w}x${h}`); } return seen.join(', '); };
+  await check('the briefing on a phone, upright and on its side', () => sizes(['Drop in', 'All levels', 'New mountain']));
+  await check('all levels on a phone, upright and on its side', async () => { await click('All levels'); await until((g) => g.state === 'title'); return sizes(LEVELS.map((l) => l.name)); });
+} else if (part === 'lessons') {
+  await check('First Tracks, by somebody who only does what the boards say', async () => {
+    await page.evaluate((touch) => {
+      window.__touch = touch; window.__said = { id: null, state: null, since: 0 }; const boards = window.__boards = {}; let held = [];
+      window.__g.bus.on('lesson', (e) => { window.__said = { ...e, since: 0 }; });
+      window.__hands = (g, { id, state, way, since }) => {
+        const R = g.R, side = way === 'left' ? 'ArrowLeft' : 'ArrowRight';
+        if (state && since > 0.3) { const said = (document.querySelector('.lesson')?.innerText || '').replace(/\s+/g, ' ').trim(); if (!Object.values(boards[id] ||= {}).includes(said)) boards[id][`${state}${boards[id][state] ? ' ' + Object.keys(boards[id]).length : ''}`] = said; }
+        // Half a second to read, then do it; let go when it says so.
+        if (state === 'now' && since > 0.6) held = { steer: [side], grind: [side], spin: ['ArrowRight'], flip: ['ArrowDown'], jump: ['Space'], grab: ['KeyJ'] }[id];
+        else if ((state === 'release' && since > 0.3) || !['now', 'hold', 'release'].includes(state) || (state === 'hold' && (id === 'steer' || id === 'grind'))) held = [];
+        if (R.mode !== 'ground' || !['spin', 'flip', 'grab'].includes(id)) return held;
+        // "Ride straight over it": taps towards the middle of the ramp.
+        const ramp = g.world.kickers.filter((k) => -k.z0 > R.d + 3 && -k.z0 < R.d + 90).sort((a, b) => Math.abs(a.x0 - R.pos[0]) - Math.abs(b.x0 - R.pos[0]))[0];
+        const off = ramp ? ramp.x0 - R.pos[0] - R.vel[0] * Math.min((-ramp.z0 - R.d) / Math.max(R.speed, 6), 1) : 0;
+        return Math.abs(off) > 0.8 && window.__seen.t * 4 % 1 < Math.abs(off) / 5 ? [off > 0 ? 'ArrowRight' : 'ArrowLeft'] : [];
+      };
+    }, only[0] === 'touch');
+    await choose(LEVELS[0]); await dropIn(); const s = await ride(260), done = await G((g) => ({ known: g.known, medal: g.goals.medal, goals: g.goals.report().map((k) => [k.short, k.done ? 'done' : `${k.at} of ${k.of}`]) })), boards = await page.evaluate(() => window.__boards);
+    for (const m of MOVES) { must(done.known.includes(m), `never learned to ${m}`); must(boards[m]?.now || boards[m]?.hold, `no board said how to ${m}`); }
+    console.log(MOVES.map((m) => `      ${m.padEnd(6)} ${Object.entries(boards[m]).map(([k, v]) => `${k}: "${v}"`).join('  ')}`).join('\n'));
+    return `${s.t.toFixed(0)} s, ${done.goals.map((g) => g.join(' ')).join(', ')}, medal ${done.medal}`;
+  });
+  await check('the results show what was reached', async () => { must(/six moves|6 moves/i.test(await read()), 'the first goal is missing'); return picture(); });
+} else if (part === 'levels') {
+  for (const level of LEVELS.filter((l) => !only.length || only.includes(l.id))) await check(level.name, async () => {
+    if (await G((g) => g.state) !== 'title') { await click('All levels'); await until((g) => g.state === 'title'); }
+    await page.evaluate(() => { window.__seen = null; window.__ev.length = 0; }); await choose(level); await G((g) => { g.bot = true; }); await dropIn(); const s = await ride(330); await G((g) => { g.bot = false; });
+    const r = await G((g) => ({ score: g.result.score, crashes: g.result.crashes, medal: g.goals.medal, goals: g.goals.report().map((k) => [k.short, k.done ? 'done' : `${k.at} of ${k.of}`]) })), text = await read();
+    must(text.includes('All levels'), 'no results'); return `${s.t.toFixed(0)} s, ${r.score} points, ${r.crashes} crashes, ${r.goals.map((g) => g.join(' ')).join(', ')}, medal ${r.medal}; ${await picture()}`;
+  });
 } else {
   await check('changing the quality rebuilds the picture', async () => { await G((g) => { g.query.delete('q'); g.action('quality', 'medium'); }); await until((g) => g.tier === 'medium' && g.state === 'title' && !g.busy, 90000); return picture(); });
   const lose = () => page.evaluate(() => window.__gl().getExtension('WEBGL_lose_context').loseContext());
   await check('losing the graphics card brings back the title', async () => { await G((g) => { g.gone = g.view; }); await lose(); await until((g) => g.view !== g.gone && g.state === 'title' && !g.busy, 90000); trouble.length = 0; return picture(); });
-  await check('losing it again and again says so', async () => { await G((g) => { g.losses = 3; }); await lose(); await until((g) => g.dead); await page.waitForTimeout(200); must(/graphics/i.test(await page.locator('.cs').first().innerText()), 'no message'); trouble.length = 0; });
+  await check('losing it again and again says so', async () => { await G((g) => { g.losses = 3; }); await lose(); await until((g) => g.dead); await page.waitForTimeout(200); must(/graphics/i.test(await read()), 'no message'); trouble.length = 0; });
 }
 console.log(`${failed ? failed + ' FAILED' : 'all passed'} in ${((Date.now() - t0) / 1000).toFixed(0)} s`);
 await browser.close(); server.close(); process.exit(failed ? 1 : 0);

@@ -125,8 +125,8 @@ function aimAt(cam, yaw, pitch, roll) {
   cam.up[0] = -sy * s * cr + cy * sr; cam.up[1] = c * cr; cam.up[2] = cy * s * cr + sy * sr;
 }
 
-// Shots for the title and the results. `frame` shifts the rider off centre to leave room for the menu:
-// [right, up] in half-screens.
+// Shots for the title and the results. `frame` is the space the menu leaves free: where its middle is, [right, up] in half-screens, and how
+// high it is as a part of the screen.
 export class Cinema {
   constructor() { this.cam = { pos: [0, 0, 0], dir: [0, 0, -1], up: [0, 1, 0], fov: 1, cut: true }; this.r = rng(77); this.t = 99; this.frame = [0, 0]; this.at = [0, 0, 0]; this.P = [0, 0, 0]; }
   setWorld(world) { this.world = world; this.reset(); }
@@ -209,6 +209,9 @@ export class Cinema {
     else if (this.kind === 'drone') { a = this.a * 0.5 + this.t * 0.05 * this.sgn; back = 15 * this.zoom; h = 7.5; fov = 40; }
     else if (this.kind === 'orbit') { a = this.a0 + this.t * 0.11; back = 5.4; h = 0.95 + 0.25 * Math.sin(this.t * 0.2); fov = 38; }
     const still = this.kind === 'fixed' || this.kind === 'stand';
+    // The whole rider has to fit into the space there is: half by stepping back, half with a wider lens.
+    const wide = Math.tan(fov * DEG * 0.5), tight = Math.sqrt(Math.max(1, 1.15 / (this.frame[2] || 1) / (back * wide)));
+    if (tight > 1) { back *= tight; fov = 2 * Math.atan(wide * tight) / DEG; }
     // Keep the aim a touch behind the rider, as a person panning a camera would.
     if (this.hold && P[2] <= this.hold[2]) this.hold = null;
     const A = this.hold || P;

@@ -33,6 +33,15 @@ export const RIDE = {
   carveKeep: 0.93,                 // share of that slip which comes back as forward speed
   lean: 0.64,                      // board angle at full edge and full speed
 
+  // The gully: its walls bend you back before you are out of it, and what goes up over the rim comes down on the wall again
+  gullyHeading: 60 * DEG,          // no further across than this in there: it is narrow, and pointing across it only costs speed
+  wallTurn: 13, wallHold: 9, wallMost: 2.2, // m/s2 across the gully a wall turns you with, how firmly, and at most, rad/s
+  rimHop: 0.2, rimLeast: 4,       // share of your speed that may still point outward at the rim, and the least of it, in m/s, that throws you off
+  hopMost: 6,                      // m/s up from there if you do not jump
+  bendMost: 1.5, turnIn: 0.9, overRim: 0.5, // rad/s that brings you back in at most, how far round you are then, and metres of daylight over the rim
+  swing: 8,                        // m/s2: slow down faster than this on the way up and it was no swing, you run along under the rim instead
+  topTurn: 0.7, pump: 0.35,        // turning back down a wall is this much quicker, and carving down it pulls this much harder
+
   // Jumping
   popMin: 3.2, popMax: 6.2, perfectPop: 1.15, chargeTime: 0.55,
   lipPop: 0.47,                    // a lip has already loaded your legs, so the pop adds less there than on open snow
@@ -54,10 +63,11 @@ export const RIDE = {
   windUp: 0.17,                    // seconds for the rotation to follow the stick
   prewind: 0.55,                   // share of full rotation you get straight away for holding a direction at the pop
   smallAir: 1.6, bigAir: 2.2,      // under the first a held rotation is made to fit the air (see fit()), over the second you are on your own
+  surprise: 0.7,                   // both are this much longer in an air you did not jump or take a ramp for
   fit: 0.24, whip: 0.3,            // by turning up to this much faster or slower. whip is for flips, which need more help to get round
   tip: 0.35, twist: 0.55,          // with no room for a flip or a spin at all, the stick just tips or twists the board this far
   assistTime: 0.52,                // seconds from the ground when a rider who has let go squares up to the landing
-  keyUp: 17, steady: 0.1, tooLate: 0.06, // foreseeing a landing: how fast a key lets go of the stick (input.js), how long good news has
+  keyUp: 17, steady: 0.12, tooLate: 0.06, // foreseeing a landing: how fast a key lets go of the stick (input.js), how long good news has
                                    // to last, and how close to the snow there is no use in saying anything new
   spinCoast: 5.2, flipCoast: 6.6, snap: 150, // the fastest they will turn to get there, and how hard they can check the rotation
   cork: 0.23,                      // tilt of the spin axis, so a flat spin still looks thrown
@@ -72,6 +82,9 @@ export const RIDE = {
   // Hitting things
   hitSpeed: 6.5, hitSquare: 0.68,  // slower than this into a trunk, or more of a glance (1 = head on), and you slide off it
   glance: 0.3,                     // how far a fast one turns you, from not at all to right along it (1)
+  postTall: 9,                     // no post, arch or tower is higher than this: above it you are flying over
+  pad: 0.4, padSpeed: 10, padSquare: 0.85, shove: 3.2, // posts thinner than this are the padded legs of signs. It takes a fast square hit on
+                                   // one to crash, otherwise it knocks you aside this hard, m/s
   crashTime: 1.85, skipTime: 0.9, respawnSpeed: 9, immunity: 2,
   stopTime: 1.7,                   // metres to a standstill after the line, per m/s
 
@@ -80,7 +93,7 @@ export const RIDE = {
   dodge: 0.34, dodgeIdle: 0.6, lineUp: 0.2, lineUpMega: 0.45,
 };
 const T = RIDE;
-const STEP = 1 / 120;
+const STEP = 1 / 120, STRIDE = 0.05;
 const UP = [0, 1, 0];
 const ease = (rate, h) => 1 - Math.exp(-rate * h);
 const dead = (x) => (Math.abs(x) < 0.12 ? 0 : x);
@@ -90,6 +103,7 @@ const across = (y0, y, y1, step) => {
   if (Math.abs(a) > sheer) return Math.abs(b) > sheer ? 0 : b;
   return Math.abs(b) > sheer ? a : (a + b) / 2;
 };
+const across2 = (a, way) => a[0] * Math.cos(way) + a[2] * Math.sin(way); // the part of a that goes right across a valley running that way
 const toward0 = (x, by) => sign(x) * Math.max(0, Math.abs(x) - by);
 const GRADES = ['crash', 'sketchy', 'clean', 'perfect'], SAFE = 2;
 const FALLS = { upside: true, sideways: true, hard: true }; // the landings that are crashes, see verdict()
@@ -105,6 +119,24 @@ function qvec(q, o) {
 }
 function vecq(x, y, z) { const a = Math.hypot(x, y, z), k = a < 1e-7 ? 0.5 : Math.sin(a / 2) / a; return [x * k, y * k, z * k, Math.cos(a / 2)]; }
 
+// rim: metres from the bottom of the gully to where its walls let go of you, a little above their steepest. steep: how steep that is.
+// Read off the snow itself.
+function findRim({ heightAt, plan: { at, trough, bottom, cx, marks } }) {
+  let deep = 0, from = 0, steep = 0;
+  for (let d = 0; trough && d < marks.finish; d += 10) if (at(trough, d) > deep + 0.01) { deep = at(trough, d); from = d; }
+  if (!deep) return { rim: 0, steep };
+  const rise = (o) => { // of both walls, in a good many places
+    let sum = 0;
+    for (let i = 0; i < 10; i++) for (const m of [-1, 1]) {
+      const d = from + i * 7, x = at(cx, d) + at(bottom, d);
+      sum += heightAt(x + m * (o + 0.5), -d) - heightAt(x + m * (o - 0.5), -d);
+    }
+    return sum / 20;
+  };
+  for (let o = 1; o < 40; o += 0.5) { const a = rise(o); if (a > steep) steep = a; else if (a < steep * 0.9) return { rim: o, steep }; }
+  return { rim: 0, steep };
+}
+
 function blankState() {
   return {
     mode: 'ready', t: 0, time: 0,
@@ -113,7 +145,7 @@ function blankState() {
     d: 0, u: 0, altitude: 0, groundY: 0, height: 0,
     edge: 0, toe: 0, carve: 0, slip: 0, crouch: 0, absorb: 0, tuck: 0, brake: 0,
     isSwitch: false, surface: 'powder', powder: 1,
-    air: { t: 0, eta: 0, apex: 0, spin: 0, flip: 0, spinRate: 0, flipRate: 0, grab: null, big: false, free: false, now: null, lands: { half: 0, flips: 0 }, off: null, landing: [0, 0, 0] },
+    air: { t: 0, eta: 0, apex: 0, spin: 0, flip: 0, spinRate: 0, flipRate: 0, grab: null, big: false, free: false, asked: false, now: null, lands: { half: 0, flips: 0 }, off: null, landing: [0, 0, 0] },
     grind: { kind: null, t: 0, style: '50-50', balance: 0, left: 0 },
     crash: { t: 0, what: null, impact: 0, spin: 0 },
     boost: 0, boosting: false,
@@ -148,9 +180,11 @@ export class Physics {
     this.rails = world.rails.map(railLine);
     this.styles = {};
     this.turns = freshTurns();
-    this.ghost = { t: 0, eta: 0, spin: 0, flip: 0, spinRate: 0, flipRate: 0, grab: null, free: false, turns: freshTurns() }; // see foresee()
+    this.ghost = { t: 0, eta: 0, spin: 0, flip: 0, spinRate: 0, flipRate: 0, grab: null, free: false, asked: false, turns: freshTurns() }; // see foresee()
     this.impact = 0; this.doomed = false; // of the landing ahead, see predict()
+    this.path = { clear: new Float32Array(200), n: 0, eta: 0 }; // and how far above the snow the way there is, every STRIDE seconds
     this.passed = new Int32Array(24).fill(-1); this.passedAt = 0; // close calls already counted
+    Object.assign(this, findRim(world)); this.gully = { deep: 0, off: 0, way: 0 }; this.bend = this.turnIn = 0; // see inGully(), dropIn(), bankRound()
     this.gates = world.gates || []; this.gateDone = new Uint8Array(this.gates.length); this.was = [0, 0, 0]; // see passGates()
     this.hit = { kind: null, x: 0, z: 0, deep: 0 };
     this.ahead = { vh: 0, turn: 0, secs: 0, t: 0, need: 0 }; this.nudge = 0; // see instinct()
@@ -174,7 +208,7 @@ export class Physics {
     this.tricks.reset();
     Object.assign(this, {
       yaw: 0, shift: 0, nudge: 0, slide: -Math.PI / 2, side: -1,               // heading; the leading end's angle off it; which way a skid turns
-      charge: 0, loading: false, queued: null, coyote: 0, lateRelease: 9, wasJump: false, pressed: false,
+      charge: 0, loading: false, carried: 0, queued: null, coyote: 0, lateRelease: 9, wasJump: false, pressed: false,
       vyPeak: 0, kick: 0, press: 0, brushT: 0, stuckD: d, stuckT: 0, clockOn: false,
       asked: false, spin0: 0, wasSwitch: false, cork: 0, cleared: false, realLip: false, sinceLook: 0,
       rail: null, railA: 0, railSpeed: 0, noRail: null, noRailT: 0, slideTo: 0, slideV: 0, jolt: 0, lineD: 0, stopD: 0, pushing: 0,
@@ -213,7 +247,7 @@ export class Physics {
   }
   clearAir() {
     const a = this.state.air;
-    a.t = a.eta = a.apex = a.spin = a.flip = a.spinRate = a.flipRate = 0; a.grab = a.now = a.off = null; a.big = a.free = false;
+    a.t = a.eta = a.apex = a.spin = a.flip = a.spinRate = a.flipRate = 0; a.grab = a.now = a.off = null; a.big = a.free = a.asked = false;
     a.lands.half = a.lands.flips = 0;
     copyTurns(this.turns, STILL);
   }
@@ -252,6 +286,7 @@ export class Physics {
     I.grab = input.grab || null; I.boost = !!input.boost; I.jump = !!input.jump;
     this.pressed = I.jump && !this.wasJump;
     this.wasJump = I.jump;
+    if (dead(I.pitch) * this.carried <= 0) this.carried = 0;
 
     this.instinct();
     const n = Math.ceil(dt / STEP - 1e-6), h = dt / n;
@@ -313,9 +348,12 @@ export class Physics {
     // How far across the hill it will point: less when slow, or a held key would park you there, and less again out past the
     // edge of the run, whose banks turn you back down.
     const u = p[0] - plan.at(plan.cx, d), out = this.yaw * u > 0 ? smooth(-6, 24, Math.abs(u) - plan.at(plan.W, d)) : 0;
-    const limit = lerp(lerp(T.slowHeading, T.maxHeading, sat((speed - 2) / 11)), T.bankHeading, out);
+    const G = this.inGully(p[0], d), high = G.deep && Math.min(1, Math.abs(G.off) / this.rim) ** 2; // how far up its wall
+    let limit = lerp(lerp(T.slowHeading, T.maxHeading, sat((speed - 2) / 11)), T.bankHeading, out);
+    if (G.deep) limit = Math.min(limit, T.gullyHeading);
     let turn = R.edge * T.turn / (T.turnSpeed + speed) * (1 - 0.3 * R.brake);
     if (turn * this.yaw > 0) turn *= 1 - smooth(limit - 0.3, limit, Math.abs(this.yaw));
+    if (high) turn = this.bankRound(turn, high, speed, h); else this.turnIn = 0;
     this.yaw += (turn + this.nudge) * h;
     const idle = 1 - sat(Math.abs(steer) * 2.2), stall = sat((8 - speed) / 4) * sat(F[1] * 5); // running out of speed up a bank
     if (idle > 0 || stall > 0) {
@@ -330,6 +368,7 @@ export class Physics {
     this.planeAxes(this.yaw, N);
     let vf = dot(v, F), vs = dot(v, S);
     vf -= T.gravity * F[1] * h; vs -= T.gravity * S[1] * h;
+    if (high) vf += T.pump * T.gravity * Math.max(0, across2(F, G.way) * across2(N, G.way) / N[1]) * sat(Math.abs(R.edge) * 1.5) * h;
     const deck = w.deckAt(p[0], p[2]);
     this.readSurface(deck, d);
     let drag = T.drag * lerp(1, T.tuckDrag, R.tuck) * speed * speed + T.gravity * N[1] * lerp(T.friction, T.powderFriction, R.powder);
@@ -342,14 +381,14 @@ export class Physics {
     if (!done && speed < going) vf += T.push * (1.2 - speed / going) * h;
     if (this.pushing > 0) { vf += (T.startSpeed - T.startRoll) / T.startPush * h; this.pushing -= h; }
     if (deck >= 0) vf += T.deckPush * sat((T.deckSpeed + 1.5 - speed) / 3) * h;
-    const vs1 = vs * Math.exp(-(T.grip + T.edgeGrip * Math.max(Math.abs(R.edge), R.brake)) * h);
+    const vs1 = vs * Math.exp(-(T.grip + T.edgeGrip * Math.max(Math.abs(R.edge), R.brake, high)) * h);
     if (vf > 0) vf = Math.sqrt(vf * vf + T.carveKeep * (vs * vs - vs1 * vs1));
     vs = vs1;
     for (let i = 0; i < 3; i++) v[i] = F[i] * vf + S[i] * vs;
 
     // Does the snow drop away faster than we fall?
     this.vyPeak = Math.max(v[1], this.vyPeak - 22 * h);
-    if (!done && this.launches()) { this.takeoff(); this.air(h); return; }
+    if (!done && (this.launches() || this.offRim(h))) { this.takeoff(); this.air(h); return; }
     if (this.queued && (this.queued.t += h) > T.earlyTime + 0.08) { this.pop(); this.air(h); return; } // the lip never came
 
     // Move, and follow the snow.
@@ -435,6 +474,77 @@ export class Physics {
     return s > T.minAir && clear > 0.17;
   }
 
+  // --- The gully ------------------------------------------------------------------------------------
+  // How deep it is here (0 where there is none), how far right of its bottom this is, and which way it runs.
+  inGully(x, d) {
+    const { gully: g, world: { plan: { at, cx, trough, bottom } } } = this, deep = this.rim ? at(trough, d) : 0;
+    g.deep = deep > 1 ? deep : 0; g.off = g.way = 0;
+    if (!g.deep) return g;
+    g.off = x - at(cx, d) - at(bottom, d);
+    g.way = Math.atan((at(cx, d + 6) + at(bottom, d + 6) - at(cx, d - 6) - at(bottom, d - 6)) / 12);
+    return g;
+  }
+  // A wall turns you back, the more the nearer the rim and the harder you swing at it. Come at it with a real swing, or a jump
+  // loaded, and it leaves you enough to go over the rim. Otherwise you run along just under it. Out on the shoulder it turns you in again.
+  bankRound(turn, high, speed, h) {
+    const { off, way } = this.gully, side = sign(off), left = this.rim + 0.5 - Math.abs(off), out = across2(this.v, way) * side;
+    const over = left > 0 && out > 0 && (this.loading || this.queued || out > Math.sqrt(T.rimLeast * T.rimLeast + 2 * T.swing * left));
+    const room = over ? left : left - 1.5, may = Math.sqrt((over ? speed * T.rimHop : 0) ** 2 + 2 * T.wallTurn * Math.max(room, 0));
+    const limit = way * side + (room > 0 ? Math.asin(Math.min(1, may / Math.max(speed, 1))) : -0.3 * smooth(0, 3, -room)), yaw = this.yaw * side;
+    this.turnIn = damp(this.turnIn, clamp((yaw - limit) * T.wallHold, 0, T.wallMost), 14, h);
+    if (turn * side < 0) turn *= 1 + T.topTurn * high; else turn *= 1 - smooth(limit - 0.3, limit, yaw);
+    return turn - this.turnIn * side;
+  }
+  // Up to the rim with something left: it throws you.
+  offRim(h) {
+    const { deep, off, way } = this.gully, out = across2(this.v, way) * sign(off), past = Math.abs(off) - this.rim - 0.5;
+    return deep > 2 && out > T.rimLeast && past >= 0 && past < out * h * 1.5;
+  }
+  // Taking off in the gully to come down outside it?
+  overRim() {
+    const { c, state: { air: { landing: L } } } = this, from = this.inGully(c[0], -c[2]).off;
+    if (!from || Math.abs(from) > this.rim + 2) return false;
+    if (Math.abs(from) > this.rim - 2 && across2(this.v, this.gully.way) * sign(from) > T.rimLeast) return true;
+    return this.inGully(L[0], -L[2]).off * sign(from) > this.rim + 1;
+  }
+  // You leave it as steeply as the wall is, or you would run into its rounded edge. Unless you jump the knees swallow what would
+  // take you higher than hopMost, and a swing too wild for that is turned along the rim.
+  offWall(popped) {
+    const { v, c, steep, world: { plan } } = this, { off, way } = this.inGully(c[0], -c[2]), side = sign(off), vh = Math.hypot(v[0], v[2]);
+    let out = across2(v, way) * side;
+    if (!popped && out * steep > T.hopMost) {
+      out = T.hopMost / steep;
+      const yaw = way + side * Math.asin(out / vh);
+      v[0] = Math.sin(yaw) * vh; v[2] = -Math.cos(yaw) * vh;
+    }
+    const level = plan.at(plan.slope, -c[2]) * v[2]; // sinking as fast as the floor of the gully is flying level in there
+    v[1] = level + clamp(v[1] - level, out * steep, popped ? Infinity : T.hopMost) + 0.4;
+  }
+  // Then bend the flight, no more than it takes, so that it comes down on the wall again. You go up the wall, over the rim, round
+  // and back in, as you would in a half-pipe. Turned back by the angle you left at, you would touch down just where you took off,
+  // and as smoothly: that is the most it can need.
+  dropIn() {
+    const { v, c, state: { air: a } } = this, { off, way } = this.inGully(c[0], -c[2]), side = sign(off), low = this.rim - 1;
+    const leaving = Math.asin(clamp(across2(v, way) * side / Math.hypot(v[0], v[2]), 0, 1));
+    const lands = (b) => { this.bend = -side * b; this.predict(); return this.inGully(a.landing[0], -a.landing[2]).off * side; };
+    const bend = () => { // the least that brings it in
+      const limit = () => Math.min(T.bendMost, (leaving + T.turnIn) / a.eta);
+      let least = 0, most = Math.min(2 * leaving / a.eta, limit());
+      for (let i = 0; i < 4 && lands(most) > low; i++) { least = most; most = Math.min(Math.max(2 * leaving / a.eta, most * 1.15), limit()); } // the gully bends too
+      for (let i = 0; i < 5; i++) { const b = (least + most) / 2; if (lands(b) > low) least = b; else most = b; }
+      lands(most);
+    };
+    bend();
+    const { path } = this, { clear } = path;
+    for (let tries = 0; tries < 3; tries++) { // would it scrape over the rim on the way back in? Then it takes a little more lift
+      let near = 0;
+      for (let i = 2; i < path.n; i++) if (clear[i] < clear[i + 1] && (!near || clear[i] < clear[near])) near = i;
+      if (!near || clear[near] > T.overRim * 0.8) break;
+      v[1] += Math.min((T.overRim - clear[near]) / (near * STRIDE), T.overRim * 1.5);
+      bend();
+    }
+  }
+
   // The sides of a ramp bend your path along them before you get there, so meeting one is a curve and not a thud.
   skirtRamps(body, flying) {
     const { v, world: w } = this;
@@ -475,6 +585,8 @@ export class Physics {
     const half = ahead.secs * 0.5, x = p[0] + v[0] * half, z = p[2] + v[2] * half;
     w.treesNear(x, z, vh * half + 2, this.onTreeAhead);
     w.rocksNear(x, z, vh * half + 4, this.onRockAhead);
+    const P = w.posts, far = vh * ahead.secs + 2;
+    for (let i = 0; i < P.length; i += 4) if (Math.abs(P[i + 2] - p[2]) < far) this.dodge(P[i], P[i + 2], P[i + 3] + 0.75);
     if (ahead.need) { this.nudge = this.lean(ahead.need, ahead.t, lerp(T.dodge, T.dodgeIdle, idle)); return; }
 
     for (const k of w.kickers) {
@@ -521,6 +633,8 @@ export class Physics {
     if (this.rail) return this.rail.len2 - this.railA;
     const { p, v, world: w } = this, vh = Math.hypot(v[0], v[2]);
     if (vh < 2) return Infinity;
+    const { off, way } = this.gully, out = across2(v, way) * sign(off);
+    if (out > T.rimLeast && Math.abs(off) < this.rim) return (this.rim - Math.abs(off)) * vh / out;
     const dx = v[0] / vh, dz = v[2] / vh, reach = Math.max(T.lipReach, T.earlyTime * speed) + 0.5, g = T.gravity;
     const fall = (s) => 0.5 * g * (s / vh) * (s / vh), far = Math.max(1.6, vh * 0.12);
     let h0 = p[1];
@@ -535,7 +649,8 @@ export class Physics {
 
   // Spring off the snow or the rail right now.
   pop() {
-    this.spring(this.queued.charge, this.queued.perfect, false);
+    const { off, way } = this.gully, wall = this.state.mode === 'ground' && Math.abs(off) > this.rim * 0.6 && across2(this.v, way) * off > 0;
+    this.spring(this.queued.charge, this.queued.perfect, wall); // going up the wall of the gully is as good as a lip
     this.queued = null;
     this.takeoff(true);
   }
@@ -563,18 +678,23 @@ export class Physics {
     this.clearAir();
     set(this.launchUp, this.up); set(this.baseUp, this.up);
     this.wasSwitch = R.isSwitch; this.spin0 = R.isSwitch ? Math.PI : 0;
-    this.cleared = false; this.cork = 0; this.press = 0;
+    this.cleared = false; this.cork = 0; this.press = 0; this.bend = 0;
     this.predict();
+    const rim = !rail && !this.offDeck && this.overRim();
+    if (rim) { this.offWall(popped); this.predict(); }
     this.realLip = this.offDeck || a.eta > 0.6;
     const eager = Math.hypot(v[0], v[1], v[2]) - T.swallowFrom;
     let soak = eager > 0 ? T.swallow * eager * sat((a.eta - 1.2) / 0.8) : 0;
-    if (!popped && !rail && !this.offDeck) soak += T.soak * (1 - smooth(1.2, 1.9, a.eta)) * T.gravity * a.eta * 0.5;
+    if (!popped && !rail && !this.offDeck && !rim) soak += T.soak * (1 - smooth(1.2, 1.9, a.eta)) * T.gravity * a.eta * 0.5;
     if (soak > 0) { v[1] -= soak; this.legs.v += soak * 3; this.predict(); }
     if (this.offDeck && this.world.plan.gap) this.reach();
-    a.off = rail ? 'rail' : this.offDeck ? (this.world.kickers[deck].mega ? 'mega' : 'kicker') : this.offSnow();
+    if (rim) this.dropIn();
+    a.off = rail ? 'rail' : this.offDeck ? (this.world.kickers[deck].mega ? 'mega' : 'kicker') : rim ? 'rim' : this.offSnow();
     a.big = a.eta > 1.6;
-    a.free = popped || this.offDeck || a.eta > T.freeAir;
+    a.asked = popped || this.offDeck;
+    a.free = a.asked || a.eta > T.freeAir;
     this.coyote = popped ? 0 : T.coyote;
+    this.carried = a.asked || rail ? 0 : Math.sign(dead(this.input.pitch));
     if (popped) this.prewind();
     this.tricks.takeoff();
     this.bus.emit('takeoff', { speed: Math.hypot(v[0], v[1], v[2]), kicker: this.offDeck, big: a.big, off: a.off });
@@ -616,7 +736,8 @@ export class Physics {
 
     // Ballistic, with a little drag and a little say in where you come down.
     this.skirtRamps(c, true);
-    const turn = I.steer * (a.free ? 0.14 * (1 - 0.7 * sat(Math.abs(a.spinRate) / 4)) : T.airSteer) * h;
+    const say = a.free ? 0.14 * (1 - 0.7 * sat(Math.abs(a.spinRate) / 4)) : this.bend ? 0.1 : T.airSteer;
+    const turn = (I.steer * say + this.bend) * h;
     const cs = Math.cos(turn), sn = Math.sin(turn), vx = v[0] * cs - v[2] * sn, vz = v[2] * cs + v[0] * sn;
     const k = 1 - T.airDrag * Math.hypot(v[0], v[1], v[2]) * h, vy = v[1] * k - T.gravity * h;
     c[0] += (v[0] = vx * k) * h; c[2] += (v[2] = vz * k) * h;
@@ -625,11 +746,12 @@ export class Physics {
     a.eta = Math.max(0, a.eta - h);
     if ((this.sinceLook += h) > (a.eta < 0.6 ? 0.03 : 0.12)) this.predict();
 
-    rotate(a, this.turns, I.steer, I.pitch, h);
+    const pitch = this.carried ? 0 : I.pitch;
+    rotate(a, this.turns, I.steer, pitch, h);
     // Tilt a flat spin, or it looks like a turntable.
     const flat = 1 - sat(Math.abs(a.flipRate) / 2.5);
     this.cork = damp(this.cork, clamp(a.spinRate / 5, -1, 1) * T.cork * flat * smooth(0.12, 0.6, a.eta), 6, h);
-    this.tricks.grab(a.t > 0.06 ? I.grab : null, I.pitch > 0.4, h);
+    this.tricks.grab(a.t > 0.06 ? I.grab : null, pitch > 0.4, h);
 
     // The frame the tricks hang on: from the slope we left to the slope we will meet.
     const s = smooth(0, 1, a.t / Math.max(a.t + a.eta, 0.01)), m = this.tmp;
@@ -660,30 +782,36 @@ export class Physics {
       const last = this.realLip && this.coyote < 0.02;
       if (!letGo && !last) return;
       this.spring(this.charge, letGo && this.realLip && this.charge > 0.12, this.realLip);
-      this.coyote = 0; this.state.air.free = true;
-      this.predict(); this.prewind();
+      this.coyote = this.carried = 0; this.state.air.free = this.state.air.asked = true;
+      if (this.state.air.off === 'rim') this.dropIn(); else this.predict();
+      this.prewind();
       this.state.air.big = this.state.air.eta > 1.6;
     } else if (letGo) { this.loading = false; this.lateRelease = 0; } // too late for this one: remembered for the landing
   }
 
   // Where and when we come down: march the path until it meets the snow.
   predict() {
-    const { c, v, probe: q, world: w, state: { air: a } } = this, com = T.com * 0.97;
-    let [x, y, z] = c, vx = v[0], vy = v[1], vz = v[2], t = 0, last = 1e3, dt = 0.05, f = 0;
+    const { c, v, path, probe: q, world: w, state: { air: a } } = this, com = T.com * 0.97;
+    const turn = (by) => { const cs = Math.cos(by), sn = Math.sin(by), ox = vx; vx = vx * cs - vz * sn; vz = vz * cs + ox * sn; }; // see dropIn()
+    let [x, y, z] = c, vx = v[0], vy = v[1], vz = v[2], t = 0, last = 1e3, dt = STRIDE, f = 0;
+    turn(this.bend * dt / 2); // each stride is walked in the direction it has halfway
+    path.clear[0] = y - w.heightAt(x, z) - com; path.n = 0;
     for (this.doomed = false; t < 9;) {
       const k = 1 - T.airDrag * Math.hypot(vx, vy, vz) * dt, ny = vy * k - T.gravity * dt;
       q[0] = x + vx * (1 + k) * 0.5 * dt; q[1] = y + (vy + ny) * 0.5 * dt; q[2] = z + vz * (1 + k) * 0.5 * dt;
       const gap = q[1] - w.heightAt(q[0], q[2]) - com, lost = this.inGap(q, q[1] - T.com);
       if (lost || (gap < 0 && gap < last && t > 0.02)) {
-        if (dt > 0.01) { dt /= 8; continue; } // it is somewhere in this stride: walk through that again in small steps
+        if (dt === STRIDE) { dt /= 8; turn(this.bend * dt * -3.5); continue; } // it is somewhere in this stride: walk through that again in small steps
         this.doomed = lost;
         f = !lost && last > 0 && last < 1e3 ? last / (last - gap) : 0;
         x += (q[0] - x) * f; z += (q[2] - z) * f; t += dt * f;
         break;
       }
       last = gap; x = q[0]; y = q[1]; z = q[2]; vx *= k; vy = ny; vz *= k; t += dt;
+      if (dt === STRIDE) path.clear[++path.n] = gap;
+      turn(this.bend * dt);
     }
-    a.eta = t; this.sinceLook = 0;
+    a.eta = path.eta = t; this.sinceLook = 0;
     a.landing[0] = x; a.landing[1] = w.heightAt(x, z); a.landing[2] = z;
     const n = this.snowNormal(x, z, this.yaw, 1.3, this.landUp);
     this.impact = Math.max(0, -(vx * n[0] + (vy - T.gravity * dt * f) * n[1] + vz * n[2]));
@@ -708,8 +836,8 @@ export class Physics {
   // Fly the rest of the jump in the head: hold on for this many seconds more, then let go of everything. It uses the very same
   // rotate(), with the stick coming back to the middle, and judges what comes of it the way land() will.
   foresee(hold) {
-    const { ghost: g, impact, landUp: [, ny], input: { steer, pitch }, state: { air: a } } = this, { turns } = g;
-    g.t = a.t; g.eta = a.eta; g.free = a.free; g.grab = a.grab;
+    const { ghost: g, path, impact, landUp: [, ny], input: { steer }, state: { air: a } } = this, { turns } = g, pitch = this.carried ? 0 : this.input.pitch;
+    g.t = a.t; g.eta = a.eta; g.free = a.free; g.asked = a.asked; g.grab = a.grab;
     g.spin = a.spin; g.flip = a.flip; g.spinRate = a.spinRate; g.flipRate = a.flipRate;
     copyTurns(turns, this.turns);
     let back = 0; // how far the stick has come
@@ -717,7 +845,9 @@ export class Physics {
       const rest = g.eta % 0.025, h = g.eta > 0.6 ? (rest > 1e-4 ? rest : 0.025) : STEP, cf = Math.cos(g.flip), sf = Math.abs(Math.sin(g.flip) * Math.cos(g.spin));
       // Whatever is lowest touches first: nose or tail, head, hip.
       const reach = Math.max(T.com * cf + 0.68 * sf, 0.1 * ny - 0.8 * cf, 0.35 * ny);
-      if (T.com * 0.97 * ny + impact * g.eta < reach) break;
+      const on = path.eta - g.eta, i = Math.min(on / STRIDE | 0, path.n), t0 = i * STRIDE; // how far on the way, and between which strides
+      const clear = i < path.n ? lerp(path.clear[i], path.clear[i + 1], (on - t0) / STRIDE) : path.clear[i] * g.eta / (path.eta - t0);
+      if ((T.com * 0.97 + clear) * ny < reach) break;
       if ((hold -= h) < 0) { back += T.keyUp * h; g.grab = null; }
       g.t += h; g.eta -= h;
       rotate(g, turns, toward0(steer, back), toward0(pitch, back), h);
@@ -941,7 +1071,9 @@ export class Physics {
     let nx = body[0] - hit.x, nz = body[2] - hit.z;
     const l = Math.hypot(nx, nz) || 1; nx /= l; nz /= l;
     const into = -(v[0] * nx + v[2] * nz), speed = Math.hypot(v[0], v[2]), square = into / Math.max(speed, 0.1); // 1 = head on
-    if (R.immune <= 0 && into > T.hitSpeed && square > T.hitSquare) { this.crash(hit.kind, into, nx, nz); return true; }
+    const leg = hit.kind === 'leg', soft = leg && (this.world.plan.lessons?.length || into < T.padSpeed || square < T.padSquare); // beginners always bounce off
+    if (R.immune <= 0 && into > T.hitSpeed && square > T.hitSquare && !soft) { this.crash(leg ? 'post' : hit.kind, into, nx, nz); return true; }
+    if (leg) { this.shove(body, nx, nz, l, speed, square); return false; }
     // A glance: it shoulders you aside and you carry on. At speed that only bends your line a little; slower, or against
     // something wide, you end up sliding right round it.
     const push = Math.min(hit.deep, 0.12 + speed * h * 0.5), first = this.brushT <= 0;
@@ -957,9 +1089,25 @@ export class Physics {
     this.faceTravel();
     if (first && speed > 3 && R.immune <= 0) {
       this.brushT = 0.25; R.wobble = Math.max(R.wobble, 0.6);
-      if (hit.kind === 'tree') this.bus.emit('brush', { x: hit.x, y: this.footY + 1.2, z: hit.z, strength: 1 });
+      if (hit.kind !== 'rock') this.thump();
     }
     return false;
+  }
+  // Through the branches of a tree, against the padded leg of a sign, or along something hard.
+  thump() { const { hit: { x, z, kind } } = this; this.bus.emit('brush', { x, y: this.footY + 1.2, z, strength: 1, what: kind }); }
+  // Off the padding of a leg, l metres from its middle: out to the nearer side, a little slower, and on your way.
+  shove(body, nx, nz, l, speed, square) {
+    const { v, hit, state: R } = this, dx = v[0] / Math.max(speed, 0.1), dz = v[2] / Math.max(speed, 0.1), off = l * (nz * dx - nx * dz), along = l * (nx * dx + nz * dz);
+    const side = Math.abs(off) > 0.04 ? sign(off) : sign((body[0] - this.world.lineX(-body[2])) * dz) || 1; // dead centre: back towards the line
+    const need = Math.sqrt(Math.max(0, (l + hit.deep) ** 2 - along * along)) - off * side, push = Math.min(need, 0.15) * side, first = this.brushT <= 0;
+    if (first) this.hold(9);
+    body[0] -= dz * push; body[2] += dx * push;
+    if (!first) return;
+    const keep = 1 - 0.25 * Math.max(square, 0), aside = side * Math.min(T.shove, 1 + speed * 0.4);
+    v[0] = v[0] * keep - dz * aside; v[2] = v[2] * keep + dx * aside;
+    this.faceTravel();
+    this.brushT = 0.25;
+    if (R.immune <= 0) { R.wobble = 1; if (speed > 3) this.thump(); }
   }
   touch(kind, x, z, deep) {
     const { hit } = this;
@@ -988,7 +1136,7 @@ export class Physics {
     const P = this.world.posts;
     for (let i = 0; i < P.length; i += 4) {
       const dz = P[i + 2] - body[2], dx = P[i] - body[0], r = P[i + 3] + 0.22;
-      if (dz < r && dz > -r && dx < r && dx > -r) this.touch('tree', P[i], P[i + 2], r - Math.hypot(dx, dz));
+      if (dz < r && dz > -r && dx < r && dx > -r && this.footY < P[i + 1] + T.postTall) this.touch(P[i + 3] < T.pad ? 'leg' : 'post', P[i], P[i + 2], r - Math.hypot(dx, dz));
     }
   }
 
@@ -1069,7 +1217,7 @@ export class Physics {
     const up = qrot(R.q, UP), speed = Math.hypot(v[0], v[1], v[2]);
     for (let i = 0; i < 3; i++) c[i] = R.pos[i] + up[i] * T.com;
     this.tumbleQ = R.q.slice();
-    if (what === 'tree' || what === 'rock') { // stopped dead, thrown off to one side
+    if (what === 'tree' || what === 'rock' || what === 'post') { // stopped dead, thrown off to one side
       const vn = v[0] * nx + v[2] * nz;
       v[0] = (v[0] - nx * vn) * 0.55 - nx * vn * 0.22; v[2] = (v[2] - nz * vn) * 0.55 - nz * vn * 0.22;
       v[1] = Math.max(v[1] * 0.3, 0) + 2 + Math.min(speed * 0.07, 2.4);
@@ -1240,7 +1388,7 @@ const roomToSpin = (a, m) => (m.spinning ||= a.eta > Math.PI / (T.spin * (1 + T.
 function rotate(a, m, steer, pitch, h) {
   const s = a.free ? dead(steer) : 0, f = a.free ? dead(pitch) : 0;
   m.wind = damp(m.wind, a.grab ? 1 : 0, 8, h); // tucked up small, you turn faster
-  const both = Math.min(Math.abs(s), Math.abs(f)), small = 1 - smooth(T.smallAir, T.bigAir, a.t + a.eta);
+  const both = Math.min(Math.abs(s), Math.abs(f)), help = a.asked ? 0 : T.surprise, small = 1 - smooth(T.smallAir + help, T.bigAir + help, a.t + a.eta);
   if (!s && Math.abs(a.spin) < 0.5) m.spinning = false;
   if (!f && Math.abs(a.flip) < 0.5) m.flipping = false;
   if (s && !roomToSpin(a, m)) a.spinRate += (49 * (s * T.twist - a.spin) - 14 * a.spinRate) * h;

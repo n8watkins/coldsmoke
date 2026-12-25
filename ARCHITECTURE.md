@@ -33,12 +33,14 @@ no per-frame garbage in hot loops, no `texture()` with implicit derivatives insi
 | `camera.js` | `Chase` follows the rider; `Cinema` picks shots for the title, the replay and the photo |
 | `replay.js` | Keeps the biggest air of the run and plays it back |
 | `game.js` `main.js` | Loading, screens, the frame loop, the resolution governor |
-| `hud.js` `moves.js` `input.js` `ui.css` | Everything on top of the canvas; the sixteen moves and how to do them; keyboard, gamepad, touch |
+| `hud.js` `plates.js` `runmap.js` `ui.css` | Everything on top of the canvas; whatever is painted on its boards; the map in the briefing, drawn from the course itself |
+| `moves.js` `input.js` | The sixteen moves and how to do them; keyboard, gamepad, touch |
 | `audio.js` | Music and sound, all synthesised |
 
 ## The loop (`game.js`)
 
-`boot` compiles everything once; `climb(seed)` raises a mountain; then the state goes `title -> run <-> pause`, `run -> results`, and back.
+`boot` compiles everything once and `climb` raises the mountain of the chosen level. The state goes `title -> brief -> run <-> pause`, `run -> results`,
+and from there to the next level or back.
 Every frame is `advance(dt)`, which moves the whole game on and returns a camera, then `paint(cam)`, which draws it. They are separate so that
 tools can ride a run without drawing it.
 
@@ -64,7 +66,7 @@ R = {
   groundY, height,      // snow height below, metres above it
   edge,                 // -1..1 smoothed lean: + toe edge / right turn, - heel edge / left turn
   toe,                  // the same for the board itself: + = on the toe edge, whichever way it travels
-  wobble,               // 1 -> 0 shaken by a sketchy landing or a brush with a tree
+  wobble,               // 1 -> 0 shaken by a sketchy landing, or a brush with a tree or a sign
   carve, slip,          // 0..1 how hard the edge bites; how sideways the board is moving (skid)
   crouch, absorb,       // 0..1 loading a jump; -1..1 legs, + compressed by terrain or a landing
   tuck, brake,          // 0..1
@@ -73,7 +75,7 @@ R = {
   air:   { t, eta, apex, spin, flip, spinRate, flipRate, grab, big, now, off }, // spin/flip accumulated radians; eta = s to landing; now, off: see Levels
                         // grab: null | { id, name, t, tweak 0..1 }  id: indy melon mute tail method japan nose stale
   grind: { kind, t, style, balance },   // style: '50-50' | 'boardslide' | 'nosepress' | 'tailpress'
-  crash: { t, what, impact, spin },     // what: 'tree' | 'rock' | 'ground' | 'gap'
+  crash: { t, what, impact, spin },     // what: 'tree' | 'rock' | 'post' (a tower, a wall, the groomer) | 'ground' | 'gap'
   boost, boosting,      // 0..1 meter, bool
   score, combo: { points, mult, timer, names },   // timer 1 -> 0, banks at 0
   zone,                 // name from plan.zones
@@ -103,10 +105,10 @@ R = {
 | `grab` | `id`, `name` |
 | `trick` | `name`, `points`, `detail` (e.g. "backflip"), `air` |
 | `near` | `what` 'tree' 'rock', `dist` m, `side` -1/1, `points` |
-| `brush` | `x, y, z`, `strength`: clipped the branches of a tree |
+| `brush` | `x, y, z`, `strength`, `what` 'tree' 'leg' 'post': clipped the branches of a tree (also when `what` is missing), the padded leg of a sign, something hard |
 | `grindStart`, `grindEnd` | `kind`, `style`, `t` |
 | `combo`, `bank`, `comboLost` | `points`, `mult`, `total` |
-| `crash` | `what`, `impact` |
+| `crash` | `what` 'tree' 'rock' 'post' 'ground' 'gap', `impact` |
 | `boostStart`, `boostEnd`, `boostReady` | |
 | `zone` | `name` |
 | `finish` | results: `score, time, topSpeed, bigAir, bigHeight, bestTrick {name, points}, tricks [{name, points}], nears, crashes, medal` |
@@ -114,8 +116,8 @@ R = {
 
 ## Levels
 
-A level is an entry of `LEVELS` (`levels.js`): name, trail grade, light, seed and three goals. `planCourse(seed, level)` lays out its run; without
-a level you get the full mountain. Reaching one, two or three goals is a bronze, silver or gold medal, and a goal once reached stays reached.
+A level is an entry of `LEVELS` (`levels.js`): name, trail grade, light, seed, three goals, and its `course`, a list of parts from the top down.
+`planCourse(seed, level)` lays out the run; a level without a course, or no level at all, is the full mountain. Reaching one, two or three goals is a bronze, silver or gold medal, and a goal once reached stays reached.
 Nothing is locked. Free Ride is the full mountain on any seed and in any light.
 
 Screens: `title` (choose a level) -> `brief` (what it asks, with the map of the run; the mountain is raised behind it) -> `ride` <-> `pause` -> `results`
@@ -139,6 +141,7 @@ Screens: `title` (choose a level) -> `brief` (what it asks, with the map of the 
   chances to do the move.
 - `plan.level` is the level's id. `plan.gap` is `null` on a run without the crevasse, and `plan.village` may be empty. `plan.marks` always has every key: where a
   level has no such part, its two marks sit at the same place.
+- `plan.lamps`, if a level has it, is where its floodlights stand: `[{ d, u, to? }]`, each looking at `to` (`{ d, u }`) or across the run.
 
 ### What it adds to `R` and the events
 
@@ -147,7 +150,7 @@ Screens: `title` (choose a level) -> `brief` (what it asks, with the map of the 
   green never stays on over a fall.
 - `R.air.lands`: `{ half, flips }`, the trick that landing would be: half turns, and whole flips with a sign (+ front). True for this instant, so while a key is
   held it only grows; at the moment the assist changes from turning back to turning on it may waver for a frame or two.
-- `R.air.off` (and `off` in `takeoff` and `land`): what the air started from: `'kicker' | 'mega' | 'cliff' | 'lip' | 'rail' | 'snow'`.
+- `R.air.off` (and `off` in `takeoff` and `land`): what the air started from: `'kicker' | 'mega' | 'cliff' | 'lip' | 'rim' | 'rail' | 'snow'` ('rim': the top of a gully's wall).
 
 | Event | Data |
 | --- | --- |
@@ -208,7 +211,9 @@ The same scattering model paints the sky on the GPU and works out sun colour and
 
 `world.trees.data` and `world.rocks.data` are `Float32Array` with a stride of 8:
 trees `x, y, z, height, yaw, variant, tint, lean` (0 tall spruce, 1 snow-laden spruce, 2 slim fir, 3 sapling, 4 bare snag);
-rocks `x, y, z, radius, yaw, variant, squash, snow`. `world.posts` is what else is solid (lift towers, buildings): `x, y, z, radius`, stride 4.
+rocks `x, y, z, radius, yaw, variant, squash, snow`. `world.posts` is what else is solid (lift towers, buildings, the groomer, the legs of
+arches and masts): `x, y, z, radius`, stride 4. One thinner than 0.4 m is padded and shoves you aside: only hitting it square and fast ends in a crash,
+and never on a level that teaches. `world.groomer` is `{ x, y, z, yaw }`, or null where there is no room for it.
 
 `world.kickers[i]`: lip centre `x, z`, foot centre `x0, z0`, unit heading `fx, fz`, `w`, `len`, `y[]` (deck height every 0.5 m), `lipY`, `tone` 0..2, `mega`.
 `world.rails[i]`: `kind` (rail, box, kink, rainbow, log), `pts` (xyz every 0.5 m along the riding surface), `len`, `width`.
@@ -222,7 +227,7 @@ From the plan: `plan.gap.edge(x)` gives `[uphill lip d, downhill lip d, depth]` 
 
 The rest drive headless Chromium (Playwright). Its graphics are done in software, so they are slow, and nothing they time says much about a real GPU.
 
-- `node tools/flow.mjs ride|menus|card` uses the real page like a person: drops in, steers, jumps, pauses, finishes, changes everything there is to change.
+- `node tools/flow.mjs ride|menus|lessons|levels|card` uses the real page like a person: chooses a level, drops in, steers, jumps, pauses, finishes, changes everything there is to change; rides First Tracks as a beginner who only does what the boards say; rides every level to its end.
 - `node tools/shot.mjs 'dev/x.html?a=1' out.png 1280 720` serves the folder, opens the page, waits for `window.__ready`, prints console errors and
   `window.__log`, and saves a screenshot.
 - `dev/play.html?film=...` rides the real game with the autopilot at a fixed 60 Hz and paints only the moments asked for: course distances

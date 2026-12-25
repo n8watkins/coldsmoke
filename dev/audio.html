@@ -353,13 +353,14 @@ const EVENTS = {
     ['near right', 'near', { what: 'tree', dist: 0.6, side: 1 }],
     ['near rock', 'near', { what: 'rock', dist: 1, side: 1 }],
     ['brush', 'brush', { strength: 0.7 }],
+    ...[0.3, 1].map((strength) => [`padded leg ${strength}`, 'brush', { strength, what: 'leg' }]),
   ],
   rails: [
     ...['rail', 'kink', 'box', 'rainbow', 'log'].map((kind) => [`onto ${kind}`, 'grindStart', { kind, style: '50-50', t: 0 }]),
     ['grind end', 'grindEnd', { kind: 'rail', style: '50-50', t: 1 }],
   ],
   crashes: [
-    ...['tree', 'rock', 'ground', 'gap'].map((what) => [`crash ${what}`, 'crash', { what, impact: 12 }]),
+    ...['tree', 'rock', 'post', 'ground', 'gap'].map((what) => [`crash ${what}`, 'crash', { what, impact: 12 }]),
     ['respawn', 'respawn'],
   ],
   scoring: [

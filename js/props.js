@@ -119,13 +119,14 @@ void main(){
     ao*=1.0-0.20*seam*fine*low;
     float nn=n2.r*0.5+texture(uNoiseTex,vUV.xy/3.0).r*0.5; if (tone==2) dt=0;
     dye=smoothstep(0.19,0.0,vUV.z+(texture(uNoiseTex,vUV.xy*vec2(0.9,0.12)).r-0.5)*0.16)*0.60*smoothstep(0.5,1.2,vUV.w);
-  } else { N=tiltN(Ng,snowRelief(vP,dist,0.8)*1.1); if (kind==5) cov=1.0-smoothstep(0.35,1.0,vUV.x+(n1.r-0.5)*0.4+(ign(gl_FragCoord.xy)-0.5)*0.30); }
+  // Thin out only where it is a hand deep at most: further in you would look through the gaps at the shaded ground and the foot of the rock.
+  } else { N=tiltN(Ng,snowRelief(vP,dist,0.8)*1.1); if (kind==5) cov=1.0-smoothstep(0.76,1.0,vUV.x+(n1.r-0.5)*0.16+(ign(gl_FragCoord.xy)-0.5)*0.14); }
 
   vec3 hill=hillShade(vP.xz,0.0);
   float sh=sunAt(vP,Ng,hill)*trailSh; ao*=hill.z*(0.776+0.224*hill.y);
   vec3 col=snowShade(vP,N,V,sh,ao)*tint;
   col=dyed(col,dye,dt);
-#ifdef SHADOW_FAST
+#ifdef DITHER
   if (cov<0.98 && cov<ign(gl_FragCoord.xy)) discard; // no multisampling there to fade the rim with
 #endif
   oC=finish(col,cov);
@@ -396,7 +397,7 @@ void main(){
     alb=mix(alb,mix(vec3(0.34,0.225,0.130),vec3(0.27,0.235,0.195),smoothstep(0.35,0.7,g.r))*(0.55+0.8*g3.r),slid); N=normalize(mix(N,normalize(Ng+B*(g3.g-0.5)*0.5),slid)); ao=mix(ao,vC.a,slid); rough=mix(rough,0.60,slid); bare=1.0-slid;
   } else if (id==${M.NET}) {
     vec2 q=vec2(vT.x+vT.y,vT.x-vT.y)/0.075; float dq=(fw.x+fw.y)/0.075; rough=0.6; ao=1.0;
-#ifdef SHADOW_FAST
+#ifdef DITHER
     // One sample a pixel: widen the mesh with distance, so that its lines stay whole and never turn to noise.
     float k=exp2(ceil(log2(max(dq*6.0,1.0)))); vec2 e=0.5-abs(fract(q/k)-0.5); cov=step(min(e.x,e.y),max(0.08,dq*0.5)/k);
 #else
@@ -446,7 +447,7 @@ void main(){
 
   // Snow settles on whatever faces up.
   float fall=vM.z/255.0*bare, lie=smoothstep(0.62,0.80,Ng.y*0.92+(n0.r-0.5)*0.50+(n1.r-0.5)*0.22)*step(0.01,fall)*smoothstep(0.0,0.5,fall+(n0.g-0.5)*0.6);
-#ifdef SHADOW_FAST
+#ifdef DITHER
   if (cov<0.95 && cov<ign(gl_FragCoord.xy)) discard; // no multisampling here to do it properly
 #endif
   vec3 c=light(alb,metal,clamp(rough,0.05,1.0),ao,N,V,sh)+extra;
@@ -1189,8 +1190,9 @@ function buildPiste(G, S, world, Q) {
   const K = kickers.find((k) => k.mega); if (K) for (const s of [-1, 1]) [-1.5, -10.5, -19.5].forEach((a, k) => {
     const b = s * (K.w / 2 + 2.1), x = K.x + K.fx * a - K.fz * b, z = K.z + K.fz * a + K.fx * b, y = T(x, z); S.obj(() => bank(S, T, x, z, () => 0.05, () => 0.2, 0.5, 9)); G.obj(() => feather(G, [PRINT.flagA, PRINT.flagC, PRINT.flagB][k], 7.6 - k * 0.5, 1.5, 0.12, [x, y, z]));
   });
-  // Floodlights, first on one side and then on the other.
-  for (let d = m.park - 8, k = 0; d < m.finish - 90; d += Q.low ? 120 : 82, k++) for (let t = 0; t < 8; t++) {
+  // Floodlights: where the level asks for them, each looking at `to` or else across the run, or first on one side and then on the other.
+  if (plan.lamps) for (const { d, u, to = { d: d + 3, u: 0 } } of plan.lamps) { const x = cx(d) + u; mast(G, S, T, x, -d, Math.atan2(cx(to.d) + to.u - x, d - to.d), 11, 72, 3.4, Q); } // close by, so less bright
+  else for (let d = m.park - 8, k = 0; d < m.finish - 90; d += Q.low ? 120 : 82, k++) for (let t = 0; t < 8; t++) {
     const s = k & 1 ? 1 : -1, e = d + t * 4, x = cx(e) + s * (at(plan.W, e) + 1.2), z = -e; if (abs(x - lift.at(e)) < 5 || (gap && e > gap.d0 - 8 && e < gap.d1 + 8)) continue; let ok = true; world.treesNear(x, z, 2.5, () => { ok = false; }); if (!ok) continue;
     mast(G, S, T, x, z, Math.atan2(-s, -0.12), 11, 72, 5.5, Q); break;
   }
@@ -1200,10 +1202,11 @@ function buildPiste(G, S, world, Q) {
   for (const [R, d0, side, hh] of [[PRINT.slow, m.finish - 96, 1, 1.6]]) {
     for (let k = 0; k < 14; k++) { const d = d0 - k * 3, u = side * min(at(plan.W, d) * 0.62, 17) * (1 - k * 0.02), x = cx(d) + at(plan.flow, d) * 0.5 + u, z = -d; if (!free(x, z)) continue; const a = R[2] / R[3], h = 0.95; signpost(G, S, T, x, z, -side * 0.22, R, h * a, h, hh); this_.signs.push([x, T(x, z), z]); break; }
   }
-  // The groomer, parked where last night's shift ended.
-  for (let k = 0; k < 20; k++) { const d = m.park + 16 + k * 4, s = -sign(lift.at(d) - cx(d)), x = cx(d) + s * (at(plan.W, d) - 9), z = -d; if (!free(x, z) || world.kickers.some((q) => hypot(q.x - x, q.z - z) < 24)) continue;
-    const e = 1.8, yaw = s * 0.55, gx = (T(x + e, z) - T(x - e, z)) / (2 * e), gz = (T(x, z + e) - T(x, z - e)) / (2 * e), fx = -sin(yaw), fz = -cos(yaw), pitch = Math.atan(gx * fx + gz * fz), roll = Math.atan(gx * cos(yaw) - gz * sin(yaw));
-    G.obj(() => G.at([x, T(x, z) - 0.04, z], [yaw, pitch, roll], () => groomer(G, Q))); this_.cat = [x, T(x, z), z]; break; }
+  // The groomer, as steep as the ground under it.
+  if (world.groomer) {
+    const { x, z, yaw } = world.groomer, e = 1.8, gx = (T(x + e, z) - T(x - e, z)) / (2 * e), gz = (T(x, z + e) - T(x, z - e)) / (2 * e), fx = -sin(yaw), fz = -cos(yaw), pitch = Math.atan(gx * fx + gz * fz), roll = Math.atan(gx * cos(yaw) - gz * sin(yaw));
+    G.obj(() => G.at([x, T(x, z) - 0.04, z], [yaw, pitch, roll], () => groomer(G, Q))); this_.cat = [x, T(x, z), z];
+  }
   G.ground = 0;
 }
 const this_ = {}; // where things ended up, for the dev page
@@ -1231,7 +1234,7 @@ function groomer(G, Q) {
   G.close(() => { G.pen(M.PAINT, 0x14171a, 0.7); for (let k = 0; k < 5; k++) G.box(-0.2, 1.955, 1.05 + k * 0.14, 1.3, 0.02, 0.06, 0); G.pen(M.STEEL, C.zinc, 0.45).thin(0.02); const y = 2.12; pipe([[-1.95, y, 1.05], [-1.95, y, 2.55], [1.95, y, 2.55], [1.95, y, 1.05]], 0.022); for (const [x, z] of [[-1.95, 1.05], [-1.95, 2.55], [-0.65, 2.55], [0.65, 2.55], [1.95, 2.55], [1.95, 1.05]]) pipe([[x, 1.58, z], [x, y, z]], 0.02, 5);
     G.pen(M.PAINT, dark, 0.5); for (const s of [-1, 1]) { pipe([[s * 1.0, 2.6, -1.35], [s * 1.55, 2.72, -1.75], [s * 1.55, 2.2, -1.78]], 0.016, 5); G.box(s * 1.55, 2.42, -1.80, 0.20, 0.36, 0.05, 0.02); } });
   G.pen(M.PAINT, dark, 0.5); G.box(0, 3.03, -1.05, 1.9, 0.08, 0.12, 0.02); G.pen(M.LAMP, 0xfff0d0, 0.8); for (let k = 0; k < 6; k++) G.box(-0.78 + k * 0.312, 3.12, -1.09, 0.20, 0.13, 0.10, 0.02); for (const s of [-1, 1]) G.box(s * 1.62, 1.30, -2.60, 0.34, 0.12, 0.06, 0.02); G.pen(M.LAMP, 0xff8a1e, 1); G.at([-0.6, 2.98, 0.35], 0, () => G.lathe([[0.08, 0], [0.08, 0.12], [0.05, 0.17], [0, 0.18]], 8));
-  G.lamp([0, 3.0, -1.6], 46, 9, { hue: [1, 0.88, 0.70], dir: [0, -0.24, -1], cone: 0.45, haze: 0.01 }); G.lamp([-0.6, 3.3, 0.35], 8, 1.6, { hue: [1, 0.38, 0.06], haze: 0.05 });
+  G.lamp([0, 3.0, -1.6], 46, 4, { hue: [1, 0.88, 0.70], dir: [0, -0.24, -1], cone: 0.45, haze: 0.01 }); G.lamp([-0.6, 3.3, 0.35], 8, 1.6, { hue: [1, 0.38, 0.06], haze: 0.05 });
   // Blade: a curved plate with wings, carried on two arms.
   const wing = (w) => smooth(0.70, 1, w) * 0.5, face = (v) => { const a = lerp(-0.75, 0.75, v); return [0.62 + sin(a) * 0.85, -3.97 + cos(a) * 0.837]; }; G.pen(M.PAINT, C.yellow, 0.4, 0.25);
   G.sheet(Q.low ? 5 : 11, 7, (u, v) => { const [y, z] = face(1 - v); return [(u - 0.5) * 5.0, y, z - wing(abs(u * 2 - 1))]; }, { two: true, flip: -1 }); G.pen(M.STEEL, C.steel, 0.35); G.box(0, 0.09, -3.385, 3.4, 0.14, 0.05, 0.01); G.pen(M.PAINT, dark, 0.5, 0.3); for (const s of [-1, 1]) G.box(s * 0.75, 0.62, -2.64, 0.16, 0.18, 0.80, 0.02, 2); G.box(0, 0.66, -2.98, 2.4, 0.42, 0.10, 0.02); G.pen(M.STEEL, 0xc8ccd0, 0.2); for (const s of [-1, 1]) G.cyl([s * 0.4, 0.95, -2.5], [s * 0.5, 0.85, -2.98], 0.035, 0.035, 8, 3);
@@ -1872,7 +1875,7 @@ export class Props {
   constructor({ quality = 'high' } = {}) {
     this.quality = quality; this.reach = REACH[quality] || REACH.high;
     this.Q = { low: quality === 'low', mid: quality === 'medium', high: quality === 'high' };
-    const D = { SHADOW_FAST: this.Q.low }, I = { ...D, INST: true };
+    const D = { SHADOW_FAST: this.Q.low, DITHER: this.Q.low || caps.maxSamples < 2 }, I = { ...D, INST: true }; // soft edges: spread over the samples of a pixel, or dithered where it has one
     this.p = {
       snow: new Program('props-snow', SNOW_VS, SNOW_FS, D), ice: new Program('props-ice', SNOW_VS, ICE_FS, D), plain: new Program('props-plain-shadow', PLAIN_SHADOW_VS, SHADOW_FS),
       solid: new Program('props-solid', SOLID_VS, SOLID_FS, D), solidS: new Program('props-solid-shadow', SOLID_SHADOW_VS, SHADOW_FS),
@@ -1955,7 +1958,7 @@ export class Props {
     const g = this.crevasse && this.crevasse.ranges[0], far = g ? hypot(c[0] - g.x, c[1] - g.y, c[2] - g.z) : Infinity;
     if (main) {
       const common = this.common || (this.common = {}); common.uCourseM = view.terrain.courseM; common.uRockTex = this.tex.rock; common.uTrailTex = this.tex.trail; common.uAtlas = this.atlas; common.uPix = (1.25 * Math.tan(view.cam.fov / 2)) / view.post.h;
-      gl.enable(gl.CULL_FACE); gl.cullFace(gl.BACK); gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE);
+      gl.enable(gl.CULL_FACE); gl.cullFace(gl.BACK); if (this.view.post.ms) gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE);
       p.solid.use().set(shared()).set(common); this.ranges(solid, planes, solid.core, reach.all); this.ranges(solid, planes, solid.fine, reach.fine);
       p.inst.use().set(shared()).set(common); this.flocks(p.inst, planes, 3);
       p.snow.use().set(shared()).set(common); this.ranges(this.snow, planes, this.snow.ranges, reach.all); this.ranges(this.snow, planes, this.snow.fine, reach.bank);
