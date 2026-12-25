@@ -7,10 +7,12 @@
 //   ?seq=air&from=0&to=3&n=12    frames out of a sequence, from SEQS below
 //   ?seq=bot&from=29&to=32&n=12  the autopilot rides the real physics down the real mountain (&seed=1 &bot=1 &skill=1)
 //                                &wreck=18 lets go of the controls in the first jump after that many seconds
+//   ?seq=keys&keys=back:0-3,jump:5-5.4&speed=8   somebody with a script, see keys.js, from &d= &u= on; &sit=sit starts them at rest
 //   ?cam=behind                  behind | side | toes | front | close | low | az,el,dist,fov,height (degrees, metres)
 //   ?cols=3 &outfit=0 &cond=0 &d=2100 &snowed=0 &clay=1
 //   ?plain=1                     skip the mountain: flat snow, quicker. &sun=az,el lights it from the camera's side.
 import { stage, num, query as q } from './stage.js';
+import { script } from './keys.js';
 import { initGL, gl, Program, Mesh, FRAME_GLSL } from '../js/gl.js';
 import { View, compileAll } from '../js/view.js';
 import { CONDITIONS } from '../js/atmosphere.js';
@@ -142,6 +144,15 @@ addEventListener('load', async () => { try {
     for (let i = 0; i < n; i++) {
       const T = from + ((to - from) * i) / Math.max(1, n - 1);
       shots.push({ make() { for (; step * dt <= T + 1e-6; step++) { ride.step(drive(), dt); rider.update(R, dt, st.world); } env.time = R.time; return R; }, cam: cams[0], get label() { return `${T.toFixed(2)} ${R.mode}${R.air.grab && R.mode === 'air' ? ' ' + R.air.grab.id : ''}`; } });
+    }
+  } else if (q.get('seq') === 'keys') {
+    const ride = new Physics(st.world, new Bus()), keys = script(q.get('keys') || 'back:0-0'), R = ride.state, dt = 1 / 60, from = num('from', 0), to = num('to', 3), n = num('n', 12); let step = 0;
+    ride.start(); ride.respawn(d); ride.p[0] = px; ride.p[2] = pz; ride.p[1] = yAt(px, pz); R.immune = 0; R.isSwitch = !!num('switch', 0);
+    ride.snowNormal(px, pz, 0, 0.85, ride.N); ride.planeAxes(num('yaw', 0) * DEG, ride.N); ride.yaw = num('yaw', 0) * DEG; for (let i = 0; i < 3; i++) ride.v[i] = ride.F[i] * num('speed', 8);
+    ride.publish(0); if (q.has('sit')) ride.sit(q.get('sit')); rider.pose.reset();
+    for (let i = 0; i < n; i++) {
+      const T = from + ((to - from) * i) / Math.max(1, n - 1);
+      shots.push({ make() { for (; step * dt <= T + 1e-6; step++) { ride.step(keys(step * dt, dt), dt); rider.update(R, dt, st.world); } env.time = R.time; return R; }, cam: cams[i % cams.length], get label() { return `${T.toFixed(2)} ${R.mode} ${R.rest || ''} ${R.speed.toFixed(1)}`; } });
     }
   } else if (q.has('seq')) {
     const f = SEQS[q.get('seq')], from = num('from', 0), to = num('to', 3), n = num('n', 12), dt = 1 / 60;

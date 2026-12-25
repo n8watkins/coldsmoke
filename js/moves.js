@@ -15,8 +15,8 @@ export const MOVES = [
     note: 'A long hard turn costs speed. A short one hardly any.' },
   { id: 'tuck', name: 'Tuck', grade: 'green', steps: [['On the snow, hold {up} to get down low', 0.9, 3.2], ['Less wind, more speed', 1.3, 3.2]],
     note: 'Best where it is straight and open.' },
-  { id: 'brake', name: 'Brake', grade: 'green', steps: [['On the snow, hold {down}', 1, 2.9], ['Let go to pick up speed again', 2.9, 4]],
-    note: 'You turn tighter when you go slower, so brake before thick trees.' },
+  { id: 'brake', name: 'Brake', grade: 'green', steps: [['On the snow, hold {down} to slow down', 0.8, 2.2], ['Keep holding it to stop, and then to sit', 2.2, 4], ['Hold {jump}, then let go to hop up', 5.2, 6.8], ['Or just steer, and off you go']],
+    note: 'You turn tighter when you go slower. Once you sit, press it again to roll over.' },
   { id: 'boost', name: 'Boost', grade: 'green', steps: [['Skim past trees and finish combos to fill the yellow meter', 0, 0.9], ['Hold {boost} to spend it', 0.9, 3.2]],
     note: 'Best on the way into a big jump. A full meter lasts three and a half seconds.' },
   { id: 'jump', name: 'Jump', grade: 'green', steps: [['Hold {jump} on the way to the edge', 0.35, 1.1], ['Let go right at the edge', 1.1, 1.7]],
@@ -55,6 +55,7 @@ const POSE = {
   crouch: [[-0.06, 0.4, -0.26], [0.08, 0.74, 0.12], [-0.52, 0.42, 0.3], [0.54, 0.5, 0.3]],
   tuck: [[-0.1, 0.44, -0.24], [0.26, 0.68, 0.1], [-0.04, 0.5, 0.36], [0.56, 0.52, 0.26]],
   brake: [[-0.02, 0.62, -0.3], [0, 1, -0.12], [-0.6, 0.96, 0.1], [0.6, 0.94, 0.12]],
+  sit: [[0, 0.2, -0.52], [0, 0.58, -0.62], [-0.34, 0.14, -0.86], [0.34, 0.14, -0.86]],
   air: [[0, 0.52, -0.2], [0.02, 0.92, 0.04], [-0.62, 1.16, 0], [0.62, 1.1, 0.06]],
   ball: [[0, 0.42, -0.24], [0.02, 0.76, 0.1], [-0.36, 0.34, 0.34], [0.36, 0.34, 0.34]],
   indy: [[0.02, 0.36, -0.26], [-0.06, 0.62, 0.12], [-0.05, 0.05, 0.18], [0.62, 0.98, -0.06]],
@@ -252,9 +253,10 @@ const SCENES = {
     const k = between(0.9, 3.2, t, 0.3);
     return (k > 0.4 ? streaks([[20 + (t * 300 % 60), 60, 34], [4 + (t * 340 % 70), 78, 46], [34 + (t * 280 % 50), 94, 26]]) : '') + rider(mix(POSE.ride, POSE.tuck, k), p);
   } }),
-  brake: () => along({ keys: [['down', 1, 2.9]], pace: (t) => 1.7 - 1.35 * between(1, 2.9, t, 0.7), draw: (t, p) => {
-    const k = between(1, 2.9, t, 0.3), s = between(1.1, 2.7, t, 0.4);
-    return rider(mix(POSE.ride, POSE.brake, k), { ...p, spin: 72 * DEG * k, lean: -0.42 * k })
+  brake: () => along({ long: 7.6, keys: [['down', 0.8, 3.7], ['jump', 5.2, 5.75]], pace: (t) => 1.7 * (1 - smooth(0.8, 2.5, t) + smooth(5.8, 7.2, t)), draw: (t, p) => {
+    const k = between(0.8, 6.1, t, 0.3), s = between(0.9, 1.9, t, 0.4), down = smooth(3, 3.45, t) - smooth(5.75, 5.95, t), hop = sat((t - 5.78) / 0.62), high = 4 * hop * (1 - hop);
+    const stood = mix(POSE.brake, POSE.ride, smooth(2.2, 2.8, t) * 0.6);
+    return rider(mix(mix(mix(POSE.ride, stood, k), POSE.sit, down), POSE.air, high * 0.8), { ...p, y: p.y - 17 * high, spin: 72 * DEG * k, lean: (-0.42 + 0.3 * smooth(2.2, 2.8, t)) * k * (1 - down) })
       + (s > 0.05 ? `<g transform="translate(${p.x + 6} ${p.y + 7}) scale(${f1(1.5 * s)})">${fill('#fff', 'M0 0c4-9 10-8 13-15 2 4 7 3 9-3 3 5 9 5 14 2-2 5 2 8 6 9-4 2-3 6 0 9z')}</g>` : '');
   } }),
   boost: () => along({ keys: [['boost', 0.9, 3.2]], pace: (t) => 1 + 2.4 * between(1, 3.2, t, 0.6), draw: (t, p) => {

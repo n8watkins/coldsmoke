@@ -9,6 +9,7 @@ import {
   dot, cross, norm, reject, qid, qaxis, qmul, qconj, qnorm, qrot, qbasis,
 } from './math.js';
 import { Tricks } from './tricks.js';
+import { Rest } from './rest.js';
 import { trunkRadius, TREE } from './world.js';
 
 // --- Tuning --------------------------------------------------------------------------------------
@@ -19,7 +20,7 @@ export const RIDE = {
   // Snow
   drag: 0.0041, tuckDrag: 0.72,    // a 20 degree slope settles around 27 m/s. A tuck multiplies the drag by this
   friction: 0.045, powderFriction: 0.068,
-  brake: 9.5, crawl: 6,            // braking never stops you dead, it settles into a sideslip at about crawl
+  brake: 9.5, crawl: 6,            // held lightly it settles into a sideslip at about crawl, held firmly it stops you: see rest.js
   startRoll: 1.5, startSpeed: 7.5, startPush: 0.35, // one hard skate push out of the gate: from, to, seconds
   push: 3.2, going: 5,             // help getting going again below this speed
   boostPush: 9, boostTop: 44, boostTime: 3.5, // m/s2, m/s, seconds to burn a full meter
@@ -145,7 +146,7 @@ function blankState() {
     q: qid(), n: [0, 1, 0],
     d: 0, u: 0, altitude: 0, groundY: 0, height: 0,
     edge: 0, toe: 0, carve: 0, slip: 0, crouch: 0, absorb: 0, tuck: 0, brake: 0,
-    isSwitch: false, rest: null, surface: 'powder', powder: 1,
+    isSwitch: false, rest: null, restWas: null, restT: 0, surface: 'powder', powder: 1,
     air: { t: 0, eta: 0, apex: 0, spin: 0, flip: 0, spinRate: 0, flipRate: 0, grab: null, big: false, free: false, asked: false, now: null, lands: { half: 0, flips: 0 }, off: null, landing: [0, 0, 0] },
     grind: { kind: null, t: 0, style: '50-50', balance: 0, left: 0 },
     crash: { t: 0, what: null, impact: 0, spin: 0 },
@@ -162,6 +163,7 @@ export class Physics {
     this.state = blankState();
     this.tricks = new Tricks(this.state, bus);
     this.input = { steer: 0, pitch: 0, jump: false, grab: null, boost: false };
+    this.rest = new Rest(this); // stopping, sitting, getting going again
 
     this.p = [0, 0, 0];      // contact point on the snow or the rail
     this.c = [0, 0, 0];      // centre of mass, in the air and in a crash
@@ -216,6 +218,7 @@ export class Physics {
       asked: false, spin0: 0, wasSwitch: false, cork: 0, cleared: false, realLip: false, sinceLook: 0,
       rail: null, railA: 0, railSpeed: 0, noRail: null, noRailT: 0, slideTo: 0, slideV: 0, jolt: 0, lineD: 0, stopD: 0, pushing: 0,
     });
+    this.rest.clear();
     this.off.t = 9; this.turning.fill(0);
     this.passed.fill(-1); this.met.clear();
     this.legs.set(0);
@@ -241,7 +244,10 @@ export class Physics {
     this.bus.emit('start', {});
   }
 
-  setMode(m) { const R = this.state; R.mode = m; R.t = 0; R.air.now = null; }
+  setMode(m) { const R = this.state; this.rest.clear(); R.mode = m; R.t = 0; R.air.now = null; }
+  // Put a rider at rest where they are, how: 'stand' | 'sit' | 'kneel', and send them off again, way: -1..1, 0 straight down.
+  sit(how = 'sit') { this.rest.sit(how); }
+  go(way = 0) { this.rest.go(way); }
   // Knocked onto a new course: the board comes round to it, it does not jump to it.
   faceTravel() {
     const yaw = clamp(Math.atan2(this.v[0], -this.v[2]), -T.maxHeading, T.maxHeading);
@@ -317,8 +323,8 @@ export class Physics {
   }
 
   burn(h) {
-    const R = this.state, push = R.mode === 'ground' || R.mode === 'grind', asked = this.input.boost, fresh = asked && !this.asked;
-    this.asked = asked;
+    const R = this.state, push = (R.mode === 'ground' && !R.rest) || R.mode === 'grind', asked = this.input.boost, fresh = asked && !this.asked;
+    this.asked = asked && !R.rest; // held at rest it gets you going, see rest.js, and only then does it burn
     // A press uses whatever there is. A key held down waits for a proper burn, or every near miss would set it sputtering.
     const want = asked && (push || R.mode === 'air') && R.boost > (R.boosting ? 0 : fresh ? T.spark : T.relight);
     if (want !== R.boosting) { R.boosting = want; this.bus.emit(want ? 'boostStart' : 'boostEnd', {}); }
@@ -328,12 +334,15 @@ export class Physics {
   // --- Snow -----------------------------------------------------------------------------------------
   ground(h) {
     const R = this.state, I = this.input, w = this.world, { p, v, N, F, S } = this, { plan } = w;
+    if (this.rest.step(h)) return;
+    if (R.mode === 'air') { this.air(h); return; } // hopped up
     const done = R.mode === 'finish', speed = Math.hypot(v[0], v[1], v[2]), d = -p[2];
     let { steer } = I, back = Math.max(0, -I.pitch), fwd = Math.max(0, I.pitch);
     if (done) { // the game rides out the end by itself
       steer = clamp((w.lineX(d + 20) - p[0]) * 0.05 - this.yaw * 1.6, -0.7, 0.7) * sat(speed / 8);
       fwd = 0; back = smooth(3, 14, d - this.lineD);
     } else {
+      if (this.rest.dig) { if (steer || fwd || back || I.jump) this.rest.dig = null; else back = 1; } // knocked off our feet: stop again
       this.jump(h, speed);
       if (R.mode !== 'ground') { this.air(h); return; }
     }
@@ -345,7 +354,8 @@ export class Physics {
     R.tuck = damp(R.tuck, busy ? fwd * 0.5 : fwd, 7, h);
     if (R.brake < 0.08 && back > 0 && !busy) this.side = Math.abs(R.edge) > 0.2 ? sign(R.edge) : R.isSwitch ? 1 : -1; // heels first
     R.brake = damp(R.brake, busy ? 0 : back, done ? 5 : 8, h);
-    this.slide = damp(this.slide, this.side * R.brake * (done ? 1.45 : 1.2), done ? 6 : 10, h);
+    const firm = done ? 0 : this.rest.firm; // 1 when they mean to stop
+    this.slide = damp(this.slide, this.side * R.brake * (done ? 1.45 : lerp(1.2, Math.PI / 2, firm * (1 - smooth(2, 7, speed)))), done ? 6 : 10, h);
 
     // Heading. Leaning turns the board, and a flat board drifts back to the fall line.
     // How far across the hill it will point: less when slow, or a held key would park you there, and less again out past the
@@ -376,14 +386,14 @@ export class Physics {
     this.readSurface(deck, d);
     let drag = T.drag * lerp(1, T.tuckDrag, R.tuck) * speed * speed + T.gravity * N[1] * lerp(T.friction, T.powderFriction, R.powder);
     if (done) drag = this.stopping(d, speed, F[1]);
-    else drag += R.brake * T.brake * smooth(T.crawl - 1.5, T.crawl + 2.5, speed);
-    const keep = Math.max(0, 1 - drag * h / Math.max(speed, 0.4));
+    else drag += R.brake * T.brake * Math.max(firm, smooth(T.crawl - 1.5, T.crawl + 2.5, speed));
+    const keep = Math.max(0, 1 - drag * h / Math.max(speed, lerp(0.4, 0.1, firm)));
     vf *= keep; vs *= keep;
     if (R.boosting) vf += T.boostPush * sat((T.boostTop - speed) / 14) * h;
     const going = lerp(T.going, 3, R.brake);
-    if (!done && speed < going) vf += T.push * (1.2 - speed / going) * h;
+    if (!done && speed < going) vf += T.push * (1.2 - speed / going) * (1 - firm) * h;
     if (this.pushing > 0) { vf += (T.startSpeed - T.startRoll) / T.startPush * h; this.pushing -= h; }
-    if (deck >= 0) vf += T.deckPush * sat((T.deckSpeed + 1.5 - speed) / 3) * h;
+    if (deck >= 0) vf += T.deckPush * (1 - firm) * sat((T.deckSpeed + 1.5 - speed) / 3) * h;
     const vs1 = vs * Math.exp(-(T.grip + T.edgeGrip * Math.max(Math.abs(R.edge), R.brake, high)) * h);
     if (vf > 0) vf = Math.sqrt(vf * vf + T.carveKeep * (vs * vs - vs1 * vs1));
     vs = vs1;
@@ -423,6 +433,7 @@ export class Physics {
     R.carve = damp(R.carve, Math.abs(R.edge) * sat((speed - 2) / 9) * (1 - 0.7 * R.brake), 14, h);
     R.wobble = Math.max(0, R.wobble - h / 0.8);
 
+    if (!done && this.rest.bite(Math.hypot(v[0], v[1], v[2]), busy)) return;
     if (done || this.obstacles(h) || this.stranded(h) || this.fellInGap(p[1])) return;
     if (!this.tryRail(p[0], p[1], p[2], false) && -p[2] > plan.marks.finish) this.finish();
   }
@@ -1364,12 +1375,12 @@ export class Physics {
     const wob = R.wobble * R.wobble * Math.sin(R.t * 17) * 0.16;
     const into = Math.tan(R.edge * T.lean * sat(0.3 + R.speed / 16) * (1 - 0.5 * R.brake) + wob); // lean into the turn
     // Lean back against a skid, or over the nose or tail in a press.
-    const back = Math.tan(0.42 * Math.abs(Math.sin(this.slide)) * R.brake * sat(R.speed / 5)) - this.press * 0.2;
+    const back = Math.tan(0.42 * Math.abs(Math.sin(this.slide)) * R.brake * sat(R.speed / 5)) - this.press * 0.2 + (R.rest ? Math.tan(this.rest.tip) : 0);
     const y = norm([up[0] + S[0] * into - F[0] * back, up[1] + S[1] * into - F[1] * back, up[2] + S[2] * into - F[2] * back]);
     const turn = this.slide + (R.isSwitch ? Math.PI : 0) + wob * 0.8, cs = Math.cos(turn), ss = Math.sin(turn);
     const x = norm(reject([F[0] * cs + S[0] * ss, F[1] * cs + S[1] * ss, F[2] * cs + S[2] * ss], y));
     this.rawQ = qbasis(x, y, cross(x, y));
-    set(rawP, this.p); rawP[1] += this.jolt;
+    set(rawP, this.p); rawP[1] += this.jolt + (R.rest ? this.rest.height : 0);
   }
   publishPose(dt) {
     const R = this.state, { rawP, off, turning } = this, flying = R.mode === 'air' || R.mode === 'crash';

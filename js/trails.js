@@ -5,6 +5,7 @@
 // frames becomes one quad, so it is the same at 30 and at 144 fps. Craters and body marks are single splats.
 import { gl, Program, Target, DynBuffer, Mesh, fmtLDR } from './gl.js';
 import { sat, lerp, smooth } from './math.js';
+import { REST } from './rest.js';
 
 const N = 1024;
 const BASE = 0.27, CONTACT = 1.12;             // board width and running length, metres
@@ -43,7 +44,7 @@ void main(){
   float e=abs(b)-hw+(na.r-0.5)*0.16*(0.2+mess)+(nb.g-0.5)*0.17*(0.18+mess);       // metres outside the cut, with a torn edge
   float wall=1.0-smoothstep(-0.055,0.03,e), t=clamp(b/max(hw,0.04),-1.0,1.0);
   // Grit under the base leaves scratches along the way it went; a chattering edge leaves ribs across it.
-  float scr=textureLod(uNoiseTex,vec2(b*0.85+0.13,s*0.021),0.0).g-0.5, rib=sin(s*37.0+scr*9.0+na.g*14.0)*smoothstep(0.3,1.0,mess);
+  float scr=textureLod(uNoiseTex,vec2(b*0.85+0.13,s*0.021),0.0).g-0.5, rib=sin(s*37.0+scr*9.0+na.g*14.0+nb.r*8.0)*smoothstep(0.3,1.0,mess)*smoothstep(0.44,0.68,nb.g); // here and there: all the way down it is a ladder
   float d=vP.y*clamp(0.82+0.42*vP.z*t+scr*1.5*(0.25+mess)+(nb.r-0.5)*1.0*mess+rib*0.10,0.1,1.35);
   float side=b>0.0?vQ.y:vQ.x, lump=0.30+1.25*smoothstep(0.34,0.72,nb.r*0.6+na.g*0.4);
   float k=(e-0.07)/(0.055+0.06*side), ridge=exp(-k*k)*smoothstep(-0.06,0.015,e); // k is negative on the inside, where pow() may give anything
@@ -92,7 +93,7 @@ export class Trails {
     this.dir = [0, -1]; this.lo = [0, 0]; this.v = [0, 0, 0]; this.reset();
   }
   bake(tex) { this.noise = tex.noise; this.U = { uNoiseTex: tex.noise, uInv: 1 / this.size }; this.wipe(); }
-  reset() { this.down = false; this.open = false; this.fresh = true; this.s = 0; this.since = 0; this.air = 0; this.mode = ''; }
+  reset() { this.sat = null; this.down = false; this.open = false; this.fresh = true; this.s = 0; this.since = 0; this.air = 0; this.mode = ''; }
   get trail() { return this.out; }
 
   wipe() {
@@ -111,6 +112,7 @@ export class Trails {
       const jump = Math.hypot(this.b[0] - this.a[0], this.b[1] - this.a[1]);
       if (this.down && jump < 3 + sp * dt * 3) { if (jump > 0.02) { this.sweep(jump, sp, dt); this.swap(); } } else this.swap();
       if (R.mode === 'crash') this.bodyMarks(R, sp, dt);
+      this.seat(R);
       this.air = 0;
     } else { if (R.mode === 'air') this.air += dt; this.v[0] = v[0]; this.v[1] = v[1]; this.v[2] = v[2]; }
     this.down = onSnow; this.fresh = false; this.mode = R.mode;
@@ -200,6 +202,15 @@ export class Trails {
     this.since += sp * dt; if (this.since < 0.42 || sp < 0.6) return; this.since = 0;
     const r = (k) => { const x = Math.sin(this.s * 12.9898 + k * 78.233) * 43758.5453; return x - Math.floor(x); }, soft = R.surface === 'powder' ? 0.55 + 0.45 * R.powder : 0.4, a = r(1) * 6.283, k = sat(sp / 10);
     this.splat(R.pos[0] + (r(2) - 0.5) * 0.7, R.pos[2] + (r(3) - 0.5) * 0.7, 0.24 + 0.36 * r(4), 0.16 + 0.16 * r(5), Math.cos(a), Math.sin(a), soft * (0.45 + 0.55 * r(6)), soft * (0.5 + 0.5 * k), 0.4 * k);
+  }
+
+  // Where somebody sat or knelt, for the next one to see. Pressed in once, as they come down on it.
+  seat(R) {
+    const { rest } = R, lying = rest === 'sit' || rest === 'kneel'; if (!lying) { this.sat = null; return; }
+    if (this.sat === rest || R.restT < (R.restWas === 'stand' ? REST.drop : 0.8 * REST.roll)) return; this.sat = rest;
+    const { n, pos: [x, , z] } = R, l = Math.hypot(n[0], n[2]) || 1, ux = -n[0] / l, uz = -n[2] / l, soft = R.surface === 'powder' ? 0.55 + 0.45 * R.powder : R.surface === 'ice' ? 0.1 : 0.34;
+    if (rest === 'sit') { const f = 0.64 * n[1]; this.splat(x + ux * f, z + uz * f, 0.27, 0.22, uz, -ux, 0.85 * soft, 0.55 * soft, 0.15); }
+    else for (let s = -1; s < 2; s += 2) this.splat(x + ux * 0.32 + uz * 0.2 * s, z + uz * 0.32 - ux * 0.2 * s, 0.24, 0.11, ux, uz, 0.75 * soft, 0.4 * soft, 0.1);
   }
 
   // Overlaps keep the deeper cut and the higher rim instead of adding up. Runs between frames, where depth test and culling are off,

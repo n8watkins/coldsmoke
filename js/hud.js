@@ -649,9 +649,9 @@ export class UI {
       touch: [[['Left thumb'], 'Steer. In the air, spin and flip'], [['Right thumb'], 'Hold Jump, then let go. Slide Grab to pick one']],
     }[d];
     const more = {
-      keyboard: [[['up', 'down'], 'Tuck for speed, or brake'], [['Q'], 'Change camera'], [['R'], 'Put me back on the run'], [['M'], 'Sound on or off'], [['Esc'], 'Pause']],
-      gamepad: [[['Left stick'], 'Up to tuck, down to brake'], [['LB'], 'Change camera'], [['Back'], 'Put me back on the run'], [['Start'], 'Pause']],
-      touch: [[['Left thumb'], 'Up to tuck for speed, down to brake']],
+      keyboard: [[['up', 'down'], 'Tuck for speed. Brake, stop, sit down'], [['Q'], 'Change camera'], [['R'], 'Put me back on the run'], [['M'], 'Sound on or off'], [['Esc'], 'Pause']],
+      gamepad: [[['Left stick'], 'Up to tuck. Down to brake, stop, sit down'], [['LB'], 'Change camera'], [['Back'], 'Put me back on the run'], [['Start'], 'Pause']],
+      touch: [[['Left thumb'], 'Up to tuck. Down to brake, stop, sit down']],
     }[d];
     const fill = (el, list, foot) => el.replaceChildren(...list.flatMap(([k, text]) => [h('dt', '', ...k.map(key)), h('dd', '', text)]), foot ? h('p', '', foot) : '');
     fill(this.allControls, [...rows, ...more]);
@@ -1237,7 +1237,7 @@ class Coach {
     else if (R.mode === 'ground' && R.speed > 4) want = touch && !done.steer ? 'steer' : !done.jump ? 'jump' : !done.boost && R.boost > 0.35 && !R.boosting ? 'boost' : null;
     // Airs are short: leave a hint up long enough to read, even if the board is back on the snow.
     this.held -= dt;
-    if (want !== this.now && (this.held <= 0 || !this.now || (air && shown))) this.say(want);
+    if (want !== this.now && (this.held <= 0 || !this.now || R.rest || (air && shown))) this.say(want);
   }
 
   say(lesson) {
@@ -1341,6 +1341,7 @@ const HANDS = {
   rail: [['left right', 'Slide sideways'], ['up', 'On the nose'], ['down', 'On the tail'], ['jump', 'Jump off']],
   snow: [['jump', 'Jump'], ['boost', 'Boost']],
   fallen: [['jump', 'Get up']],
+  rest: [['down', 'Sit down'], ['jump', 'Hop'], ['left right', 'Go']],
 };
 const BITS = ['left', 'right', 'up', 'down', 'jump', 'boost', 'indy', 'melon', 'mute', 'tail'], bit = (id) => 1 << BITS.indexOf(id);
 class Hands {
@@ -1353,12 +1354,12 @@ class Hands {
       return act;
     });
     this.turns = set('turns'); this.grabs = set('grabs');
-    const rail = set('rail'), snow = set('snow'), fallen = set('fallen'), row = (name, acts) => h('div', name, ...acts.map((a) => a.el));
-    this.jump = snow[0];
+    const rail = set('rail'), snow = set('snow'), fallen = set('fallen'), rest = set('rest'), row = (name, acts) => h('div', name, ...acts.map((a) => a.el));
+    this.jump = snow[0]; [this.sit, this.hop] = rest;
     this.left = h('div', 'side'); this.right = h('div', 'side');
     this.go = h('span', '', 'Let go: '); this.lead = new Text('Landing'); this.word = new Text('');
     this.light = h('div', 'light', h('div', 'lamps', ...Object.keys(LIGHTS).map((k) => lamp(k, true))), h('div', '', h('p', '', this.go, this.lead), h('div', 'let', this.word)));
-    this.el = h('div', 'hands', h('div', 'aloft', this.left, this.light, this.right), row('rail', rail), row('snow', snow), row('fallen', fallen));
+    this.el = h('div', 'hands', h('div', 'aloft', this.left, this.light, this.right), row('rail', rail), row('snow', snow), row('fallen', fallen), row('rest', rest));
     this.reset();
   }
 
@@ -1383,7 +1384,7 @@ class Hands {
     this.left.replaceChildren(...(arrows ? grabs : turns)); this.right.replaceChildren(...(arrows ? turns : grabs));
   }
 
-  show(what) { if (this.what === what) return; this.what = what; this.el.dataset.show = what; this.ui.thumbs?.aloft(what === 'aloft'); }
+  show(what) { if (this.what === what) return; this.what = what; this.el.dataset.show = what; this.ui.thumbs?.aloft(what === 'aloft'); if (what !== 'rest') { this.rest = null; this.ui.thumbs?.resting(null); } }
 
   update(R, hushed, taught) {
     const { input, settings } = this.ui, k = input.out, air = R.mode === 'air' ? R.air : null;
@@ -1394,9 +1395,15 @@ class Hands {
       if (air) what = this.what === 'aloft' || (air.free !== false && air.eta > 0.55) ? 'aloft' : 'none';
       else if (R.mode === 'grind') what = 'rail';
       else if (R.mode === 'crash') what = R.crash?.t > 0.9 && !hushed ? 'fallen' : 'none';
+      else if (R.rest) what = 'rest';
       else if (R.mode === 'ground' && !hushed) what = 'snow';
     }
     this.show(what);
+    if (what === 'rest' && (R.rest !== this.rest || k.jump !== this.held)) {
+      this.rest = R.rest; this.held = k.jump; const up = R.rest === 'stand';
+      this.sit.word.data = up ? 'Sit down' : 'Roll over'; this.hop.word.data = k.jump ? 'Let go' : up ? 'Hop' : 'Hop up';
+      this.ui.thumbs?.resting(this.sit.word.data, this.hop.word.data);
+    }
 
     const bits = (k.steer < -0.3 ? 1 : 0) | (k.steer > 0.3 ? 2 : 0) | (k.pitch > 0.3 ? 4 : 0) | (k.pitch < -0.3 ? 8 : 0) | (k.jump ? 16 : 0) | (k.boost ? 32 : 0) | (k.grab ? bit(k.grab) : 0);
     if (bits !== this.bits) {
@@ -1611,6 +1618,12 @@ class Thumbs {
   fill(percent) { this.level.style.transform = SCALE_Y[percent]; flag(this.pads.boost, 'full', percent > 55); }
   ready() { if (!this.el.hidden) bump(this.pads.boost, 1.2); }
   aloft(up) { flag(this.el, 'aloft', up); }
+  // At rest the stick and the button say it themselves: what pulling it back does, and what Jump does.
+  resting(sit, hop) {
+    const on = !!sit; if (!on && !this.seated) return;
+    this.seated = on; flag(this.el, 'seated', on);
+    this.ways[2].textContent = on ? 'Go' : 'Front flip'; this.ways[3].textContent = on ? sit : 'Backflip'; this.pads.jump.firstChild.textContent = on ? hop : 'Jump';
+  }
   lit(bits) { this.ways.forEach((w, i) => flag(w, 'on', bits >> i & 1)); }
   hint(at) { for (const k in this.pads) flag(this.pads[k], 'hint', k === at); if (['steer', 'spin', 'left', 'right', 'up', 'down'].includes(at)) this.stick.dataset.hint = at; else delete this.stick.dataset.hint; }
 }

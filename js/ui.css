@@ -396,7 +396,7 @@ kbd.thumb { padding-inline: .8em; border-radius: 9em; gap: .35em; }
 .hands { position: absolute; left: 0; right: var(--clear, 0px); bottom: 0; display: grid; justify-items: center; align-items: end; }
 .hands[data-above] { bottom: calc(76 * var(--u)); }
 .hands > * { grid-area: 1 / 1; display: flex; gap: calc(3 * var(--u)); opacity: 0; transform: translateY(calc(12 * var(--u))); transition: opacity .12s linear, transform .16s cubic-bezier(.2, .7, .3, 1); }
-.hands[data-show="aloft"] > .aloft, .hands[data-show="rail"] > .rail, .hands[data-show="snow"] > .snow, .hands[data-show="fallen"] > .fallen { opacity: 1; transform: none; }
+.hands[data-show="aloft"] > .aloft, .hands[data-show="rail"] > .rail, .hands[data-show="snow"] > .snow, .hands[data-show="fallen"] > .fallen, .hands[data-show="rest"] > .rest { opacity: 1; transform: none; }
 .side { display: flex; gap: calc(3 * var(--u)); }
 .act { display: grid; justify-items: center; align-content: center; gap: calc(4 * var(--u)); min-width: calc(69 * var(--u)); padding: calc(6 * var(--u)) calc(5 * var(--u)) calc(3 * var(--u)); font-size: max(11px, 13.5 * var(--u)); line-height: 1.2; white-space: nowrap; }
 .act > span { display: flex; gap: calc(3 * var(--u)); }
@@ -516,7 +516,8 @@ kbd.thumb { padding-inline: .8em; border-radius: 9em; gap: .35em; }
 .touch[data-aloft] .stick { opacity: 1; }
 .touch[data-aloft] .pad.grab { outline: 4px solid var(--yellow); outline-offset: 2px; }
 .touch[data-aloft] .pad.jump { opacity: .35; }
-.cs[data-touch] :is(.side, .hands > .snow, .hands > .rail) { display: none; }
+.touch[data-seated] :is(.way.up, .way.down), .touch[data-seated] .stick { opacity: 1; }
+.cs[data-touch] :is(.side, .hands > .snow, .hands > .rail, .hands > .rest) { display: none; }
 .cs[data-touch] .hands { right: 0; bottom: 0; }
 /* Beside the thumbs, the light keeps a size of its own too. */
 .cs[data-touch] .light { width: max(160px, 176 * var(--u)); height: max(52px, 60 * var(--u)); gap: 8px; padding: 0 5px 0 9px; }

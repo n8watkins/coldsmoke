@@ -2,6 +2,7 @@
 // shapes, springs give that blend weight, then the feet are locked to the bindings and everything between is solved.
 //
 // Working space ("root"): origin at R.pos, +x toward the nose, +y the rider's balance line, +z over the toes.
+import { REST as DOWN } from './rest.js';
 import {
   DEG, TAU, clamp, lerp, sat, smooth, damp, norm, add, sub, mul, mad, dot, cross, len, dist, mix3, reject,
   qid, qaxis, qmul, qconj, qrot, qnorm, qslerp, qbasis, qframe, Spring,
@@ -105,6 +106,20 @@ const S = {
   stand: shape({ px: -0.01, py: 0.935, pz: -0.02, yaw: 0.10, pitch: 0.06, roll: 0.01, cyaw: 0.22, cpitch: 0.05, lx: 0.13, ly: -0.47, lz: 0.10, rx: -0.15, ry: -0.48, rz: 0.06, le: 0.2, re: 0.2, lc: 0.45, rc: 0.45 }),
   cheer: shape({ py: 0.93, pz: -0.01, pitch: -0.02, cpitch: -0.16, lx: 0.24, ly: 0.44, lz: 0.10, rx: -0.24, ry: 0.46, rz: 0.10, le: 0.8, re: 0.8, lc: 1, rc: 1, hp: 0.12 }),
   pump: shape({ py: 0.86, pitch: 0.12, cpitch: 0.02, croll: -0.10, lx: 0.26, ly: -0.36, lz: 0.02, rx: -0.17, ry: 0.14, rz: 0.20, le: 0.5, re: 0.35, lc: 0.8, rc: 1 }),
+  // At rest. Standing on the uphill edge, arms hanging. Down on the snow the hips are placed by seat(), so these only say how you hold yourself.
+  still: shape({ px: 0, py: 0.885, pz: -0.03, yaw: 0.08, pitch: 0.12, roll: 0, cyaw: 0.16, cpitch: 0.08, croll: 0, lx: 0.16, ly: -0.46, lz: 0.10, rx: -0.17, ry: -0.47, rz: 0.06, le: 0.25, re: 0.25, lc: 0.4, rc: 0.4, kn: 0.02, kt: 0.02 }),
+  sit: shape({ px: 0, py: 0.30, pz: -0.50, yaw: 0.05, pitch: -0.12, roll: 0, cyaw: 0.10, cpitch: 0.34, croll: 0, lx: 0.14, ly: -0.34, lz: 0.32, rx: -0.14, ry: -0.35, rz: 0.30, le: 0.4, re: 0.4, lc: 0.3, rc: 0.3, kn: 0.10, kt: 0.10, hp: 0.05 }),
+  back: shape({ pitch: -0.34, cpitch: 0.16, lx: 0.24, ly: -0.44, lz: -0.30, rx: -0.24, ry: -0.44, rz: -0.32, le: 0.35, re: 0.35, lc: 0.05, rc: 0.05 }), // leaning on your hands behind you
+  knees: shape({ px: 0, py: 0.45, pz: 0.20, yaw: 0.04, pitch: 0.08, roll: 0, cyaw: 0.08, cpitch: 0.14, croll: 0, lx: 0.12, ly: -0.42, lz: 0.22, rx: -0.12, ry: -0.42, rz: 0.22, le: 0.45, re: 0.45, lc: 0.25, rc: 0.25, kn: -0.02, kt: -0.02 }),
+  // On the way: letting yourself down onto one hand, turning over on your side, pushing up with both.
+  lower: shape({ pitch: 0.42, cpitch: 0.18, croll: -0.10, cyaw: -0.20, lx: 0.30, ly: -0.10, lz: 0.42, rx: -0.26, ry: -0.42, rz: -0.36, le: 0.5, re: 0.4, lc: 0.3, rc: 0.05 }),
+  over: shape({ yaw: 0, pitch: 0.10, cyaw: 0, cpitch: 0.18, lx: 0.16, ly: -0.24, lz: 0.40, rx: -0.10, ry: -0.42, rz: 0.24, le: 0.5, re: 0.4, lc: 0.2, rc: 0.05 }),
+  shove: shape({ pitch: 0.40, cpitch: 0.30, lx: 0.27, ly: -0.46, lz: -0.10, rx: -0.27, ry: -0.46, rz: -0.12, le: 0.35, re: 0.35, lc: 0.05, rc: 0.05 }),
+  shove2: shape({ pitch: 0.46, cpitch: 0.30, lx: 0.20, ly: -0.46, lz: 0.30, rx: -0.20, ry: -0.46, rz: 0.30, le: 0.4, re: 0.4, lc: 0.05, rc: 0.05 }), // the same from the knees, hands in front
+  // Passing the time: brushing the snow off a mitten, a good stretch, a push at the goggles.
+  brush: shape({ cpitch: 0.26, lx: 0.02, ly: -0.24, lz: 0.33, rx: 0.05, ry: -0.21, rz: 0.34, le: 0.5, re: 0.6, lc: 0.2, rc: 0.5, hp: -0.26 }),
+  stretch: shape({ pitch: -0.10, cpitch: -0.20, croll: 0.08, lx: 0.10, ly: 0.47, lz: 0.04, rx: -0.08, ry: 0.48, rz: 0.02, le: 0.9, re: 0.9, lc: 0.9, rc: 0.9, hp: 0.22 }),
+  goggles: shape({ lx: 0.00, ly: 0.13, lz: 0.27, le: 0.75, lc: 0.35, hp: -0.04 }),
   // Pushing up off the snow after a fall.
   kneel: shape({ px: -0.02, py: 0.46, pz: -0.10, yaw: 0.20, pitch: 0.80, cyaw: 0.20, cpitch: 0.45, lx: 0.16, ly: -0.50, lz: 0.22, rx: -0.16, ry: -0.50, rz: 0.22, le: 0.4, re: 0.4, lc: 0.1, rc: 0.1, hp: -0.2 }),
 };
@@ -142,6 +157,9 @@ const GRABS = {
 const TUNE = { h: [3.4, 0.85], c: [3.0, 0.78], a: [3.2, 0.66], e: [3.5, 0.9], b: [4.2, 0.9], f: [6.5, 0.45] };
 const GROUP = CH.map((n) => TUNE[/^(p[xyz]|yaw|pitch|roll|k)/.test(n) ? 'h' : /^c|^h/.test(n) ? 'c' : /^[lr][xyz]$/.test(n) ? 'a' : /^[lr]/.test(n) ? 'e' : /^b/.test(n) ? 'b' : 'f']);
 
+// Hips from the board when you are down: metres up the hill, and off the snow.
+const SEAT = { sit: [0.62, 0.135], knees: [0.30, 0.45], lay: [0.70, 0.17] };
+
 // Smooth wandering value in about -1..1, different for every seed.
 const wander = (t, seed) => sin(t * 1.0 + seed * 1.7) * 0.5 + sin(t * 1.71 + seed * 4.1) * 0.3 + sin(t * 2.93 + seed * 2.3) * 0.2;
 
@@ -155,7 +173,7 @@ export class Pose {
     this.points = { head: [0, 0, 0], chest: [0, 0, 0], hips: [0, 0, 0], handL: [0, 0, 0], handR: [0, 0, 0], nose: [0, 0, 0], tail: [0, 0, 0], footL: [0, 0, 0], footR: [0, 0, 0], lamp: { pos: [0, 0, 0], dir: [0, 0, -1] } };
     this.x = new Float32Array(NC); this.v = new Float32Array(NC); // sprung channels
     this.tgt = new Float32Array(NC); this.tmp = new Float32Array(NC); this.out = new Float32Array(NC);
-    this.w = {}; for (const k of ['air', 'grind', 'slide', 'nosep', 'tailp', 'toe', 'heel', 'tuck', 'brake', 'load', 'pop', 'spin', 'flip', 'drawn', 'reach', 'ready', 'cheer', 'pump', 'sw', 'wobble', 'free', 'kneel', 'lift']) this.w[k] = 0;
+    this.w = {}; for (const k of ['air', 'grind', 'slide', 'nosep', 'tailp', 'toe', 'heel', 'tuck', 'brake', 'load', 'pop', 'spin', 'flip', 'drawn', 'reach', 'ready', 'cheer', 'pump', 'sw', 'wobble', 'free', 'kneel', 'lift', 'rest', 'down', 'knees', 'lay', 'plantL', 'plantR', 'lower', 'shove', 'back', 'brush', 'stretch', 'goggles']) this.w[k] = 0;
     this.g = {}; for (const k in GRABS) this.g[k] = 0;
     this.vw = {};                                 // how fast each weight is moving
     this.hold = [0, 0]; this.grip = [{ at: [0, 0, T], out: Z }, { at: [0, 0, T], out: Z }]; this.skim = [0, 0];
@@ -194,7 +212,7 @@ export class Pose {
     this.w.air = R.mode === 'air' ? 1 : 0; this.w.sw = R.isSwitch ? 1 : 0; this.w.ready = R.mode === 'ready' ? 1 : 0;
     this.hold[0] = this.hold[1] = this.skim[0] = this.skim[1] = 0;
     this.dip.set(0); this.hit = this.settled = false; for (const s of [...this.float, ...this.sway, ...this.flap]) s.set(0);
-    this.level = R.mode === 'grind' ? 1 : R.mode === 'ready' || R.mode === 'finish' ? 0.85 : 0.38; this.ground = (R.n || Y).slice();
+    this.level = R.mode === 'grind' ? 1 : R.mode === 'ready' || R.mode === 'finish' ? 0.85 : R.rest ? 0.92 : 0.38; this.ground = (R.n || Y).slice();
     this.root = this.balance(R, 0); this.settle = true;
   }
 
@@ -202,7 +220,7 @@ export class Pose {
   // Physics swaps the normal for the landing slope's at takeoff, so ours holds on to the old one until it is out of use.
   balance(R, dt) {
     const a = this.w.air, still = R.mode === 'ready' || R.mode === 'finish', n = R.n || Y;
-    this.level = damp(this.level, R.mode === 'grind' ? 1 : still ? 0.85 : 0.38, 7, dt);
+    this.level = damp(this.level, R.mode === 'grind' ? 1 : still ? 0.85 : R.rest ? 0.92 : 0.38, 7, dt);
     if (R.mode !== 'air') this.ground = norm(mix3(this.ground, n, 1 - exp(-18 * dt))); else if (a > 0.97) this.ground = n.slice();
     if (a >= 1) return R.q.slice();
     const g = qframe(norm(mix3(this.ground, Y, this.level)), qrot(R.q, X));
@@ -252,11 +270,36 @@ export class Pose {
     if (!this.settle) to('kneel', 0, 2.4); // up off the snow after a fall
     to('cheer', mode === 'finish' ? smooth(2.3, 2.9, ft) * smooth(6.2, 5.4, ft) : 0, 6);
     to('pump', mode === 'finish' ? smooth(1.0, 1.35, ft) * smooth(2.7, 2.3, ft) : 0, 8);
+    this.resting(R, to);
     // Sketchy landings and lost balance throw the arms about.
     this.rough = max((this.rough || 0) - dt * 0.9, 0);
     if (this.landed < 0.1) this.rough = max(this.rough, sat(R.slip * 1.2) * 0.9 + (this.thump || 0) * 0.35);
     to('wobble', max(this.rough, R.wobble || 0, grind ? abs(R.grind.balance || 0) * 0.8 : 0), 9);
     for (const k in GRABS) this.g[k] = this.ease(k, this.g[k], grab && grab.id === k && eta > 0.16 ? 1 : 0, grab && grab.id === k ? 7 : 8, dt);
+  }
+  // At rest everything goes by how long it has been: down, over, up again, and now and then something to do.
+  resting(R, to) {
+    const { w } = this, { rest } = R, t = R.restT, lying = rest === 'sit' || rest === 'kneel', was = rest && R.restWas !== 'stand' && R.restWas, air = R.mode === 'air';
+    if (!rest && !w.rest && !w.down) return;
+    const k = lying && was ? sat(t / DOWN.roll) : 1, rising = rest === 'stand' && !!was, first = lying && !was, u = t / DOWN.drop;
+    if (w.down < 0.02 && lying) { w.knees = rest === 'kneel' ? 1 : 0; this.vw.knees = 0; }
+    to('rest', rest ? 1 : 0, air ? 12 : 7);
+    to('down', lying ? (was ? 1 : smooth(0.05, 1, u)) : rising ? 1 - smooth(0.05, 0.95, t / DOWN.up) : 0, air ? 11 : 13);
+    if (lying) to('knees', rest === 'kneel' ? smooth(0.45, 0.95, k) : 1 - smooth(0.05, 0.5, k), 14);
+    to('lay', smooth(0, 0.34, k) * (1 - smooth(0.58, 1, k)), 12);
+    to('lower', first && rest === 'sit' ? bumpAt(u, 0.6, 0.6) : 0, 13);
+    const load = rest && !rising ? R.crouch : 0, sat2 = 1 - w.knees;
+    to('shove', max(rising ? bumpAt(t / DOWN.up, 0.35, 0.55) : 0, lying ? load : 0), 13);
+
+    // Something to do: at odd moments, never the same thing twice running, and not while the player is about to go.
+    const slot = Math.floor(t / 7.3), r = fract(sin(slot * 12.9898 + 4.1) * 43758.5453), s = (t - slot * 7.3 - 1.4 - r * 2) / 2.8, act = rest && slot > 0 && s > 0 && s < 1 ? (slot + (r > 0.5 ? 1 : 0)) % 3 : -1;
+    const busy = act >= 0 && !load && k >= 1 ? smooth(0, 0.22, s) * smooth(1, 0.78, s) : 0;
+    to('brush', act === 0 ? busy : 0, 8); to('stretch', act === 1 ? busy : 0, 6); to('goggles', act === 2 ? busy : 0, 8);
+    // Just sat down you lean on your hands. After that it changes every now and then.
+    const lean = rest === 'sit' && k >= 1 ? (t < 2.4 ? 1 : smooth(0.25, 0.45, wander(t * 0.21, 17))) * (1 - busy) * (1 - load) : 0;
+    to('back', lean, t < 1 ? 13 : 3.2);
+    const both = max(w.shove * (lying || w.down > 0.3 ? 1 : 0), w.back * sat2 * smooth(0.5, 0.9, w.down)), one = max(both, first && rest === 'sit' ? smooth(0.45, 0.8, u) * (t < 2.4 ? 1 : 0) : 0, w.lay), far = max(both, was && lying ? bumpAt(k, 0.78, 0.3) : 0);
+    const sw = w.sw > 0.5; to('plantL', air ? 0 : sw ? one : far, 13); to('plantR', air ? 0 : sw ? far : one, 13);
   }
   // Weights ease in as well as out (a critically damped spring, solved exactly), so no blend ever starts with a jerk.
   ease(k, x, goal, rate, dt) {
@@ -270,7 +313,14 @@ export class Pose {
     tgt.set(REST);
     layer(tgt, S.toe, sat(w.toe * 1.1)); layer(tgt, S.heel, sat(w.heel * 1.1));
     layer(tgt, S.tuck, w.tuck * (1 - 0.6 * max(w.toe, w.heel))); layer(tgt, S.brake, w.brake * 0.9);
-    layer(tgt, S.load, w.load);
+    if (w.rest > 0) layer(tgt, S.still, w.rest);
+    layer(tgt, S.load, w.load * (1 - w.down));
+    if (w.down > 0) {
+      const on = w.down, k = w.knees;
+      layer(tgt, S.sit, on * (1 - k)); layer(tgt, S.back, on * (1 - k) * w.back); layer(tgt, S.knees, on * k);
+      layer(tgt, S.over, w.lay); layer(tgt, S.shove, w.shove * on * (1 - k)); layer(tgt, S.shove2, w.shove * on * k);
+    }
+    if (w.rest > 0) { layer(tgt, S.lower, w.lower); layer(tgt, S.brush, w.brush); layer(tgt, S.stretch, w.stretch); layer(tgt, S.goggles, w.goggles); }
     if (w.grind > 0) { layer(tgt, S.fifty, w.grind); layer(tgt, S.slide, w.grind * w.slide); layer(tgt, S.nose, w.grind * w.nosep); layer(tgt, S.tail, w.grind * w.tailp); }
     if (w.ready > 0) layer(tgt, S.stand, w.ready);
     layer(tgt, S.pump, w.pump); layer(tgt, S.cheer, w.cheer); layer(tgt, S.kneel, smooth(0.15, 0.8, w.kneel));
@@ -314,6 +364,11 @@ export class Pose {
     for (const [i, s] of [[C.lx, 6], [C.rx, 9]]) { o[i] += wander(t * 1.6, s) * 0.022; o[i + 1] += wander(t * 1.9, s + 1) * 0.026; o[i + 2] += wander(t * 1.5, s + 2) * 0.022; }
     // Breathing.
     const br = sin(t * 2.1); o[C.cpitch] -= 0.012 * br * (0.6 + w.ready); o[C.ly] += 0.006 * br; o[C.ry] += 0.006 * br;
+    if (w.rest > 0.001) {
+      const deep = sin(t * 1.7 + 0.5 * sin(t * 0.31)), tap = w.brush * max(0, sin(t * 11)) * 0.075;
+      o[C.cpitch] -= 0.024 * deep * w.rest; o[C.ly] += 0.012 * deep * w.rest; o[C.ry] += (0.012 * deep) * w.rest + tap; o[C.rx] += tap * 0.6;
+      o[C.croll] += 0.05 * wander(t * 0.35, 21) * w.rest; o[C.px] += 0.028 * wander(t * 0.4, 23) * w.rest * (1 - w.down); // shifting from foot to foot
+    }
     // Hands are loose weights: they float when the rider drops and sink when the snow pushes back.
     const [fx, fy, fz] = this.float.map((s, i) => s.step(clamp(near[i], -14, i === 1 ? 22 * (0.5 + 0.5 * ground) : 14) * 0.0036, dt));
     o[C.ly] -= fy * 1.3; o[C.ry] -= fy * 1.5; o[C.lz] -= fz; o[C.rz] -= fz; o[C.lx] -= fx; o[C.rx] -= fx;
@@ -367,7 +422,7 @@ export class Pose {
     const vis = qmul(qaxis(Y, o[C.bw]), qmul(qaxis(Z, o[C.bp]), qaxis(X, o[C.br] + more)));
     const bq = this.bq = qnorm(qmul(rel, vis));
     const roll = abs(tilt + more), sink = lerp(0.018, 0.075, sat(R.powder ?? 0.3));
-    const onEdge = (1 - w.air) * max(0, sin(min(roll, 1.3)) * BOARD.edge - sink * sat(roll * 3));
+    const onEdge = (1 - w.air) * (1 - w.rest) * max(0, sin(min(roll, 1.3)) * BOARD.edge - sink * sat(roll * 3));
     const pressed = w.grind * abs(sin(o[C.bp])) * 0.42; // presses pivot on the end that stays down
     const bp = this.bp = [0, onEdge + hopY + pressed, 0];
 
@@ -375,15 +430,17 @@ export class Pose {
     const lq = qaxis(X, lean), hips = qrot(lq, [o[C.px], o[C.py], o[C.pz]]); hips[1] += bp[1] * 0.6;
     const anat = (yaw, pitch, rollN) => qmul(qaxis(Y, yaw), qmul(qaxis(Z, -rollN), qaxis(X, pitch)));
     // Upright bodies turn less than the legs lean: that angulation is what holds an edge.
-    const qh = qmul(qaxis(X, lean * 0.86), anat(o[C.yaw], o[C.pitch], o[C.roll]));
+    let qh = qmul(qaxis(X, lean * 0.86), anat(o[C.yaw], o[C.pitch], o[C.roll]));
     const straighten = qaxis(X, -lean * (lean > 0 ? 0.24 : 0.34));
     let qc = qmul(straighten, qmul(qh, anat(o[C.cyaw], o[C.cpitch], o[C.croll])));
 
+    if (w.lay > 0.001 && this.hill) { const q = this.lying(); qh = qmul(q, qh); qc = qmul(q, qc); } // over on your side
     const feet = this.feet(bq, bp);
 
+    if (w.rest > 0.001) this.seat(R, env, bp);
     // Hands that must touch the board decide how far the torso has to go: fold and shift until they reach.
     this.contacts(R, dt, env, bq, bp);
-    let ph = hips;
+    let ph = w.down > 0.001 ? mix3(hips, this.sat, w.down) : hips;
     const torso = () => {
       ph = this.legRoom(ph, qh, feet);
       const qs = qslerp(qh, qc, 0.5);
@@ -420,6 +477,27 @@ export class Pose {
       twoBone(leg, L.lt, L.ls, pole);
     }
     this.armsAndHead(R, dt, env, lean);
+  }
+
+  // Where the hips go when you are down, in root space: so far up the hill from the board and so far off the snow that is really
+  // there, whichever way the board is just then turned. Sitting, or kneeling with the shins on the snow.
+  seat(R, env, bp) {
+    const { w } = this, n = R.n || Y;
+    if (R.rest) { // up the hill, and the hill itself: kept from the last moment at rest for getting up from
+      const h = -(R.heading || 0), up = norm(reject([sin(h), 0, cos(h)], n));
+      this.hill = this.hill && w.rest > 0.05 ? { up: norm(mix3(this.hill.up, up, 0.2)), n: n.slice() } : { up, n: n.slice() };
+    }
+    const H = this.hill; if (!H) { this.sat = [0, 0.6, 0]; return; }
+    const k = smooth(0.1, 0.95, w.knees), sunk = 0.03 * sat(R.powder ?? 0.3), lay = w.lay, far = lerp(lerp(SEAT.sit[0], SEAT.knees[0], k), SEAT.lay[0], lay), high = lerp(lerp(SEAT.sit[1], SEAT.knees[1], k), SEAT.lay[1], lay) - sunk;
+    const c = [R.pos[0], R.groundY ?? R.pos[1], R.pos[2]], on = add(c, mul(H.up, lerp(far, 0.45, k * (1 - lay)))); // the snow under what carries you
+    let off = env.heightAt ? env.heightAt(on[0], on[2]) - on[1] : 0; off = clamp(off, -0.25, 0.25);
+    const p = add(add(c, mul(H.up, far)), mul(H.n, high)); p[1] += off;
+    this.sat = qrot(qconj(this.root), sub(p, R.pos));
+  }
+  // Tips the body back until it lies along the snow.
+  lying() {
+    const { up, n } = this.hill, inv = qconj(this.root), y = qrot(inv, Y), ax = cross(Y, up), l = len(ax) || 1;
+    return qaxis(qrot(inv, mul(ax, 1 / l)), max(0, Math.acos(clamp(up[1], -1, 1)) - 0.30) * this.w.lay);
   }
 
   // The boots never leave the bindings.
@@ -488,6 +566,11 @@ export class Pose {
       let el = o[i ? C.re : C.le];
       let pole = qrot(fr, norm([s * lerp(0.30, 0.95, el), lerp(-0.75, -0.05, el), lerp(-0.62, -0.55, el)]));
       W = this.onSnow(i, W, R, dt, env, lean);
+      const laid = w.down * (1 - w.lay) * (1 - (i ? w.plantR : w.plantL)) * (1 - max(w.brush, w.stretch, i ? 0 : w.goggles, w.lower));
+      if (laid > 0.001) { // on your knee when you sit, on your thigh when you kneel
+        const l = this.legs[i], k = w.knees, on = add(mix3(l.S, l.E, lerp(1.0, 0.62, k)), add([s * -0.01, lerp(0.075, 0.085, k), lerp(0.02, 0, k)], mul(sub(l.W, l.E), 0.12 * (1 - k))));
+        W = mix3(W, on, smooth(0, 1, laid)); pole = norm(mix3(pole, qrot(fr, norm([s * 0.75, -0.55, -0.35])), laid));
+      }
       if (c > 0) { // reach for the grip
         const g = this.wristAt(i, S0);
         W = mix3(W, g, c); pole = norm(mix3(pole, norm(add(mul(this.grip[i].o, 0.55), qrot(fr, [s * 0.75, 0.1, -0.35]))), c));
@@ -521,6 +604,10 @@ export class Pose {
     else { dir = norm(add(dir, [0, 0.10, 0])); const side = cross(dir, Y); dir = norm(mad(dir, side, clamp(R.edge || 0, -1, 1) * 0.42)); }
     let d = qrot(inv, dir);
     if (w.ready > 0.01) { const a = 0.95 + 0.55 * wander(t * 0.33, 11); d = norm(mix3(d, [sin(a), 0.02 + 0.06 * wander(t * 0.4, 13), cos(a)], w.ready)); }
+    if (w.rest > 0.01) { // the view: down the valley when you face it, over one shoulder or the other when you do not
+      const up = this.hill ? sat(0.5 + 0.7 * qrot(inv, this.hill.up)[2]) : 0, look = wander(t * 0.27, 11), a = lerp(0.95 * look, sign(look + 0.1) * lerp(0.7, 1.35, abs(look)), up);
+      d = norm(mix3(d, [sin(a), 0.05 * wander(t * 0.4, 13) - 0.08 * (1 - up), cos(a)], w.rest * (1 - w.lay)));
+    }
     if (w.cheer > 0.01) d = norm(mix3(d, [0.4, 0.55, 0.8], w.cheer));
     if (w.air > 0.01 && this.lead) { const l = [sin(this.lead * 2.6 + 0.8), -0.12, cos(this.lead * 2.6 + 0.8)]; d = norm(mix3(d, l, w.spin * 0.55)); }
     return d;
@@ -530,11 +617,11 @@ export class Pose {
   onSnow(i, W, R, dt, env, lean) {
     const { w } = this, inside = (lean > 0 ? 1 : 0) ^ (w.sw > 0.5 ? 1 : 0); // trailing hand on toe turns, leading hand on heel turns
     const want = i === inside && R.mode === 'ground' ? smooth(0.50, 0.74, abs(lean)) * smooth(8, 14, R.speed) : 0;
-    this.skim[i] = damp(this.skim[i], want, 8, dt);
+    this.skim[i] = damp(this.skim[i], want, 8, dt); if (w.rest > 0.001) this.skim[i] = max(this.skim[i], i ? w.plantR : w.plantL);
     if (this.skim[i] < 0.005 && R.mode !== 'ground') return W;
     const p = add(R.pos, qrot(this.root, W));
     const ground = env.heightAt ? env.heightAt(p[0], p[2]) : R.pos[1];
-    const goal = ground + 0.055 + 0.012 * sin(this.clock * 23), low = max(p[1], goal);
+    const goal = ground + 0.055 + 0.012 * sin(this.clock * 23) * (1 - w.rest), low = max(p[1], goal);
     const y = lerp(low, goal, this.skim[i]); // never through the snow, on it when asked
     return add(W, qrot(qconj(this.root), [0, y - p[1], 0]));
   }
@@ -695,6 +782,7 @@ function swing(D, R, h, pins, env) {
 // ---- helpers --------------------------------------------------------------------------------------------
 const mul4 = (q, s) => [q[0] * s, q[1] * s, q[2] * s, q[3] * s];
 const clampLen = (v, m) => { const l = len(v); return l > m ? mul(v, m / l) : v; };
+const fract = (x) => x - Math.floor(x);
 const bumpAt = (x, c, r) => { const t = (x - c) / r; return t * t >= 1 ? 0 : (1 - t * t) ** 2; };
 // Grip points near the tips move with the flex.
 const flexed = (p, o) => { const t = max(0, (abs(p[0]) - 0.35) / (BOARD.half - 0.35)); return [p[0], p[1] + t * t * (p[0] > 0 ? o[C.fn] : o[C.ft]), p[2]]; };

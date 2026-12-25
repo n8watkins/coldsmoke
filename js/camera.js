@@ -31,7 +31,7 @@ export class Chase {
     bus.on('pop', (e) => { this.dip = 0.35 * e.power; });
     bus.on('brush', () => { this.trauma = Math.min(1, this.trauma + 0.22); });
     bus.on('respawn', () => { this.fresh = true; });
-    this.fresh = true; this.dip = 0; this.sag = 0; this.sagV = 0;
+    this.fresh = true; this.dip = 0; this.sag = 0; this.sagV = 0; this.low = this.round = this.roundV = this.idle = this.way = 0;
   }
   setWorld(world) { this.world = world; this.fresh = true; }
   cycle() { this.mode = (this.mode + 1) % MODES.length; }
@@ -46,22 +46,27 @@ export class Chase {
     const vh = Math.hypot(R.vel[0], R.vel[2]);
     let want = vh > 1.2 ? Math.atan2(R.vel[0], -R.vel[2]) : this.yaw ?? 0;
     want += R.edge * 0.07 * sat(v / 14) * (flying ? 0 : 1);
+    const { rest } = R, sitting = rest === 'sit' || rest === 'kneel', fall = Math.hypot(R.n[0], R.n[2]);
+    if (rest && fall > 0.03) want = Math.atan2(R.n[0], -R.n[2]); // no speed to follow, so be where they are bound to go
     if (cut) this.yaw = want;
     const turn = wrapPi(want - this.yaw);
-    this.yaw += turn * (1 - Math.exp(-(flying ? 1.9 : down ? 1.2 : 4.4) * dt));
+    this.yaw += turn * (1 - Math.exp(-(flying ? 1.9 : down ? 1.2 : rest ? 1.6 : 4.4) * dt));
+    this.wait(R, sitting, dt, cut);
+    const up = 0.4 * this.low; // whoever is down sits that far up the hill from the board
+    P[0] -= Math.sin(this.yaw) * up; P[1] += fall / Math.max(R.n[1], 0.5) * up; P[2] += Math.cos(this.yaw) * up;
 
     // Pull back as speed builds, further in the air so the whole trick stays in frame.
     const grindy = R.mode === 'grind' ? 1 : 0;
-    const wantBack = M.back + 1.0 * smooth(8, 34, v) + (flying ? 0.5 + 1.1 * sat(R.height / 14) : 0) + (R.boosting ? 0.6 : 0) + (down ? 1.6 : 0);
+    const wantBack = M.back - this.low * (0.2 + 0.9 * sat(Math.abs(this.round))) + 1.0 * smooth(8, 34, v) + (flying ? 0.5 + 1.1 * sat(R.height / 14) : 0) + (R.boosting ? 0.6 : 0) + (down ? 1.6 : 0);
     this.back = cut ? wantBack : damp(this.back, wantBack, flying ? 1.7 : 3, dt);
     this.side = cut ? 0 : damp(this.side, grindy * 1.35, 2.5, dt);
 
-    const sx = Math.sin(this.yaw), cz = -Math.cos(this.yaw);
+    const sx = Math.sin(this.yaw + this.round), cz = -Math.cos(this.yaw + this.round);
     const px = P[0] - sx * this.back + -cz * this.side, pz = P[2] - cz * this.back + sx * this.side;
 
     // Height: ride a fixed distance over the snow behind the rider, or hang just above them in the air.
     const snow = world.heightAt(px, pz);
-    let over = snow + M.clear - P[1];
+    let over = snow + M.clear - 0.45 * this.low - P[1];
     if (flying) over = lerp(over, CHEST + 0.75 + 0.05 * this.back, sat(R.height / 2.2));
     over = clamp(over, 0.9, 9);
     this.over = cut ? over : damp(this.over, over, flying ? 2.2 : 5.5, dt);
@@ -70,9 +75,10 @@ export class Chase {
     let y = P[1] + this.over + this.sag * 0.55;
 
     // Nothing may come between lens and rider.
+    const chest = CHEST - 0.45 * this.low;
     for (let i = 1; i <= 3; i++) {
       const k = i / 4, gx = lerp(px, P[0], k), gz = lerp(pz, P[2], k), need = world.heightAt(gx, gz) + 0.35;
-      const line = lerp(y, P[1] + CHEST, k);
+      const line = lerp(y, P[1] + chest, k);
       if (line < need) y += (need - line) / (1 - k);
     }
     y = Math.max(y, snow + 0.75);
@@ -82,8 +88,8 @@ export class Chase {
     this.fov = cut ? fov : damp(this.fov, fov, 2.8, dt);
 
     // Aim so the rider sits low in the frame with the mountain above them. In the air they rise toward the middle.
-    const dx = P[0] - px, dz = P[2] - pz, dist = Math.hypot(dx, dz), dy = P[1] + CHEST - y;
-    const place = M.place - (flying ? 0.20 * sat(R.height / 5) : 0);
+    const dx = P[0] - px, dz = P[2] - pz, dist = Math.hypot(dx, dz), dy = P[1] + chest - y;
+    const place = M.place - 0.05 * this.low - (flying ? 0.20 * sat(R.height / 5) : 0);
     this.place = cut ? place : damp(this.place, place, 2.4, dt);
     const half = this.fov * DEG * 0.5;
     let pitch = Math.atan2(dy, dist) + Math.atan(this.place * Math.tan(half));
@@ -111,6 +117,34 @@ export class Chase {
     cam.fov = this.fov * DEG; cam.cut = cut;
     this.fresh = false;
     return cam;
+  }
+  // Somebody sitting in the snow: come down to them, and after a while stroll round to where both they and the valley are in the
+  // picture, unless there is no room or they would rather have a still picture. Rolling over does not bother us, but the moment they
+  // stir to leave go straight back, for they will be off in half a second.
+  wait(R, sitting, dt, cut) {
+    const stay = sitting && !this.calm && R.crouch < 0.01 && (R.restT > 2.5 || (this.idle > 0 && R.restWas !== 'stand'));
+    this.low = cut ? +sitting : damp(this.low, sitting ? 1 : 0, sitting ? 2 : 5, dt);
+    if (stay && !this.idle) { const a = this.room(R, 1), b = this.room(R, -1); this.way = Math.max(a, b) < 4 ? 0 : a >= b ? 1 : -1; }
+    this.idle = stay ? this.idle + dt : 0; // seconds we have been at it
+    if (stay) {
+      const to = this.way * (1.05 + 0.3 * Math.sin(this.idle * 0.13)), v = clamp((to - this.round) * 0.5, -0.26, 0.26) * smooth(0, 2.5, this.idle);
+      this.roundV = damp(this.roundV, v, 2, dt); this.round += this.roundV * dt;
+    } else if (this.round || this.roundV) { // a spring without a swing
+      const w = 7; let left = Math.min(dt, 0.1);
+      while (left > 0) { const h = Math.min(left, 1 / 120); this.roundV += (-w * w * this.round - 2 * w * this.roundV) * h; this.round += this.roundV * h; left -= h; }
+      if (Math.abs(this.round) < 1e-4 && Math.abs(this.roundV) < 1e-3) this.round = this.roundV = 0;
+    }
+    if (cut) this.round = this.roundV = 0;
+  }
+  // How much space there is on one side: no trees, and no wall of snow.
+  room(R, side) {
+    const { world } = this, [x, y, z] = R.pos; let free = 0;
+    for (let i = 1; i <= 6; i++) {
+      const a = this.yaw + side * i * 0.33, d = 4.5, px = x - Math.sin(a) * d, pz = z + Math.cos(a) * d; let ok = world.heightAt(px, pz) - y < 2.4;
+      world.treesNear?.(px, pz, 2, () => { ok = false; });
+      free += ok ? 1 : 0;
+    }
+    return free;
   }
 }
 

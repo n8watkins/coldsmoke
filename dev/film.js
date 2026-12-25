@@ -4,9 +4,11 @@
 //   dev/play.html?dev&film=event:takeoff+0.5,trick+0    moments after events, in order; a leading number skips: 3takeoff+0.5
 //   dev/play.html?dev&film=title:1,5   or   results:1   the other two screens;   photo:   the results photo alone
 //   &stats counts draws and triangles per module
+//   &keys=back:0-3,jump:5-5.4   somebody with a script, see keys.js, instead of the autopilot   &sit=sit starts them at rest
 //   &from=1200 start there   &cols=3&fw=640&fh=360   &prof adds up where the time goes
 import { Physics } from '../js/physics.js';
 import { Autopilot } from '../js/autopilot.js';
+import { script } from './keys.js';
 const Q = new URLSearchParams(location.search), num = (k, d) => (Q.has(k) ? +Q.get(k) : d);
 const H = 1 / 60, WARM = num('warm', 3.5); // seconds of tracks and spray to draw before each picture
 
@@ -21,7 +23,8 @@ export async function film(game) {
   let cam, time = 0, draw = true, events = [];
   const trails = game.trails.update.bind(game.trails), parts = game.particles.update.bind(game.particles);
   game.trails.update = (...a) => { if (draw) trails(...a); }; game.particles.update = (...a) => { if (draw) parts(...a); };
-  const go = () => { cam = game.advance(H, none); time += H; };
+  let keys = null;
+  const go = () => { cam = game.advance(H, keys ? keys(time, H) : none); time += H; };
   const take = (label) => {
     if (!game.sized) game.fit();
     game.paint(cam); go(); game.paint(cam); // two in a row, so motion blur sees one frame of movement
@@ -36,6 +39,8 @@ export async function film(game) {
   const begin = () => {
     game.ride = new Physics(world, game.bus); game.pilot = new Autopilot(world, { seed: num('bot', 1) }); game.bot = true; game.drop();
     if (Q.has('from')) game.ride.respawn(num('from', 0));
+    if (Q.has('keys')) { keys = script(Q.get('keys')); game.bot = false; }
+    if (Q.has('sit')) game.ride.sit(Q.get('sit'));
     time = 0; events = [];
     if (Q.has('prof')) for (const [o, k, n] of [[game.pilot, 'control', 'autopilot'], [game.ride, 'step', 'physics']]) watch(o, k, n);
   };

@@ -1800,6 +1800,13 @@ class Mountain {
     else this.fire('slap', 0.12 + 0.5 * w, { rate: 1.15 - 0.25 * w });
     if (quality === 'sketchy') this.fire('rattle', 0.6, { rate: 0.95 });
   }
+  // Hips or knees into the snow.
+  plop({ how, over }) {
+    const { far } = this.mix, k = over ? 0.6 : 1;
+    this.fire('thump', 0.30 * k, { rate: how === 'kneel' ? 1.5 : 1.25, to: far, lp: 900 });
+    this.fire('burst', 0.22 * k, { rate: 1.35, to: far, lp: 2600 });
+    this.fire('glove', 0.5, { rate: this.r.range(0.7, 0.85), at: 0.05 });
+  }
   // Coming down on something built, not on snow.
   catch(kind) {
     const on = MADE_OF[kind] || 'steel', { far } = this.mix;
@@ -1875,6 +1882,7 @@ export class GameAudio {
     on('pop', (e, m) => m.pop(e));
     on('takeoff', (e, m) => m.takeoff(e));
     on('land', (e, m, b) => { this.down = e; b.land(e); this.airborne = false; });
+    on('plop', (e, m) => m.plop(e));
     on('grab', (e, m) => m.grab(e));
     on('brush', (e, m) => m.brush(e));
     on('crash', (e, m, b) => { m.crash(e); b.crash(); this.airborne = false; });
@@ -2023,7 +2031,7 @@ export class GameAudio {
   // Turn the ride into one number the band can feel, and spot the moments that change the song.
   follow(R, dt, band) {
     const v = R.speed || 0, mult = R.combo?.mult || 1, { mode } = R, air = mode === 'air', eta = R.air?.eta || 0;
-    const want = 0.26 + 0.42 * smooth(4, 34, v) + 0.16 * sat((mult - 1) / 5) + (R.boosting ? 0.2 : 0) + 0.05 * (R.carve || 0);
+    const want = R.rest ? 0.26 - 0.16 * smooth(1, 6, R.restT) : 0.26 + 0.42 * smooth(4, 34, v) + 0.16 * sat((mult - 1) / 5) + (R.boosting ? 0.2 : 0) + 0.05 * (R.carve || 0);
     this.heat = damp(this.heat, want, want > this.heat ? 1.4 : 0.3, dt);
     band.cap = Math.min(1, band.cap + dt * (mode === 'crash' ? 0 : 0.09));
 

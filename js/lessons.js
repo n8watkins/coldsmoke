@@ -70,7 +70,7 @@ export class Lessons {
     const l = this.tried && this.now && !this.now.done && R.mode !== 'ground' ? this.now : this.list.find((k) => !k.done && R.d < k.d1);
     if (!l || R.d < l.d0 - LEAD * Math.max(R.speed, 8)) { if (this.up <= 0 || this.state !== 'again') this.say(null); return; }
     if (l !== this.now) { this.tried = false; this.say(l, 'next'); }
-    if (R.mode === 'crash' || R.d < l.d0 - 6) return;
+    if (R.mode === 'crash' || R.rest || R.d < l.d0 - 6) return; // sat down in the middle of it: no hurry
     this[l.id](l, R, keys, dt);
   }
 

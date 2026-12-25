@@ -12,6 +12,7 @@ import { clamp, qconj, qmul, rng, smooth } from '../js/math.js';
 
 const SEEDS = [1, 2, 3, 5, 8, 13, 100, 2024, 31337, 987654];
 const FEW = SEEDS.slice(0, 3);      // the sillier riders only get three mountains
+const BRAKES = ['back', 'left and back']; // these stop, and sit there for as long as the key is down
 const FPS = 60, LIMIT = 420, HELD_LIMIT = 240; // seconds before we give up on somebody
 
 // --- The riders ----------------------------------------------------------------------------------
@@ -76,7 +77,7 @@ for (const name in HELD) RIDERS[name] = () => keyboard(() => ({ ...still(), ...H
 function ride(w, control, limit) {
   const bus = new Bus(), ph = new Physics(w, bus), R = ph.state, dt = 1 / FPS;
   const run = {
-    finished: false, broken: false, time: limit, score: 0, medal: null,
+    rested: false, finished: false, broken: false, time: limit, score: 0, medal: null,
     crashes: [], airs: [], burns: [], landed: 0, fell: 0, nears: 0, grinds: 0, gates: 0, missed: 0,
     floor: 0, stuck: 0,  // the longest time lying in the snow, and without getting 10 m further down
     twitch: [], hop: [], // frame to frame changes of turn rate and of climb rate, on plain snow
@@ -100,7 +101,8 @@ function ride(w, control, limit) {
     ph.step(control(R, dt), dt);
     if (![...R.pos, ...R.q, ...R.vel, R.score].every(Number.isFinite)) { run.broken = true; break; }
     down = R.mode === 'crash' ? down + dt : 0; run.floor = Math.max(run.floor, down);
-    if (R.d > d + 10) { d = R.d; waited = 0; } else run.stuck = Math.max(run.stuck, waited += dt);
+    run.rested ||= !!R.rest;
+    if (R.d > d + 10 || R.rest) { d = R.d; waited = 0; } else run.stuck = Math.max(run.stuck, waited += dt);
     if (q) {
       const e = qmul(R.q, qconj(q)), k = (e[3] < 0 ? -2 : 2) * FPS, now = [e[0] * k, e[1] * k, e[2] * k], up = (R.pos[1] - y) * FPS;
       if (turn && R.mode === 'ground' && (calm += dt) > 0.25) {
@@ -171,6 +173,8 @@ else {
       assert(!r.broken, `${who}: not a number`);
       assert(r.stuck < 9, `${who}: ${r.stuck.toFixed(1)} s in one place`);
       assert(r.floor < 2.6, `${who}: ${r.floor.toFixed(2)} s on the floor`);
+      if (BRAKES.includes(r.who)) { assert(r.rested, `${who} never stopped`); continue; }
+      if (r.who !== 'masher') assert(!r.rested, `${who}: came to rest without wanting to`);
       if (r.who in HELD) assert(r.finished || r.d > 900, `${who}: only ${r.d.toFixed(0)} m in ${HELD_LIMIT} s`);
       else assert(r.finished, `${who} never got down`);
     }

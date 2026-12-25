@@ -429,6 +429,7 @@ export class Particles {
       bus.on('brush', q(3, (e, o) => { E[o + 1] = e.x; E[o + 2] = e.y; E[o + 3] = e.z; E[o + 4] = (e.strength ?? 0.6) * ((e.what || 'tree') === 'tree' ? 1 : 0.25); })),
       bus.on('takeoff', q(4, (e, o) => { E[o + 1] = e.speed ?? 12; E[o + 2] = e.big ? 1 : 0; })),
       bus.on('pop', q(5, (e, o) => { E[o + 1] = e.power ?? 0.5; })),
+      bus.on('plop', q(8, (e, o) => { E[o + 1] = e.how === 'kneel' ? 0.34 : 0.6; E[o + 2] = e.over ? 0.6 : 1; })),
       bus.on('grindStart', q(6, () => {})), bus.on('grindEnd', q(7, () => {})),
       bus.on('respawn', () => this.reset()),
     ];
@@ -572,8 +573,15 @@ export class Particles {
       else if (E[o] === 3) this.sift(a, b, E[o + 3], R.vel[0], R.vel[1], R.vel[2], 0.3 + 0.9 * E[o + 4]);
       else if (E[o] === 4) this.stream = 0.45 + 0.25 * b;
       else if (E[o] === 5 && soft > 0.15) this.ring(R, 0.16 + 0.16 * a, soft * 0.8, 0.3); // a pop leaves a scuff, not a cloud
+      else if (E[o] === 8) this.plop(R, a, b * (0.35 + 0.65 * soft));
     }
     this.evn = 0;
+  }
+  // Somebody sits down: a little snow jumps out from under them, `far` metres up the hill from the board.
+  plop(R, far, k) {
+    const { N } = this, P = R.pos, l = Math.hypot(N[0], N[2]) || 1, ux = -N[0] / l * far, uz = -N[2] / l * far, x = P[0] + ux * N[1], z = P[2] + uz * N[1], y = (R.groundY ?? P[1]) + l * far + 0.05, q = this.q.rate;
+    for (let i = (26 * k * q) | 0; i > 0; i--) { const a = rnd() * 6.283, c = Math.cos(a), s = Math.sin(a), f = rr(0.5, 1.6); this.puff(i % 3 ? 6 + (rnd() * 2 | 0) : 4 + (rnd() * 2 | 0), x + c * 0.26, y, z + s * 0.26, c * f, rr(0.4, 1.7), s * f, 0.10, rr(0.25, 0.55), rr(0.35, 0.9), rr(0.5, 0.95), 2.4, 3.2, rr(0.2, 0.7)); }
+    for (let i = (260 * k * q) | 0; i > 0; i--) { const a = rnd() * 6.283, c = Math.cos(a), s = Math.sin(a), f = rr(0.4, 2.4), t = rnd(); this.grain(rnd() < 0.08 ? CLUMP : GRAIN, x + c * 0.24, y, z + s * 0.24, c * f, rr(0.6, 2.6), s * f, 0.003 + 0.007 * t * t, rr(0.4, 1.0), rr(0.8, 2.5)); }
   }
   // Snow driven out in a ring from under the board and forward with it.
   ring(R, k, soft, thick = 1) {

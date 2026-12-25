@@ -27,6 +27,7 @@ no per-frame garbage in hot loops, no `texture()` with implicit derivatives insi
 | `region.js` | 16 km of mountains around the run (GPU, read back) |
 | `world.js` | Kicker surfaces, rail lines, tree and rock placement, collision queries |
 | `physics.js` `tricks.js` `autopilot.js` | The ride, scoring, and a bot that rides it |
+| `rest.js` | Stopping, standing still, sitting, kneeling, and getting going again. A part of `Physics` |
 | `rider.js` `pose.js` `sdf.js` | Rider and board mesh, skeleton, procedural animation |
 | `forest.js` `props.js` `signs.js` `particles.js` `trails.js` | Trees, man-made things, gates and signs, spray, tracks in the snow |
 | `shading.js` `atmosphere.js` `terrain.js` `shadows.js` `post.js` | Lighting, sky, snow, shadows, final image |
@@ -71,6 +72,7 @@ R = {
   crouch, absorb,       // 0..1 loading a jump; -1..1 legs, + compressed by terrain or a landing
   tuck, brake,          // 0..1
   rest,                 // null | 'stand' | 'sit' | 'kneel': stopped on purpose, and how they wait. On the ground only, and they stay until they choose to go on
+  restWas, restT,       // what `rest` was before the last change, and seconds since that change
   isSwitch,             // tail-first: travel is along the board's -x
   surface, powder,      // 'powder' | 'groomed' | 'ice' | 'metal' | 'wood'; 0..1 snow depth
   air:   { t, eta, apex, spin, flip, spinRate, flipRate, grab, big, now, off }, // spin/flip accumulated radians; eta = s to landing; now, off: see Levels
@@ -111,6 +113,8 @@ R = {
 | `combo`, `bank`, `comboLost` | `points`, `mult`, `total` |
 | `crash` | `what` 'tree' 'rock' 'post' 'ground' 'gap', `impact` |
 | `boostStart`, `boostEnd`, `boostReady` | |
+| `rest` | `how` 'stand' 'sit' 'kneel', or null when they set off; `was`, the same for before. Sent at every change |
+| `plop` | `how` 'sit' 'kneel', `over` (bool, rolled over rather than let down): the body meets the snow |
 | `zone` | `name` |
 | `finish` | results: `score, time, topSpeed, bigAir, bigHeight, bestTrick {name, points}, tricks [{name, points}], nears, crashes, medal` |
 | `ui` | `kind` 'hover' 'click' 'back' 'start' |
@@ -241,6 +245,18 @@ Whoever has a `Physics` of their own can be told to wait beside the run: `physic
 
 `levels.js` says how many there are: `company` other riders and `bears` bears.
 
+## At rest (`rest.js`)
+
+`physics.rest` is the part of the ride that is not riding. Holding the brake all the way turns the board across and stops it dead; a light touch only
+slows down, so the bot, which never brakes that hard for that long, never stops. At rest the substeps skip gravity, the push that keeps a slow rider
+moving and everything that rescues somebody who is stuck: nothing but the rider moves the rider. Every number that sets the feel is in `REST`.
+
+- Brake again, or keep holding: down, then over to the other side. Heels in is `'sit'`, facing down the hill; toes in is `'kneel'`, facing up it.
+- Jump hops up, left or right held chooses where the nose lands. Left, right or forward pushes off.
+- Being run into is the only other way out. `physics.rest.dig` then has them brake and settle again as they were.
+- The body reads `rest`, `restWas` and `restT` and nothing else, so other riders and a replay rest just as well. `pose.js` puts hips and knees on
+  the real snow under them (`seat`), so it holds on any slope.
+
 ## Tests and tools
 
 `node --test` checks the parts that need no graphics: the mountain, the ride, tricks and scoring, the replay, the governor.
@@ -252,6 +268,8 @@ The rest drive headless Chromium (Playwright). Its graphics are done in software
   `window.__log`, and saves a screenshot.
 - `dev/play.html?film=...` rides the real game with the autopilot at a fixed 60 Hz and paints only the moments asked for: course distances
   (`film=run:400,1200`), times (`film=time:12`), or events (`film=event:takeoff+0.8`). `&stats` counts draws and triangles per module. See `dev/film.js`.
+- `dev/play.html?film=...&keys=back:0-2,jump:3.5-3.9,left:3.7-5` rides by a list of keys instead of the bot (`dev/keys.js`), and `&sit=sit` starts at rest;
+  `dev/rider.html?seq=keys&keys=...` is a strip of close pictures of the same thing.
 - `dev/stage.js` gives a dev page the real mountain, light and sky in a few seconds (the region bake is cached), and `sheet()` renders many cameras
   into one contact sheet. `dev/scene.html?views=d,u,h,yaw,pitch,fov|...` is the simplest use of it.
 - `node tools/record.mjs out.mp4 from=1900 length=8` films the autopilot frame by frame, so the clip is smooth however slowly the machine draws.

@@ -32,6 +32,7 @@ crash and they are gone. The biggest jump of every run is played back at the end
 | | Keyboard | Gamepad |
 | --- | --- | --- |
 | Steer; in the air, spin and flip | Arrow keys or WASD | Left stick |
+| Brake; keep holding to stop, then to sit or kneel | Down or S | Left stick back |
 | Jump: hold to crouch, let go to pop | Space | A |
 | Grab: indy, melon, mute, tail | Z X C V or J K L I | X RB B Y |
 | Boost | Shift | RT |
@@ -39,7 +40,10 @@ crash and they are gone. The biggest jump of every run is played back at the end
 | How to do every move | H | |
 | Sound on or off | M | |
 
-On a phone, steer with the left thumb and jump, grab and boost with the right.
+On a phone, steer with the left thumb and jump, grab and boost with the right. Pull the left thumb down to brake.
+
+You can stop anywhere and stay as long as you like: stand, sit facing the valley or kneel facing the hill, and brake again to roll over. Hold jump
+and let go to hop up and ride on, to the left or right if you steer that way, or just steer and slide off.
 
 There is nothing to learn by heart. In the air the screen shows what each key does at that moment, and a light between them tells you
 how the landing would go if you let go now. After a crash it says what went wrong. **Moves**, on the title and in the pause menu, acts out

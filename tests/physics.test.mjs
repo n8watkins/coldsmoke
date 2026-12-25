@@ -109,7 +109,8 @@ test('speed settles where it should on a 20 degree slope', () => {
   const settle = (input, o) => rider(slope(20, o)).go(40, input).speed, plain = settle(REST);
   between(plain, 26, 29, 'plain');
   between(settle({ pitch: 1 }), plain + 3, plain + 7, 'tucked');
-  between(settle({ pitch: -1 }), 3, 9, 'braking slows you to a sideslip but never stops you');
+  between(settle({ pitch: -0.4 }), 3, 26, 'a light touch on the brake only slows you down');
+  assert.equal(settle({ pitch: -1 }), 0, 'and all of it stops you, see rest.test.mjs');
   assert(settle(REST, { groomed: true }) > plain, 'groomed is a little faster');
 });
 
@@ -162,8 +163,8 @@ test('hands off, the board finds the fall line and stays there', () => {
   assert(most < 12, 'and does not swing past it');
 });
 
-test('nobody ever points up the hill or stands still', () => {
-  for (const steer of [1, -1]) for (const pitch of [-1, 0, 1]) {
+test('nobody ever points up the hill, or stands still without braking', () => {
+  for (const steer of [1, -1]) for (const pitch of [0, 1]) {
     const a = rider(slope(16), { speed: 0 }); let most = 0;
     a.go(30, (R) => { most = Math.max(most, Math.abs(R.heading)); return { steer, pitch }; });
     assert(most < 82 * DEG);
@@ -779,7 +780,7 @@ test('stray off the mountain and you are put back on the run', () => {
 
 test('hold a key against the wall of the couloir and you still keep moving', () => {
   let crawling = 0;
-  for (const steer of [-1, 1]) for (const pitch of [0, -1]) {
+  for (const steer of [-1, 1]) for (const pitch of [0, -0.4]) { // the whole brake would stop you
     const a = rider(w, { d: 700, speed: 12 }); let d = a.R.d, wait = 0;
     a.go(60, (R) => {
       if (R.d > d + 10) { d = R.d; wait = 0; } else wait += 1 / 60;
