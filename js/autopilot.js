@@ -8,6 +8,7 @@ import { D0, MAP_H } from './course.js';
 import { trunkRadius, TREE } from './world.js';
 import { RIDE } from './physics.js';
 import { wayThrough } from './thicket.js';
+import { PipeBot } from './pipebot.js';
 
 const LOOK = 0.95;          // seconds ahead of the board it steers at
 const THUMB = 11;           // stick travel per second
@@ -51,10 +52,12 @@ export class Autopilot {
       if (this.nNear >= MAX_NEAR) return;
       this.near[k] = D[o]; this.near[k + 1] = D[o + 2]; this.near[k + 2] = D[o + 3] * 0.95 + 0.3; this.nNear++;
     };
+    this.pipe = world.plan.superpipe ? new PipeBot(this) : null;
     this.reset();
   }
 
   reset() {
+    this.pipe?.reset();
     this.steer = 0; this.stickX = this.stickY = 0; this.sidestep = 0; this.think = 0; this.trick = null; this.lastD = -1e3; this.was = '';
     this.miss = this.late = 0; this.landedAt = 0; this.idleJump = 0;
     this.open = 0; this.steady = false; this.burning = 0; // seconds of clear run ahead, going straight, seconds into a boost
@@ -78,7 +81,8 @@ export class Autopilot {
     const ks = w.kickers;
     for (let i = 0; i < ks.length; i++) {
       const k = ks[i];
-      if (k.mega) { pick(-k.z, k.x, { air: 4, from: -k.z - 55, to: -k.z + 60 }); continue; }
+      if (k.mega) { pick(-k.z, k.x, { air: k.air ?? 4, mega: true, from: -k.z - 55, to: -k.z + 60 }); continue; }
+      if (!ks[i + 1] || Math.abs(ks[i + 1].z - k.z) > 8) { if (this.tricks && this.dares()) pick(-k.z, k.x, { air: k.air ?? 2.4, from: -k.z - k.len - 12, to: -k.z + 45 }); continue; } // one on its own
       const other = ks[i + 1], q = r() < 0.35 ? (k.tone === 0 ? k : other) : (k.tone === 1 ? k : other);
       if (this.tricks && this.dares()) pick(-q.z, q.x, { air: q.tone ? 2.6 : 2.2, from: -q.z - q.len - 12, to: -q.z + 45 });
       i++;
@@ -153,10 +157,11 @@ export class Autopilot {
     this.lastD = R.d;
     o.steer = 0; o.pitch = 0; o.jump = false; o.grab = null; o.boost = false;
     if (R.mode !== 'ground' && !(R.mode === 'air' && !R.air.free)) this.steer = 0;
-    if (R.mode === 'ground') this.ride(R, dt);
+    if (this.pipe?.control(R)) this.steer = 0;
+    else if (R.mode === 'ground') this.ride(R, dt);
     else if (R.mode === 'air') this.fly(R, dt);
     else if (R.mode === 'grind') this.slide(R);
-    o.boost = this.tricks && this.burn(R, dt);
+    o.boost = this.tricks && (this.pipe && R.pipe.on ? this.pipe.burn(R, R.pipe) : this.burn(R, dt));
     if (R.mode !== this.was) {
       if (this.was === 'air') this.landedAt = R.time;
       if (R.mode !== 'air') { this.trick = null; this.idleJump = 0; }
@@ -181,7 +186,7 @@ export class Autopilot {
     if (!trees && straight && secs > 0.9) o.pitch = 0.85;           // tuck where it is open
     if (trees && v > 27) o.pitch = -0.35;
     // The big one takes all the speed there is, however gently somebody rides.
-    if (v > this.pace - 2 && !(next?.air === 4 && gap < 230)) o.pitch = -clamp((v - this.pace) * 0.22, 0, 0.8);
+    if (v > this.pace - 2 && !(next?.mega && gap < 230)) o.pitch = -clamp((v - this.pace) * 0.22, 0, 0.8);
     if (this.tricks) {
       const lined = next && next.kind === 'lip' && secs < 0.85 && Math.abs(this.lineAt(next.d) - R.pos[0]) < 5;
       if (lined && !this.idleJump) this.sendIt(R, next, gap, v);
@@ -265,7 +270,7 @@ export class Autopilot {
     const pick = fits.length ? fits[Math.floor(Math.pow(r(), lerp(1, 1.5, this.skill)) * fits.length)] : [0, 0];
     return {
       half: pick[0], flips: pick[1] * (r() < 0.7 ? 1 : -1), dir: r.sign(),
-      grab: r() < 0.8 ? r.pick(['indy', 'melon', 'mute', 'tail']) : null,
+      grab: r() < 0.8 ? r.pick(this.world.plan.jumps ? ['indy', 'melon', 'mute', 'tail', 'eagle'] : ['indy', 'melon', 'mute', 'tail']) : null,
     };
   }
 
@@ -291,7 +296,8 @@ export class Autopilot {
       const left = Math.abs(t.flips) * TAU - a.flip * way;
       if (left > late && a.eta > 0.2) o.pitch = way * clamp((left - 0.5) / room / RIDE.flip, 0.5, 1);
     }
-    if (t.grab && a.t > 0.2 && a.eta > 0.4) o.grab = t.grab;
+    if (t.grab === 'eagle') o.boost = a.t > 0.25 && a.eta > 0.45; // let go of first, or it would still be the boost
+    else if (t.grab && a.t > 0.2 && a.eta > 0.4) o.grab = t.grab;
   }
 
   slide(R) {

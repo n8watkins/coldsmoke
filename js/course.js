@@ -7,6 +7,8 @@
 import { rng, smooth, lerp, clamp, sat, sign, DEG, TAU } from './math.js';
 import { Noise } from './noise.js';
 import { WOODS, plantWood } from './thicket.js';
+import { PIPES } from './superpipe.js';
+import { FINALS } from './finals.js';
 
 export const MAP_W = 512, MAP_H = 4096; // 1 m texels
 export const D0 = -128, X0 = -256;
@@ -158,6 +160,8 @@ function lipFor(t, v, len, near, steep) {
 // c is the run so far. What follows is what a level can ask for, and what it gets if it does not say.
 const PARTS = {
   ...WOODS, // levels made of trees
+  ...PIPES, // and of a very big pipe
+  ...FINALS, // rails, and jumps that keep growing
 
   // The gate stands on a ledge that carries on while the mountain falls away beneath it, and breaks off. Two seconds in you are in the air.
   cornice(c, { top = 1500, edge = 7.5, steep = 39, land = 46, W = 42, wallH = 0, wallW = 90, rocky = 0 }) {
@@ -820,5 +824,6 @@ export async function sculpt(plan, region, tick) {
     }
   }
 
+  plan.superpipe?.dig(H, MAP_W, X0, D0);
   return new Heightfield(H, MAP_W, MAP_H, X0, -D0, 1);
 }

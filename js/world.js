@@ -26,8 +26,10 @@ export async function buildWorld(plan, field, region, tick = async () => {}) {
   const lineX = (d) => at(plan.cx, d) + at(plan.flow, d); // the flow line, in world x
 
   const lips = plan.gap && crevasseLips(plan);
+  const { superpipe } = plan;
   const terrainAt = (x, z) => {
     if (!field.inside(x, z)) return region.at(x, z);
+    if (superpipe) { const y = superpipe.heightAt(x, z); if (y !== undefined) return y; }
     const y = field.at(x, z);
     return lips && lips.near(x, z) ? lips.mend(x, z, y) : y;
   };
@@ -203,7 +205,7 @@ function makeKicker(k, plan, terrainAt) {
   const s0 = Math.sin(Math.atan((terrainAt(x0 + fx * 1.5, z0 + fz * 1.5) - terrainAt(x0 - fx * 1.5, z0 - fz * 1.5)) / 3));
   const s1 = Math.sin(k.lip * DEG);
   const o = {
-    x, z, yaw, w: k.w, len: k.len, y: null, lipY: 0, lipAngle: k.lip * DEG, tone: k.tone ?? 1, mega: !!k.mega,
+    x, z, yaw, w: k.w, len: k.len, y: null, lipY: 0, lipAngle: k.lip * DEG, tone: k.tone ?? 1, mega: !!k.mega, air: k.air,
     fx, fz, x0, z0, y0, s0, bend: (s1 - s0) / k.len, c0: Math.sqrt(1 - s0 * s0),
   };
   const n = Math.round(k.len / 0.5) + 1;

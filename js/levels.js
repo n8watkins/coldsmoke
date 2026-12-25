@@ -8,6 +8,8 @@
 // `help` is how much the rider steers round things unasked, 1 unless it says otherwise: where the trees are the game, that is your job.
 // `company` is how many other riders are out on it, `bears` how many of those live along it. Neither is there on a level that says nothing.
 //
+// `judged` levels end with marks out of 100, see judges.js.
+//
 // A goal is { kind, ... }: see goals.js for what each kind asks. Three to a level, and a medal for each: reach all three for gold.
 // In the night park every landing is the run-in to the next thing, so that one combo can last from the gate to the finish.
 const LINE = { part: 'ramps', run: 1.1, land: 1.25, slope: 8.5, steep: 21, W: 30, trees: 1, poles: false }, ROW = { part: 'yard', rows: 1, run: 0.5 };
@@ -59,7 +61,14 @@ export const LEVELS = [
     goals: [{ kind: 'grind', n: 4 }, { kind: 'flip', way: 'back' }, { kind: 'score', n: 60000 }],
   },
   {
-    id: 'the-needle', n: 5, name: 'The Needle', grade: 'black', about: 'Straight down, four cliffs to drop',
+    // See FINALS in finals.js.
+    id: 'finals-day', n: 5, name: 'Finals Day', grade: 'black', about: 'Rails, then jumps that keep growing',
+    seed: 61, light: 'bluebird', company: 2, judged: true,
+    course: ['garden', 'boosters', { part: 'home', chalets: 9, beyond: 26, reach: 130, last: 0 }],
+    goals: [{ kind: 'jumps', n: 5 }, { kind: 'aloft', s: 5 }, { kind: 'mark', n: 90 }],
+  },
+  {
+    id: 'the-needle', n: 6, name: 'The Needle', grade: 'black', about: 'Straight down, four cliffs to drop',
     seed: 64, light: 'dawn', company: 2,
     course: [
       { part: 'cornice', top: 1580, edge: 7, steep: 45, land: 44, W: 22, wallH: 44, wallW: 32, rocky: 1 }, 'needle', 'eye', { part: 'boulders', secs: 6, slope: 18 },
@@ -68,7 +77,7 @@ export const LEVELS = [
     goals: [{ kind: 'drops', n: 4 }, { kind: 'speed', kmh: 160 }, { kind: 'time', s: 55 }],
   },
   {
-    id: 'no-elbow-room', n: 6, name: 'No Elbow Room', grade: 'black', about: 'Steep, and the trees close in',
+    id: 'no-elbow-room', n: 7, name: 'No Elbow Room', grade: 'black', about: 'Steep, and the trees close in',
     seed: 77, light: 'bluebird', company: 2, bears: 5, help: 0.25,
     course: [
       { part: 'timberline', top: 1240, zone: 'Dark timber', W: 26, stand: 9, slope: 13, drop: 24 }, { part: 'stand', secs: 7, to: 6, slope: 15.5 },
@@ -82,13 +91,20 @@ export const LEVELS = [
     goals: [{ kind: 'near', n: 70 }, { kind: 'row', n: 30 }, { kind: 'brakeless' }],
   },
   {
-    id: 'top-to-bottom', n: 7, name: 'Top to Bottom', grade: 'double', about: 'The whole mountain, crevasse and all',
+    // Everything on it is one part, see PIPES in superpipe.js.
+    id: 'fifty-feet', n: 8, name: 'Fifty Feet', grade: 'double', about: 'Swing from lip to lip, five storeys up',
+    seed: 50, light: 'aurora', company: 2, judged: true,
+    course: ['superpipe', { part: 'home', chalets: 9, beyond: 26, reach: 130, last: 0 }],
+    goals: [{ kind: 'hits', n: 8 }, { kind: 'over', m: 8 }, { kind: 'mark', n: 90 }],
+  },
+  {
+    id: 'top-to-bottom', n: 9, name: 'Top to Bottom', grade: 'double', about: 'The whole mountain, crevasse and all',
     seed: 7, light: 'bluebird', company: 3, bears: 3,
     goals: [{ kind: 'gap' }, { kind: 'spin', deg: 1080 }, { kind: 'score', n: 75000 }],
   },
   {
     // Any mountain, any light. The same course as Top to Bottom, on a seed of its own.
-    id: 'free', n: 8, name: 'Free Ride', grade: 'double', about: 'A new mountain every time',
+    id: 'free', n: 10, name: 'Free Ride', grade: 'double', about: 'A new mountain every time',
     seed: 0, light: null, company: 3, bears: 3,
     goals: [{ kind: 'score', n: 6000 }, { kind: 'score', n: 32000 }, { kind: 'score', n: 75000 }],
   },
@@ -123,6 +139,12 @@ export const ZONES = {
   'Terrain park': { code: 'park', tip: 'Hit the jumps, ride the rails' },
   'Jib yard': { code: 'park', tip: 'Whatever your line, it has a rail' },
   'The pipe': { code: 'park', tip: 'Jump at the top of each wall' },
+  'The deck': { code: 'park', tip: 'Drop in from the left' },
+  Superpipe: { code: 'double', tip: 'Let the wall throw you' },
+  'The bowl': { code: 'double', tip: 'Wide open. Carve right round it' },
+  'Rail garden': { code: 'park', tip: 'Link the rails, one after another' },
+  'Jump line': { code: 'black', tip: 'Each one is bigger than the last' },
+  'The monster': { code: 'double', tip: 'Five seconds up. Use them all' },
   'Kicker line': { code: 'park', tip: 'Land one, set up the next' },
   'The big one': { code: 'double', tip: 'Three seconds in the air' },
   'The gap': { code: 'double', tip: 'Take the big ramp in the middle' },

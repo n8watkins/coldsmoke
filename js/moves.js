@@ -28,9 +28,13 @@ export const MOVES = [
   { id: 'front', name: 'Front flip', grade: 'black', steps: [['Jump off something big', 0.35, 1.2], ['Hold {up}', 1.26, 2.2], ['Let go when the light shows a star {perfect}', 2.2, 3.3]],
     note: 'A backflip, the other way over.', worth: [['One', 420], ['Two in one jump', 1400]] },
   { id: 'cork', name: 'Flip and spin', grade: 'double', steps: [['Jump off something big', 0.35, 1.2], ['Hold {down} and a side together', 1.26, 2.2], ['Let go when the light shows a star {perfect}', 2.2, 3.3]],
-    note: 'Backwards it is a rodeo, forwards a misty, and with two flips a double cork.', worth: [['Flip and half a spin', 760], ['Flip and a full spin', 1150], ['Two flips, full spin', 2520]] },
+    note: 'Backwards it is a rodeo, with a full spin a cork, with two flips a double cork. Forwards it is a misty.', worth: [['Flip and half a spin', 760], ['Flip and a full spin', 1150], ['Two flips, full spin', 2520]] },
   { id: 'grab', name: 'Grab', grade: 'blue', steps: [['{indy} Indy: back hand, toe side', 0.1, 1.25], ['{melon} Melon: front hand, heel side', 1.45, 2.6], ['{mute} Mute: front hand, toe side', 2.8, 3.95], ['{tail} Tail: back hand, on the tail', 4.15, 5.3]],
     note: 'Hold one in the air. Keep it for a full second and it turns into something harder. Let go before you land.', worth: [['Half a second', 130], ['1 s', 310], ['2 s', 530]] },
+  { id: 'wide', name: 'Stretch out', grade: 'blue', steps: [['Jump off something big', 0.35, 1.2], ['Up there, hold {boost}: arms wide, legs long', 1.45, 2.55], ['Let go before you land', 2.55, 3.4]],
+    note: 'Looks best when you do nothing else. After a full second it is a soaring eagle.', worth: [['Half a second', 130], ['1 s', 310], ['2 s', 530]] },
+  { id: 'pipe', name: 'Superpipe', grade: 'double', steps: [['Turn at a wall and ride straight up it', 0, 1.1], ['Hold {up} through the bend to push off it', 0.35, 1.05], ['Let go of {jump} at the blue line', 1.05, 1.6], ['You come down the wall you left. Ride over to the other', 2.5, 4.4]],
+    note: 'The wall turns you round by itself. Brake on it and it lets you back down gently.', worth: [['5 m over the lip', 350], ['8 m', 580], ['12 m', 900]] },
   { id: 'land', name: 'Landing', grade: 'blue', steps: [['{clean} Green: let go now and you land it', 1.3, 2.2], ['{perfect} Star: let go now and it is perfect', 2.2, 3.6], ['{crash} Yellow, then red: you held on too long', 6.75, 8.4]],
     note: 'The light says how you would land if you let go of everything right now. Let go and you straighten out by yourself.', worth: [['Perfect', 'x1.3'], ['Clean', 'x1'], ['Sketchy', 'x0.6'], ['Crash', 0]] },
   { id: 'switch', name: 'Ride backwards', tag: 'Backwards', grade: 'blue', steps: [['Jump and hold {left} or {right} for half a turn', 0.35, 1.75], ['Let go: you land backwards and ride on', 1.75, 3.6], ['Do any trick from there', 3.6, 4.2]],
@@ -41,6 +45,8 @@ export const MOVES = [
     note: 'Touching a pole is fine. Miss none in a row for extra points.' },
   { id: 'near', name: 'Near miss', grade: 'blue', steps: [['Ride close past a tree or a rock', 0.3, 1.7], ['Do not touch it', 1.7, 3]],
     note: 'Closer and faster is worth more. Each one also fills the boost meter a little.', worth: [['Close', 45], ['Very close', 90], ['Fast as well', 135]] },
+  { id: 'judges', name: 'Judges', grade: 'black', steps: [['Height: your best airs, not your average one'], ['Difficulty: more turns and flips, something held'], ['Variety: both ways round, all the grabs, a stretch'], ['Landings: clean ones, and a long row of them']],
+    note: 'They look at every trick, from the gate to the finish. A fall costs four marks.', worth: [['Height', 25], ['Difficulty', 25], ['Variety', 20], ['Landings', 15], ['Flow', 15]] },
   { id: 'combo', name: 'Combo', grade: 'blue', steps: [['Every move you land goes into the pot', 0.4, 1.6], ['Start the next one before the line runs out', 1.6, 4.4], ['Ride on for two seconds and you are paid', 4.4, 6]],
     note: 'The pot is paid as many times over as the number beside it. The same move again counts half. Crash and the pot is gone.', worth: [['First move', 'x1'], ['A new one', '+1'], ['720 and up', '+2'], ['Near miss', '+0.5'], ['At most', 'x10']] },
 ];
@@ -62,6 +68,7 @@ const POSE = {
   melon: [[-0.04, 0.36, -0.22], [0.12, 0.62, 0], [-0.6, 1, 0.02], [0.06, 0.06, -0.17]],
   mute: [[-0.04, 0.36, -0.26], [0.06, 0.62, 0.12], [-0.62, 0.98, -0.06], [0.05, 0.05, 0.18]],
   tail: [[0.04, 0.38, -0.2], [-0.24, 0.62, 0.02], [-0.72, 0.12, 0.03], [0.46, 1.04, 0]],
+  wide: [[0, 0.8, 0.02], [0, 1.22, 0], [-0.72, 1.32, -0.02], [0.72, 1.32, -0.02]],
 };
 const mix = (a, b, k) => a.map((p, i) => p.map((v, j) => lerp(v, b[i][j], k)));
 
@@ -144,6 +151,7 @@ const streaks = (list, colour = SNOW, width = 2) => stroke(colour, width, list.m
 const slope = (y0, y1) => fill(SKY, 'M0 0h96v64H0z') + fill(FAR, 'M0 40 18 24l12 9 16-20 18 18 10-7 22 20v24H0z') + fill(SNOW, `M-2 ${y0}L98 ${y1}V66H-2z`);
 const open = fill(SKY, 'M0 0h96v64H0z') + fill(FAR, 'M0 58 16 46l14 8 18-14 20 13 12-7 16 12v8H0z');
 const away = fill(SKY, 'M0 0h96v64H0z') + fill(FAR, 'M0 20 14 8l12 8L42 4l16 13 12-8 26 13v12H0z') + fill(SNOW, 'M0 22c20-4 60-4 96 0v42H0z');
+const TROUGH = fill(SNOW, 'M-2 30H14C15 50 24 58 38 58H54C68 58 77 50 78 30H98V66H-2z') + stroke('#1f66ad', 2, 'M-2 30H14M78 30H98'); // a pipe, end on
 const TILES = {
   steer: () => away + stroke(SHADE, 6, 'M20 67C46 62 66 58 62 49') + rider(mix(POSE.ride, POSE.crouch, 0.45), { x: 58, y: 50, size: 31, lean: -0.62, look: BEHIND }),
   tuck: () => slope(44, 58) + streaks([[6, 22, 20], [2, 31, 26], [10, 40, 14]]) + rider(POSE.tuck, { x: 56, y: 52, size: 34, tilt: -8 * DEG }),
@@ -155,6 +163,10 @@ const TILES = {
   front: () => open + rider(mix(POSE.ball, POSE.air, 0.25), { x: 49, y: 50, size: 29, flip: -158 * DEG }) + swirl(49, 32, 28, 26, 3.84, 2.19),
   cork: () => open + rider(POSE.ball, { x: 48, y: 52, size: 33, flip: 62 * DEG, spin: -40 * DEG }) + swirl(48, 32, 29, 24, 3.5, 5.2) + swirl(48, 32, 29, 24, 0.35, 2.0),
   grab: () => open + rider(POSE.indy, { x: 45, y: 52, size: 45, flip: 6 * DEG }),
+  wide: () => open + rider(POSE.wide, { x: 48, y: 54, size: 32, tilt: 8 * DEG }),
+  pipe: () => open + TROUGH + rider(POSE.indy, { x: 71, y: 22, size: 24, tilt: 80 * DEG }),
+  judges: () => fill(SPRUCE, 'M0 0h96v64H0z') + fill(YELLOW, 'M9 9h36v28H9z') + `<text x="27" y="31" text-anchor="middle" fill="${INK}" font-size="23" font-weight="800" font-family="var(--display)" style="font-stretch:80%">94</text>`
+    + [25, 21, 17, 24, 19].map((w, i) => fill('#1c5644', `M52 ${10 + i * 9.4}h36v5.6h-36z`) + fill(FAR, `M52 ${10 + i * 9.4}h${w * 1.4}v5.6h-${w * 1.4}z`)).join('') + fill(FAR, 'M9 42h36v5H9zM9 51h26v5H9z'),
   land: () => slope(48, 62) + arrow(bow([7, 10], [28, 14], [33, 38]), 3) + rider(mix(POSE.ride, POSE.air, 0.5), { x: 61, y: 52, size: 31, tilt: -8 * DEG }),
   switch: () => slope(44, 58) + rider(POSE.ride, { x: 44, y: 51, size: 31, tilt: -8 * DEG, spin: Math.PI, gaze: -1 }) + arrow([[72, 34], [80, 35.2]], 3.4),
   grind: () => slope(52, 60) + stroke(INK, 2.4, 'M22 46v12M74 50v12') + stroke(STEEL, 4.4, 'M8 45 90 51') + stroke('#fff', 1.2, 'M8 43.6 90 49.6') + rider(mix(POSE.ride, POSE.crouch, 0.3), { x: 50, y: 45, size: 31, spin: 74 * DEG, tilt: -4 * DEG }),
@@ -286,6 +298,44 @@ const SCENES = {
       },
     };
   },
+  wide: () => {
+    const act = jump({}), still = RIDGE_FAR + HILL;
+    return { ...act, best: 1.95, keys: [...act.keys, ['boost', 1.45, 2.55]], draw(t) {
+      if (t < LIP || t > DOWN + 0.2) return act.draw(t);
+      return still + rider(mix(POSE.air, POSE.wide, between(1.4, 2.5, t, 0.22)), { ...glide(t), size: 29 });
+    } };
+  },
+  // Straight down the middle of it: up the right wall, over, down, across and up the left one.
+  pipe: () => {
+    const FLOOR = 124, R = 64, HIGH = 58, X = [122, 198], lip = FLOOR - HIGH, snow = `M-2 ${lip}H${X[0] - R}C${X[0] - R + 4} 104 ${X[0] - 30} ${FLOOR} ${X[0]} ${FLOOR}H${X[1]}C${X[1] + 30} ${FLOOR} ${X[1] + R - 4} 104 ${X[1] + R} ${lip}H322V140H-2z`;
+    const still = RIDGE_FAR + fill(SNOW, snow) + stroke('#1f66ad', 3.4, `M-2 ${lip}H${X[0] - R}M${X[1] + R} ${lip}H322`) + stroke(SHADE, 2, [0, 1, 2, 3].map((i) => `M${X[1] + R + 14 + i * 13} ${lip - 1}v${-13 - i % 2 * 3}`).join(''));
+    const wall = (k) => { const a = k * 1.45; return { x: X[1] + 63 * Math.sin(a), y: FLOOR - HIGH * (1 - Math.cos(a)) / 0.88, tilt: a }; }; // 0 the flat, 1 the lip
+    const at = (t) => {
+      if (t < 0.55) return { x: lerp(150, X[1], t / 0.55), y: FLOOR, tilt: 0 };
+      if (t < 1.3) return wall((t - 0.55) / 0.75);
+      if (t < 2.7) { const s = (t - 1.3) / 1.4, p = wall(1); return { x: p.x - 3 - 6 * Math.sin(Math.PI * s), y: p.y - 34 * 4 * s * (1 - s), tilt: p.tilt, up: Math.sin(Math.PI * s), turn: s }; }
+      if (t < 3.45) return { ...wall(1 - (t - 2.7) / 0.75), back: true };
+      return { x: lerp(X[1], 100, (t - 3.45) / 0.95), y: FLOOR, tilt: 0, back: true };
+    };
+    return {
+      long: 4.4, best: 2, keys: [['right', 0, 0.35], ['up', 0.35, 1], ['jump', 0.85, 1.3]], at: (t) => { const p = at(t); return [Math.min(p.x, 268), p.y - 14]; },
+      draw(t) {
+        const p = at(t), up = p.up || 0, turned = p.turn ? smooth(0.1, 0.9, p.turn) : p.back ? 1 : 0;
+        const pose = up ? mix(POSE.air, POSE.indy, smooth(0.35, 0.75, up)) : mix(POSE.ride, POSE.crouch, 0.35 + 0.4 * smooth(0.55, 0.8, t) * (1 - smooth(1.1, 1.3, t)));
+        return still + rider(pose, { ...p, size: 25, spin: Math.PI * turned, gaze: 1 }) + (up > 0.5 ? said(clamp(p.x - 66, 40, 230), p.y + 4, `${f1(9 * up)} m`) : '');
+      },
+    };
+  },
+  // The board they write on, filling up.
+  judges: () => ({
+    long: 5, best: 4.6, keys: [], at: () => [0, 0],
+    draw(t) {
+      const got = [23, 21, 18, 14, 15], k = got.map((g, i) => Math.round(g * smooth(0.3 + i * 0.6, 1.3 + i * 0.6, t))), names = ['Height', 'Difficulty', 'Variety', 'Landings', 'Flow'], full = [25, 25, 20, 15, 15];
+      const say = (x, y, text, colour, size, anchor = 'start') => `<text x="${x}" y="${y}" fill="${colour}" font-size="${size}" font-weight="800" text-anchor="${anchor}" font-family="var(--display)" style="font-stretch:82%">${text}</text>`;
+      return RIDGE_FAR + fill(SPRUCE, 'M22 12h276v112H22z') + fill(YELLOW, 'M34 26h84v68H34z') + say(76, 77, k.reduce((a, b) => a + b, 0), INK, 48, 'middle') + say(76, 112, 'out of 100', FAR, 13, 'middle')
+        + names.map((n, i) => say(132, 36 + i * 19.4, n, FAR, 12.5) + fill('#1c5644', `M206 ${27 + i * 19.4}h60v9h-60z`) + fill(YELLOW, `M206 ${27 + i * 19.4}h${f1(60 * k[i] / full[i])}v9H206z`) + say(290, 36 + i * 19.4, k[i], SNOW, 13, 'end')).join('');
+    },
+  }),
   switch: () => jump({ spin: -Math.PI, hold: ['right'], star: 1.75 }),
   grab: () => {
     const each = 1.35, order = ['indy', 'melon', 'mute', 'tail'];

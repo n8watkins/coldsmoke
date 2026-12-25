@@ -433,6 +433,12 @@ const PLAYLIST = {
   'Terrain park': ['sunrise', 'fall', 'open', 'couloir'],
   'Jib yard': ['couloir', 'fall', 'sunrise', 'open'],
   'The pipe': ['gully', 'open', 'gully'], // wall to wall, like the gully
+  'The deck': ['sunrise', 'fall'],
+  Superpipe: ['gully', 'couloir', 'gully', 'fall'], // the same swing, twice as wide
+  'The bowl': ['open', 'boulders', 'sunrise'],
+  'Rail garden': ['sunrise', 'couloir', 'open'],
+  'Jump line': ['fall', 'couloir', 'gully', 'sunrise'],
+  'The monster': ['climb', 'glory'],
   'Kicker line': ['couloir', 'sunrise', 'fall'],
   'The big one': ['climb', 'glory'],
   'The gap': ['climb', 'glory'],
@@ -2030,6 +2036,8 @@ class Mountain {
     const now = this.ctx.currentTime, again = now - this.grabAt < 2; this.grabAt = now;
     this.fire('glove', again ? 0.8 : 1.5, { rate: this.r.range(0.88, 1.12) * (again ? 1.2 : 1), pan: this.r.range(-0.2, 0.2) });
   }
+  // Arms wide: the jacket fills and flaps.
+  stretch() { this.fire('flag', 0.32, { rate: this.r.range(0.7, 0.85) }); }
   near({ dist = 1, side = 1, what }) {
     const now = this.ctx.currentTime, close = 1 - sat(dist / 3);
     this.nears = now - this.nearAt < 4 ? this.nears + 1 : 0; this.nearAt = now;
@@ -2106,7 +2114,7 @@ export class GameAudio {
     on('takeoff', (e, m) => m.takeoff(e));
     on('land', (e, m, b) => { this.down = e; b.land(e); this.airborne = false; });
     on('plop', (e, m) => m.plop(e));
-    on('grab', (e, m) => m.grab(e));
+    on('grab', (e, m) => m.grab(e)); on('stretch', (e, m) => m.stretch());
     on('brush', (e, m) => m.brush(e));
     on('crash', (e, m, b) => { m.crash(e); b.crash(); this.airborne = false; });
     on('respawn', (e, m, b) => b.respawn());

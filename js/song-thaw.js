@@ -100,6 +100,7 @@ export default ({ note, chord, tune, kit, list, NEVER, NODRUMS, NEED, shot, loop
       'The roots': ['glades', 'open', 'sunrise'], 'Root canal': ['couloir', 'glades', 'couloir'], Windfall: ['glades', 'fall', 'glades'], 'Close timber': ['couloir', 'glades', 'fall'], 'Breathing space': ['open', 'sunrise', 'open'],
       'The split': ['couloir', 'fall'], 'The squeeze': ['couloir', 'fall', 'couloir'], Matchsticks: ['couloir', 'fall', 'couloir'],
       'Terrain park': ['sunrise', 'fall', 'open', 'couloir'], 'Jib yard': ['fall', 'couloir', 'sunrise'], 'The pipe': ['glades', 'open', 'sunrise'], 'Kicker line': ['couloir', 'sunrise', 'fall'],
+      'The deck': ['sunrise', 'fall'], Superpipe: ['couloir', 'glades', 'fall', 'couloir'], 'The bowl': ['open', 'sunrise', 'glades'], 'Rail garden': ['sunrise', 'glades', 'open'], 'Jump line': ['fall', 'couloir', 'glades', 'sunrise'], 'The monster': ['climb', 'glory'],
       'The big one': ['climb', 'glory'], 'The gap': ['climb', 'glory'], 'Home run': ['glory'], other: ['fall', 'sunrise', 'glades', 'open', 'couloir'],
     },
     NEED: { ...NEED, reese: NEVER, arp: NEVER, brk: NEVER, choir: NEVER, hat: 0.05, kick: 0.12, snare: 0.15, rim: 0.12, ghost: 0.35, open: 0.5, ride: 0.72, shaker: 0.5, more: 0.62 },

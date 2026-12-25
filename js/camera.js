@@ -1,6 +1,7 @@
 // Two camera operators. Chase rides behind the player; Cinema shoots the title screen and the results.
 // Both return { pos, dir, up, fov, cut } and never let the lens go under the snow.
 import { clamp, sat, lerp, smooth, damp, wrapPi, rng, DEG, TAU } from './math.js';
+import { PipeCam } from './pipecam.js';
 
 const MODES = [
   { id: 'chase', back: 4.7, clear: 1.55, fov: 56, place: 0.40 },
@@ -32,7 +33,7 @@ export class Chase {
     bus.on('pop', (e) => { this.dip = 0.35 * e.power; });
     bus.on('brush', () => { this.trauma = Math.min(1, this.trauma + 0.22); });
     bus.on('respawn', () => { this.fresh = true; });
-    this.fresh = true; this.dip = 0; this.sag = 0; this.sagV = 0; this.low = this.round = this.roundV = this.idle = this.way = 0;
+    this.fresh = true; this.pipe = new PipeCam(); this.dip = 0; this.sag = 0; this.sagV = 0; this.lift = this.low = this.round = this.roundV = this.idle = this.way = 0;
   }
   setWorld(world) { this.world = world; this.fresh = true; }
   cycle() { this.mode = (this.mode + 1) % MODES.length; }
@@ -83,6 +84,7 @@ export class Chase {
       if (line < need) y += (need - line) / (1 - k);
     }
     y = Math.max(y, snow + 0.75);
+    if (world.plan.superpipe) { const y0 = P[1] + this.over + this.sag * 0.55; this.lift = Math.max(y - y0, cut ? 0 : damp(this.lift, y - y0, 5, dt)); y = y0 + this.lift; } // off a lip, what held us up is gone from one picture to the next
     cam.pos[0] = px; cam.pos[1] = y; cam.pos[2] = pz;
 
     const fov = M.fov + 13 * smooth(9, 36, v) + (R.boosting ? 6 : 0) - (flying && R.air.big ? 5 : 0);
@@ -116,6 +118,7 @@ export class Chase {
     const a = aim + wob(this.t, 1) * k, p = tilt + wob(this.t * 1.1, 2) * k, ro = this.roll + wob(this.t, 3) * r;
     aimAt(cam, a, p, ro);
     cam.fov = this.fov * DEG; cam.cut = cut;
+    if (world.plan.superpipe && this.pipe.update(cam, R, P, world, dt, cut, this.aspect)) aimAt(cam, this.pipe.yaw + wob(this.t, 1) * k, this.pipe.tilt + wob(this.t * 1.1, 2) * k, ro * (1 - this.pipe.k));
     this.fresh = false;
     return cam;
   }
@@ -228,9 +231,10 @@ export class Cinema {
     if (kind === 'fixed') {
       // Stand beside the line some way down the hill and let them ride past.
       for (let i = 0; i < 8; i++) {
-        const fd = d + v * r.range(2.2, 3.2), x = world.lineX(fd) + side * r.range(6, 13), z = -fd;
+        const fd = d + v * r.range(2.2, 3.2), pipe = plan.superpipe, x = pipe && fd > pipe.d0 && fd < pipe.end ? pipe.x0 + side * r.range(0, 4) : world.lineX(fd) + side * r.range(6, 13), z = -fd; // on the floor of a pipe, for there you see both walls
         if (!this.open(x, z, 3.5)) continue;
-        this.spot = [x, world.heightAt(x, z) + r.range(0.7, 2.2), z]; this.life = 8; return;
+        const y = world.heightAt(x, z) + r.range(0.7, 2.2); if (pipe && !this.clear(x, y, z, R.pos)) continue;
+        this.spot = [x, y, z]; this.life = 8; return;
       }
       this.kind = 'quarter';
     } else if (kind === 'stand' && !this.stand()) this.kind = 'side';
@@ -240,7 +244,8 @@ export class Cinema {
     const { cam, world } = this; let cut = false;
     this.t += dt;
     const passed = this.kind === 'fixed' && -R.pos[2] > -this.spot[2] + 16, left = this.kind === 'gate' && R.mode !== 'ready';
-    if (this.t > this.life || !this.kind || passed || left || (this.wasCrash && R.mode === 'ground')) { this.pick(R); cut = true; }
+    const pipe = world.plan.superpipe, lost = pipe && this.kind && this.t > 0.5 && (this.kind !== 'gate' && this.kind !== 'orbit') && !this.jump && !this.clear(...cam.pos, R.pos); // behind the edge of a pipe
+    if (this.t > this.life || !this.kind || passed || left || lost || (this.wasCrash && R.mode === 'ground')) { this.pick(R); cut = true; }
     this.wasCrash = R.mode === 'crash';
     const P = follow(this, R, dt, cut);
     const vh = Math.hypot(R.vel[0], R.vel[2]), want = vh > 1 ? Math.atan2(R.vel[0], -R.vel[2]) : this.yaw ?? 0;

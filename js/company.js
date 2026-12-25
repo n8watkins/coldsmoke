@@ -80,6 +80,7 @@ export class Company {
     const { world: w } = this, { plan } = w, { at } = plan, { finish, mega } = plan.marks, out = [], r = rng(plan.seed + 77);
     const busy = [...w.kickers.map((k) => [-k.z - 25, -k.z + 75 + (k.mega ? 60 : 0)]), ...w.rails.map((q) => [-q.pts[2] - 12, -q.pts[q.pts.length - 1] + 14]), ...plan.lips.map((l) => [l.d - 6, l.d + 26]), ...plan.cliffs.map((c) => [c.d - 12, c.d + 48])];
     if (plan.gap) busy.push([mega - 120, plan.gap.d1 + 60]);
+    if (plan.superpipe) { busy.push([plan.superpipe.top - 10, plan.superpipe.d1]); out.push(...plan.perches); } // nobody sits at the foot of a wall: they watch from the deck
     for (let d = 12; d < finish - 50; d += 9) {
       if (busy.some(([a, b]) => d > a && d < b)) continue;
       const W = at(plan.W, d), s = r.sign();
@@ -89,7 +90,7 @@ export class Company {
         out.push({ d, x }); break;
       }
     }
-    return out;
+    return out.sort((a, b) => a.d - b.d);
   }
   free(x, d, r) {
     const w = this.world; let ok = w.deckAt(x, -d) < 0;

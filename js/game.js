@@ -10,6 +10,7 @@ import { CONDITIONS } from './atmosphere.js';
 import { Forest } from './forest.js';
 import { Signs } from './signs.js';
 import { Props } from './props.js';
+import { Pipework } from './pipework.js';
 import { Particles } from './particles.js';
 import { Trails } from './trails.js';
 import { Rider, OUTFITS } from './rider.js';
@@ -19,6 +20,7 @@ import { Autopilot } from './autopilot.js';
 import { MEDALS } from './tricks.js';
 import { LEVELS, levelOf } from './levels.js';
 import { Goals, describeGoal, medalFor, movesIn } from './goals.js';
+import { Judges } from './judges.js';
 import { Lessons } from './lessons.js';
 import { Chase, Cinema } from './camera.js';
 import { Replay } from './replay.js';
@@ -120,7 +122,7 @@ export class Game {
     this.bests = store.get('bests', {});      // by mountain, for free rides
     this.record = store.get('levels', {});    // by level: which goals were ever reached, and the best score
     this.known = store.get('moves', []);      // moves that need no teaching any more
-    this.goals = new Goals(bus); this.lessons = new Lessons(bus);
+    this.judges = new Judges(bus); this.goals = new Goals(bus); this.lessons = new Lessons(bus);
     // ?level=night-shift opens a level, ?seed=12 any mountain, ?cond=0 to 2 any light.
     this.choose(query.has('level') ? levelOf(query.get('level')) : query.has('seed') || !ui.brief ? levelOf('free') : this.nextUp());
     audio.setVolume({ music: this.settings.music, sfx: this.settings.effects }); audio.setMuted(this.settings.muted);
@@ -205,7 +207,7 @@ export class Game {
     const quality = this.tier = this.query.get('q') || (this.settings.quality === 'auto' ? this.settings.auto || guessTier() : this.settings.quality);
     this.gov = new Governor(quality === 'low' ? 0.4 : 0.5);
     const view = this.view = new View({ quality });
-    this.forest = new Forest({ quality }); this.props = new Props({ quality }); this.signs = new Signs({ quality }); this.rider = new Rider({ quality }); this.rider.wear = this.settings.outfit;
+    this.forest = new Forest({ quality }); this.props = new Props({ quality }); this.pipework = new Pipework({ quality }); this.signs = new Signs({ quality }); this.rider = new Rider({ quality }); this.rider.wear = this.settings.outfit;
     this.trails = new Trails({ quality }); this.particles = new Particles({ quality }); this.bears = new Bears({ quality });
     this.others = new Others({ body: this.rider, trails: this.trails, particles: this.particles, quality, hidden: () => this.state === 'results' });
     this.company = new Company(this.others, { quality, wears: () => this.settings.outfit });
@@ -216,7 +218,7 @@ export class Game {
     await say(0.42, 'Building the park'); await this.props.bake(view.tex); this.signs.bake();
     await say(0.45, 'Waxing the board'); this.trails.bake(view.tex); this.particles.bake(view.tex); await this.rider.build((p) => say(0.45 + 0.1 * p, 'Waxing the board')); this.others.build();
     this.life.length = 0; await this.bears.build();
-    view.casters.push(this.rider, this.forest, this.props, this.signs, this.bears); view.solids.push(this.rider, this.bears, this.signs, this.props, this.forest); view.clouds.push(this.particles);
+    view.casters.push(this.rider, this.forest, this.props, this.pipework, this.signs, this.bears); view.solids.push(this.rider, this.bears, this.signs, this.props, this.pipework, this.forest); view.clouds.push(this.particles);
     this.life.push(this.company, this.others, this.bears); this.others.join(view); // in this order: first they move, then they are drawn
     for (const off of this.taps) off(); this.taps.length = 0;
     for (const b of [this.bus, this.demoBus]) { this.particles.connect({ on: (name, fn) => this.taps.push(b.on(name, fn)) }); this.taps.push(this.signs.connect(b)); }
@@ -240,7 +242,7 @@ export class Game {
     const field = await sculpt(plan, region, (p) => say(0.25 + 0.15 * p, 'Letting it snow'));
     const world = this.world = await buildWorld(plan, field, region, (p) => say(0.42 + 0.23 * p, 'Planting the forest'));
     await say(0.68, 'Finding the sun'); view.setWorld(plan, field, region, world.trees);
-    await say(0.85, 'Hanging the lifts'); this.forest.setWorld(world); await breathe(); this.props.setWorld(world); await breathe(); this.signs.setWorld(world);
+    await say(0.85, 'Hanging the lifts'); this.forest.setWorld(world); await breathe(); this.props.setWorld(world); this.pipework.setWorld(world); await breathe(); this.signs.setWorld(world);
     await say(0.97, 'Opening the gate');
     this.ride = new Physics(world, this.bus); this.demo = new Physics(world, this.demoBus); this.pilot = new Autopilot(world, { seed });
     this.chase.setWorld(world); this.cinema.setWorld(world); this.trails.reset(); this.R = this.demo.state;
@@ -313,6 +315,7 @@ export class Game {
     const { ride, goals, lessons, level, world } = this;
     this.audio.unlock();
     this.state = 'run'; this.R = ride.state; ride.reset(); this.pilot.reset(); this.replay.reset(); this.fresh(); this.forest.reset();
+    this.judges.start(level.judged ? world.plan : null);
     goals.set(level.goals, this.entry().done, world.plan); lessons.set(world, this.known);
     this.ui.ride(world.plan, { level: this.card(level), goals: goals.report() }); this.audio.setScene('run');
     goals.start(ride.state); lessons.start(); ride.start(); this.time = 1; this.over = 0;
@@ -530,7 +533,7 @@ export class Game {
     if (view.cond.night) {
       const v = R.speed > 1 ? R.vel : [0, -0.2, -1], h = Math.hypot(v[0], v[2]) || 1, k = this.lampDir ||= [0, -0.3, -1];
       for (let i = 0; i < 3; i++) k[i] = damp(k[i], i === 1 ? clamp(v[1] / h, -0.7, 0.2) - 0.16 : v[i] / h, 5, dt);
-      const { lamps, marks } = this.world.plan, power = lamps ? 1.4 : lerp(5.2, 2.2, smooth(marks.park - 60, marks.park + 10, R.d)); // floodlit from there on: with both, the snow burns white
+      const { lamps, superpipe, marks } = this.world.plan, power = superpipe ? 0.8 : lamps ? 1.4 : lerp(5.2, 2.2, smooth(marks.park - 60, marks.park + 10, R.d)); // floodlit from there on: with both, the snow burns white
       view.lamp = { pos: [R.pos[0] + R.n[0] * 1.55, R.pos[1] + R.n[1] * 1.55, R.pos[2] + R.n[2] * 1.55], dir: norm(k), power };
     } else view.lamp = null;
   }

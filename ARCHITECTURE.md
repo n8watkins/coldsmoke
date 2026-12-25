@@ -25,6 +25,9 @@ no per-frame garbage in hot loops, no `texture()` with implicit derivatives insi
 | `goals.js` `lessons.js` | What a level asks of you, and how First Tracks teaches the moves |
 | `course.js` | Slope profile, centreline, features, 1 m heightfield, for a seed and a level |
 | `thicket.js` | Levels made of trees: the parts of a wood, where every tree stands, and the way through |
+| `superpipe.js` `wallride.js` `pipebot.js` | The superpipe: its shape, exact at every point; riding it, a part of `Physics`; how the bot rides it |
+| `finals.js` | The line of jumps of a slopestyle final, each built from the speed its run-in gives |
+| `judges.js` | Marks out of 100, worked out from the events of the ride |
 | `region.js` | 16 km of mountains around the run (GPU, read back) |
 | `world.js` | Kicker surfaces, rail lines, tree and rock placement, collision queries |
 | `physics.js` `tricks.js` `autopilot.js` | The ride, scoring, and a bot that rides it |
@@ -33,12 +36,14 @@ no per-frame garbage in hot loops, no `texture()` with implicit derivatives insi
 | `bears.js` `bear.js` `bearpose.js` | Bears: where they live and what they make of you; body and coat; skeleton, gaits and poses |
 | `others.js` `company.js` | Everybody else on the hill: drawing them, whoever steers them; and the ones the computer steers |
 | `forest.js` `props.js` `signs.js` `particles.js` `trails.js` | Trees, man-made things, gates and signs, spray, tracks in the snow |
+| `pipework.js` `dress.js` | What the superpipe looks like; flags, nets, tents, crowd, height poles and the judges' stand of a competition |
 | `shading.js` `atmosphere.js` `terrain.js` `shadows.js` `post.js` | Lighting, sky, snow, shadows, final image |
 | `camera.js` | `Chase` follows the rider; `Cinema` picks shots for the title, the replay and the photo |
+| `pipecam.js` | The camera inside a superpipe, handed to and from by `Chase` |
 | `replay.js` | Keeps the biggest air of the run and plays it back |
 | `game.js` `main.js` | Loading, screens, the frame loop, the resolution governor |
 | `hud.js` `plates.js` `runmap.js` `ui.css` | Everything on top of the canvas; whatever is painted on its boards; the map in the briefing, drawn from the course itself |
-| `moves.js` `input.js` | The sixteen moves and how to do them; keyboard, gamepad, touch |
+| `moves.js` `input.js` | The moves and how to do them; keyboard, gamepad, touch |
 | `audio.js` | Music and sound, all synthesised: the band, the desk, the first station's song |
 | `stations.js` `song-*.js` | The radio: which stations there are, and a song for each |
 | `radio.js` `dial.js` `strings.js` | The hiss between stations and the player's own files; choosing on the screen; plucked strings for the songs |
@@ -162,7 +167,7 @@ Screens: `title` (choose a level) -> `brief` (what it asks, with the map of the 
   chances to do the move.
 - `plan.level` is the level's id. `plan.gap` is `null` on a run without the crevasse, and `plan.village` may be empty. `plan.marks` always has every key: where a
   level has no such part, its two marks sit at the same place.
-- `plan.lamps`, if a level has it, is where its floodlights stand: `[{ d, u, to? }]`, each looking at `to` (`{ d, u }`) or across the run.
+- `plan.lamps`, if a level has it, is where its floodlights stand: `[{ d, u, to?, h?, power?, hue? }]`, each looking at `to` (`{ d, u }`) or across the run.
 
 ### What it adds to `R` and the events
 
@@ -200,6 +205,33 @@ speed, and paws stay where they were put. `dev/bear.html?show=all` shows every p
 | --- | --- |
 | `bear` | `what`, `x, y, z`, `size`, `cub`, `dist` and `pan` (-1..1) from the rider. `what`: `'snort'` has seen you, `'roar'`, `'chase'` is after you, `'growl'`, `'away'` gave up (`points`), `'caught'` (`by` `'chase'` or `'shove'` when the bear came to you: the crash follows at once), `'sniff'`, `'over'` jumped over (`points`), `'paw'` one footfall (`strength`; the object is reused, do not keep it) |
 | `trick` | `kind` `'bear'`: "Outran a bear", "Bear hop", "Cub hop" |
+
+## Competitions (`superpipe.js`, `finals.js`, `judges.js`)
+
+Two levels: Fifty Feet, a superpipe with walls of 15.24 m, and Finals Day, rails and five jumps that grow to five seconds of air. `judged: true` in `levels.js` brings the judges.
+
+- **The pipe is not in the snow map**, whose 1 m squares cannot hold a wall of 83 degrees. `plan.superpipe` (`makePipe`) is an exact surface: `probe(x, y, z, out)` gives
+  distance, normal, arc length and the way to the lip, `heightAt(x, z)` the height, or `undefined` outside. `world.terrainAt` asks it first, and so do `heightAt` and `normalAt`. The map dives below it.
+  Middle and fall are constant along the pipe; the bowl, half way down, is a stretch where the walls stand further apart.
+- `physics.pipe` (`WallRide`) is `null` on every other level, and every hook of it in `physics.js` is behind that. In the pipe the direction of travel is an angle on the snow (`R.pipe.lean`:
+  0 down the pipe, + towards the right wall). Speed comes from pumping (forward through the bend), from the lip (letting go of the jump) and from boost; steering alone is good for about four metres over the lip.
+  A jump let go of anywhere on the way up a wall waits for the lip; close to it, it is a perfect one.
+  Over the lip, `aim()` bends the flight so that it always ends on the wall it left. Nothing ever carries you across or onto the deck.
+- **The brake** in the pipe: on a wall it lets you slide down at 2.7 m/s, on the flat it is the ordinary brake of the ordinary ride, and stops you.
+- `R.pipe`: `{ on, flying, side, steep, high, room, up, over, hits, best, lean, now }`: on the pipe's snow; in the air above it; which wall; its angle here; how far up it, 0 to 1; metres of
+  snow to the lip and the speed one would have there; metres above the lip (centre of mass); hits in a row; the best of them.
+- `plan.jumps`: `[{ d0, d, v, air, up, table, far, w }]` of a slopestyle line: start and lip of the ramp, speed at the lip, seconds of air, steepness of the lip in degrees, from the lip to the end of the table and of the landing in metres, width. A ramp is worked out from the speed of its run-in.
+  On a course that has them, landings take `RIDE.built` m/s more than elsewhere before they are sketchy.
+- `plan.perches`: `[{ d, x }]`, where the company sits and waits on the deck. The racer rides it like the bot; the learner makes small hits and spends long spells up there, watching.
+- Judges: five parts that add up to 100 (`PANEL`), what it takes for full marks in `FULL`, four marks off for a fall. They hear events and nothing else, so anybody's ride can be judged.
+- Goal kinds for all of this in `goals.js`: `over` (m), `hits`, `jumps`, `aloft` (s), `mark`.
+
+| Event | Data |
+| --- | --- |
+| `hit` | `over` m above the lip, `side`, `n` in a row, `air`, `quality`. Comes just before `land` |
+| `land`, `trick` | also `wall`: the side of the pipe it happened on, or 0; `trick` also `height`, `spun` (whole turns, exact), `wide` (stretched out) |
+| `stretch` | the rider spreads arms and legs: boost, pressed in the air |
+| `marks` | `parts [{ id, name, of, got }], off, total`, whenever they change; the same on `finish` as `marks` |
 
 ## Levels made of trees (`thicket.js`)
 

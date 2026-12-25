@@ -119,7 +119,9 @@ cards.forEach((c, i) => { c.n = i + 1; });
 const conditions = [{ id: 'dawn', name: 'First light' }, { id: 'bluebird', name: 'Bluebird' }, { id: 'aurora', name: 'Northern lights' }];
 const title = { levels: cards, level: (cards.find((c) => c.medal !== 'gold') || cards.at(-1)).id, settings: { quality: 'auto', music: 0.6, effects: 0.85, muted: false } };
 const brief = (id = level.id, more = {}) => { const card = cards.find((c) => c.id === id); return { level: card, goals: card.goals, plan: null, conditions, condition: card.light || cond, mountain: q.get('name') || mountainName(levelOf(id).seed || seed), seed: levelOf(id).seed || seed, best: card.best, ...more }; };
+const marks = (off = 4) => { const parts = [['Height', 25, 21], ['Difficulty', 25, 19], ['Variety', 20, 16], ['Landings', 15, 12], ['Flow', 15, 13]].map(([name, of, got]) => ({ name, of, got })); return { parts, off, total: parts.reduce((s, p) => s + p.got, 0) - off }; };
 const results = {
+  ...(level.judged && { marks: marks(), over: plan.superpipe ? 12.7 : 0 }),
   score: +(q.get('score') || 28450), time: 151.4, topSpeed: 31.2, bigAir: 2.84, bigHeight: 14.2, medal: q.get('medal') ?? 'silver', nears: 17, crashes: 1, bestTrick: { name: q.get('trick') || 'Backside rodeo 720 nose-boned indy', points: 3260 },
   tricks: [...TRICKS, ...TRICKS.slice(0, 4), ['Tail grab', '', 210], ['Straight air', '', 160], ['Frontside 180', '', 180], ['Switch backside 360 mute', '', 1030], ['Tamedog', '', 900]].map(([name, , points]) => ({ name, points })),
 };
@@ -148,6 +150,7 @@ const STATES = {
   long() { bus.emit('land', { quality: 'perfect', air: 2.84, height: 14.2 }); trick(4); R.combo.timer = 0.8; },
   chain() { for (const i of [5, 1, 3, 0]) { trick(i); run(0.02); settle(); } R.combo.timer = 0.6; run(1.6); settle(); },
   busy() { STATES.chain(); bus.emit('land', { quality: 'perfect', air: 2.84, height: 14.2 }); trick(4); bus.emit('near', { what: 'tree', dist: 0.42, side: 1, points: 135 }); bus.emit('near', { what: 'tree', dist: 1.1, side: -1, points: 60 }); bus.emit('near', { what: 'rock', dist: 0.7, side: -1, points: 85 }); bus.emit('zone', { name: 'Terrain park' }); bus.emit('boostReady'); R.boost = 1; },
+  lip() { R.air.apex = 9.4; R.pipe = { on: false, flying: true, over: 9.4, side: 1, hits: 5, best: 10.2 }; STATES.air(); R.height = 24; R.boosting = q.has('wide'); run(0.02); settle(); },
   air() { Object.assign(R, { mode: 'air', height: 11 }); Object.assign(R.air, { t: 1.4, eta: 1.2, big: true }); run(0.02); settle(); R.air.t = 1.8; },
   pop() { bus.emit('pop', { power: 1, perfect: true }); },
   near() { bus.emit('near', { what: 'tree', dist: 0.42, side: 1, points: 135 }); bus.emit('near', { what: 'rock', dist: 0.7, side: -1, points: 85 }); },

@@ -13,6 +13,7 @@ const REPEAT = 0.5;                         // the same trick again inside one c
 const GATE = { first: 20, more: 3, most: 50, step: 0.1, boost: 0.03, keep: 0.85 };
 const LINE = { gate: 25, most: 300 };       // a whole string without a miss, by its length
 const BEAR = { near: [240, 80], within: 3, fled: 600, leapt: 1000, cub: 400 }; // points, for passing one this close, for getting away and for clearing it
+const OVER = 34, OVER_POWER = 1.2;          // points for metres over the lip of a pipe, where height is what it is all about
 const COMBO_TIME = 2.4;                     // seconds of plain riding before the combo banks
 const MAX_MULT = 10;
 const GRAB_MIN = 0.22;                      // a grab shorter than this was a fumble
@@ -27,10 +28,13 @@ const GRABS = {
   tail: { name: 'tail', solo: 'Tail grab', tweak: 'tail', how: 'back hand on the tail' },
   nose: { name: 'nose', solo: 'Nose grab', tweak: 'nose', how: 'front hand on the nose' },
 };
-const SOLO = { 'nose-boned indy': 'Nose-boned indy', method: 'Method', japan: 'Japan air' };
+// The one move that holds on to nothing: arms wide and legs long. It is kept like a grab, but it is no grab to goals and lessons.
+const WIDE = 'eagle';
+GRABS[WIDE] = { name: 'eagle', solo: 'Spread eagle', tweak: 'soaring eagle', how: 'stretched out, arms wide' };
+const SOLO = { 'nose-boned indy': 'Nose-boned indy', method: 'Method', japan: 'Japan air', 'soaring eagle': 'Soaring eagle' };
 const HOW = {
   method: 'heel edge pulled up behind the back', japan: 'toe edge, knees tucked, back arched',
-  'nose-boned indy': 'toe edge, front leg straight',
+  'nose-boned indy': 'toe edge, front leg straight', 'soaring eagle': 'stretched out, arms wide, for ages',
 };
 const RAILS = { rail: 'rail', box: 'box', kink: 'kinked rail', rainbow: 'rainbow box', log: 'log' };
 const STYLES = {
@@ -48,13 +52,18 @@ const turns = (half) => { // half turns to plain words
   return half & 1 ? `${COUNT[w] ?? w} and a half spins` : `${COUNT[w] ?? w} full spins`;
 };
 
-// flips: signed whole flips (+ front). half: half turns landed. dir: +1 clockwise from above.
-export function describe({ flips = 0, half = 0, dir = 1, isSwitch = false, grab = null, air = 0 }) {
+// flips: signed whole flips (+ front). half: half turns landed. dir: +1 clockwise from above. wall: -1 or 1 off the left or right wall of a
+// pipe. The half turn that a wall gives everybody is not in there. Turning against it, up the pipe, has a name of its own.
+export function describe({ flips = 0, half = 0, dir = 1, isSwitch = false, grab = null, air = 0, wall = 0 }) {
   const n = Math.abs(flips), total = half * 180 + n * 360;
   // Frontside opens the chest downhill first. For a regular rider that is spinning left; riding switch mirrors it.
   const side = (dir < 0) !== isSwitch ? 'frontside' : 'backside';
   let name = '', detail = '';
-  if (n === 0 && half > 0) {
+  if (wall && n === 0 && half === 1 && dir === wall) {
+    name = 'air to fakie'; detail = 'up one way, down the same way, tail first';
+  } else if (wall && n === 0 && half > 1 && dir === wall) {
+    name = `alley-oop ${total}`; detail = `${turns(half)}, turning up the hill`;
+  } else if (n === 0 && half > 0) {
     name = `${side} ${total}`;
     detail = `${turns(half)} to the ${dir > 0 ? 'right' : 'left'}`;
   } else if (n > 0) {
@@ -62,7 +71,7 @@ export function describe({ flips = 0, half = 0, dir = 1, isSwitch = false, grab 
     detail = n === 1 ? flip : `${COUNT[n]} ${flip}s`;
     if (half > 0) detail += ` with ${/^(half|full)/.test(turns(half)) ? 'a ' : ''}${turns(half)}`;
     if (half === 0) name = `${MANY[n] ?? n + 'x '}${flips > 0 ? 'tamedog' : 'wildcat'}`.toLowerCase();
-    else if (n === 1) name = `${side} ${flips > 0 ? 'misty' : 'rodeo'} ${total}`;
+    else if (n === 1) name = `${side} ${flips > 0 ? 'misty' : half < 2 ? 'rodeo' : 'cork'} ${total}`;
     else name = `${MANY[n] ?? n + 'x '}cork ${total}`.toLowerCase();
   }
   if (grab) {
@@ -70,6 +79,7 @@ export function describe({ flips = 0, half = 0, dir = 1, isSwitch = false, grab 
     if (name) { name += ` ${grab.name}`; detail += `, ${how}`; }
     else { name = SOLO[grab.name] ?? GRABS[grab.id]?.solo ?? cap(grab.name); detail = how; }
   }
+  if (!name && wall) { name = `${(wall > 0) !== isSwitch ? 'frontside' : 'backside'} air`; detail = `${air.toFixed(1)} seconds up over the lip`; }
   if (!name) { name = 'Straight air'; detail = `${air.toFixed(1)} seconds of nothing but sky`; }
   if (isSwitch) name = `Switch ${name[0].toLowerCase()}${name.slice(1)}`;
   return { name: cap(name), detail, total };
@@ -86,7 +96,7 @@ export class Tricks {
     this.grabs = [];          // finished grabs this air: { id, name, t, tweak }
     this.live = false;        // a combo is running
     this.streak = 0;          // gates in a row
-    this.stats = { topSpeed: 0, bigAir: 0, bigHeight: 0, bestTrick: null, tricks: [], nears: 0, gates: 0, crashes: 0 };
+    this.stats = { topSpeed: 0, bigAir: 0, bigHeight: 0, bestTrick: null, over: 0, tricks: [], nears: 0, gates: 0, crashes: 0 };
   }
 
   // Called every step with seconds elapsed. Only plain riding lets a combo run out.
@@ -108,10 +118,11 @@ export class Tricks {
     let g = air.grab;
     if (g && g.want !== want) { this.letGo(); g = null; }
     if (!want || !GRABS[want]) return;
+    const news = want === WIDE ? 'stretch' : 'grab';
     if (!g) {
       const id = want === 'tail' && forward ? 'nose' : want;
       air.grab = { id, name: GRABS[id].name, t: 0, tweak: 0, want };
-      this.bus.emit('grab', { id, name: GRABS[id].name });
+      this.bus.emit(news, { id, name: GRABS[id].name });
       return;
     }
     g.t += dt;
@@ -124,7 +135,7 @@ export class Tricks {
     const G = GRABS[want];
     if (was < 0.5 && g.tweak >= 0.5 && want !== 'tail') {
       g.name = G.tweak; g.id = G.tweakId ?? g.id;
-      this.bus.emit('grab', { id: g.id, name: g.name });
+      this.bus.emit(news, { id: g.id, name: g.name });
     }
   }
   letGo() {
@@ -136,12 +147,13 @@ export class Tricks {
   // Has a grab been held long enough to count, now or earlier in this air?
   get grabbed() { return this.grabs.length > 0 || (this.R.air.grab?.t ?? 0) >= GRAB_MIN; }
 
-  // quality: 'perfect' | 'clean' | 'sketchy'. wasSwitch: stance at take-off.
-  land({ quality, air, height, wasSwitch, minor }) {
+  // quality: 'perfect' | 'clean' | 'sketchy'. wasSwitch: stance at take-off. wall: see describe(); height is over the lip then.
+  land({ quality, air, height, wasSwitch, minor, wall = 0 }) {
     const { R, stats } = this;
     this.letGo();
     if (air > stats.bigAir) stats.bigAir = air;
     if (height > stats.bigHeight) stats.bigHeight = height;
+    if (wall && height > stats.over) stats.over = height;
     const flips = Math.round(R.air.flip / TAU), half = Math.round(Math.abs(R.air.spin) / Math.PI);
     let grab = null, held = 0, pts = 0;
     for (const g of this.grabs) {
@@ -149,16 +161,17 @@ export class Tricks {
       if (g.t > held) { held = g.t; grab = g; }
     }
     const spun = half * 0.5 + Math.abs(flips);
-    if (!spun && !grab && (air < 1.3 || minor)) return null;
+    if (!spun && !grab && (air < (wall ? 1 : 1.3) || minor)) return null;
 
-    const { name, detail, total } = describe({ flips, half, dir: R.air.spin >= 0 ? 1 : -1, isSwitch: wasSwitch, grab, air });
+    const { name, detail, total } = describe({ flips, half, dir: R.air.spin >= 0 ? 1 : -1, isSwitch: wasSwitch, grab, air, wall });
     pts += SPIN_POINTS * Math.pow(total / 180, SPIN_POWER) * (1 + FLIP_BONUS * Math.abs(flips));
     pts += 70 * Math.pow(Math.max(0, air - 0.5), 1.25);
+    if (wall) pts += OVER * Math.pow(Math.max(0, height), OVER_POWER);
     pts *= LANDING[quality] * (wasSwitch ? SWITCH_BONUS : 1);
     const fresh = this.fresh(name);
     pts = Math.round(pts * fresh / 10) * 10;
     this.score(name, pts, fresh < 1 ? 0.5 : spun >= 2 ? 2 : spun || grab ? 1 : 0.5);
-    this.bus.emit('trick', { name, points: pts, detail, air, flips, half, grab: grab?.id ?? null, isSwitch: wasSwitch, kind: 'air' });
+    this.bus.emit('trick', { name, points: pts, detail, air, flips, half, grab: this.grabs.find((g) => g.id !== WIDE)?.id ?? null, wide: this.grabs.some((g) => g.id === WIDE), isSwitch: wasSwitch, kind: 'air', quality, wall, height, spun });
     return { name, points: pts, detail };
   }
 
@@ -258,7 +271,7 @@ export class Tricks {
     this.bank();
     const s = R.score;
     return {
-      score: s, time: R.time, topSpeed: stats.topSpeed, bigAir: stats.bigAir, bigHeight: stats.bigHeight,
+      score: s, time: R.time, topSpeed: stats.topSpeed, bigAir: stats.bigAir, bigHeight: stats.bigHeight, over: stats.over,
       bestTrick: stats.bestTrick, tricks: stats.tricks.slice().sort((a, b) => b.points - a.points),
       nears: stats.nears, gates: stats.gates, crashes: stats.crashes,
       medal: s >= MEDALS.gold ? 'gold' : s >= MEDALS.silver ? 'silver' : s >= MEDALS.bronze ? 'bronze' : null,

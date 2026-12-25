@@ -98,10 +98,10 @@ if (part === 'ride') {
     must(new Set(seen).size === seen.length && !seen.some((s) => taken.includes(s)), `mountains ${seen.join(', ')}`); return `mountains ${seen.join(', ')}`;
   });
   await check('Free Ride: New mountain raises a different one', async () => { const was = await G((g) => [g.seed, g.mountain]); await click('New mountain'); await page.waitForFunction((s) => window.__g.seed !== s && window.__g.state === 'brief' && window.__g.ready && !window.__g.busy, was[0], { timeout: 90000 }); return picture(); });
-  // Everything you may want to press has to be on the screen, whatever its shape.
+  // Everything you may want to press has to be on the screen, whatever its shape. The list of levels scrolls.
   const sizes = async (names) => { const seen = []; for (const [w, h] of [[390, 844], [844, 390], [360, 640], [960, 540]]) {
     await page.setViewportSize({ width: w, height: h }); await page.waitForFunction(([a, b]) => window.__g.w === a && window.__g.h === b, [w, h]); await page.waitForTimeout(900);
-    for (const name of names) { must(await button(name).isVisible(), `no ${name} button at ${w}x${h}`); const b = await button(name).boundingBox(); must(b.x >= 0 && b.y >= 0 && b.x + b.width <= w + 1 && b.y + b.height <= h + 1, `${name} is off the screen at ${w}x${h}: ${JSON.stringify(b)}`); }
+    for (const name of names) { must(await button(name).isVisible(), `no ${name} button at ${w}x${h}`); await button(name).scrollIntoViewIfNeeded(); const b = await button(name).boundingBox(); must(b.x >= 0 && b.y >= 0 && b.x + b.width <= w + 1 && b.y + b.height <= h + 1, `${name} is off the screen at ${w}x${h}: ${JSON.stringify(b)}`); }
     seen.push(`${w}x${h}`); } return seen.join(', '); };
   await check('the briefing on a phone, upright and on its side', () => sizes(['Drop in', 'All levels', 'New mountain']));
   await check('all levels on a phone, upright and on its side', async () => { await click('All levels'); await until((g) => g.state === 'title'); return sizes(LEVELS.map((l) => l.name)); });

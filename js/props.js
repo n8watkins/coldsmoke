@@ -4,6 +4,7 @@
 //   Snow works and glacier ice are built per world, because they have to fit the snow to the centimetre.
 //   Man-made things are modelled once as prototypes, get baked ambient occlusion, and are merged into one static mesh.
 //   Rocks, chairs and people are instanced.
+import { dressFinals } from './dress.js';
 import { gl, caps, Program, Tex, Mesh, DynBuffer, FRAME_GLSL } from './gl.js';
 import { SHADE_GLSL, SHADOW_FS, shared } from './shading.js';
 import { DEPTH_GLSL } from './post.js';
@@ -1191,7 +1192,7 @@ function buildPiste(G, S, world, Q) {
     const b = s * (K.w / 2 + 2.1), x = K.x + K.fx * a - K.fz * b, z = K.z + K.fz * a + K.fx * b, y = T(x, z); S.obj(() => bank(S, T, x, z, () => 0.05, () => 0.2, 0.5, 9)); G.obj(() => feather(G, [PRINT.flagA, PRINT.flagC, PRINT.flagB][k], 7.6 - k * 0.5, 1.5, 0.12, [x, y, z]));
   });
   // Floodlights: where the level asks for them, each looking at `to` or else across the run, or first on one side and then on the other.
-  if (plan.lamps) for (const { d, u, to = { d: d + 3, u: 0 } } of plan.lamps) { const x = cx(d) + u; mast(G, S, T, x, -d, Math.atan2(cx(to.d) + to.u - x, d - to.d), 11, 72, 3.4, Q); } // close by, so less bright
+  if (plan.lamps) for (const { d, u, to = { d: d + 3, u: 0 }, h = 11, power = 3.4, hue } of plan.lamps) { const x = cx(d) + u; mast(G, S, T, x, -d, Math.atan2(cx(to.d) + to.u - x, d - to.d), h, 72, power, Q, hue); } // close by, so less bright
   else for (let d = m.park - 8, k = 0; d < m.finish - 90; d += Q.low ? 120 : 82, k++) for (let t = 0; t < 8; t++) {
     const s = k & 1 ? 1 : -1, e = d + t * 4, x = cx(e) + s * (at(plan.W, e) + 1.2), z = -e; if (abs(x - lift.at(e)) < 5 || (gap && e > gap.d0 - 8 && e < gap.d1 + 8)) continue; let ok = true; world.treesNear(x, z, 2.5, () => { ok = false; }); if (!ok) continue;
     mast(G, S, T, x, z, Math.atan2(-s, -0.12), 11, 72, 5.5, Q); break;
@@ -1436,14 +1437,14 @@ function lampMesh(list) {
   const mesh = new Mesh({ mode: gl.TRIANGLE_STRIP, count: 4, attrs: [0, 16, 32].map((offset, loc) => ({ loc, size: 4, buffer, stride: 48, offset, div: 1 })) }); mesh.buffers.push(buffer); mesh.lamps = list.length / 12; return mesh;
 }
 // Floodlights on a pole, so the park can be ridden at night. yaw: which way they look.
-function mast(G, S, T, x, z, yaw, h, reach, power, Q) {
+function mast(G, S, T, x, z, yaw, h, reach, power, Q, hue = FLOOD) {
   const y = T(x, z); S.obj(() => bank(S, T, x, z, () => 0.14, () => 0.3, 0.7, 9));
   G.obj(() => G.at([x, y, z], yaw, () => {
     G.pen(M.STEEL, C.zinc, 0.5).thin(0.06); G.cyl([0, -0.8, 0], [0, h, 0], 0.12, 0.065, Q.low ? 6 : 10, 2); G.pen(M.PAINT, C.yellow, 0.6); G.cyl([0, 0.3, 0], [0, 1.9, 0], 0.17, 0.17, Q.low ? 6 : 12, 2);
     G.pen(M.STEEL, C.zinc, 0.5, 1); G.box(0, h - 0.05, 0.02, 2.1, 0.09, 0.09, 0.01);
     for (const s of [-1, 0, 1]) G.at([s * 0.78, h + 0.12, 0.12], [s * 0.34, 0.42, 0], () => { G.pen(M.PAINT, 0x23282c, 0.5, 0.9); G.box(0, 0, 0, 0.56, 0.40, 0.18, 0.02); G.pen(M.LAMP, 0xffe2b8, 0.05); G.box(0, 0, 0.094, 0.48, 0.32, 0.02, 0); });
     G.close(() => { G.pillow(0, h, 0.02, 2.0, 0.09, 0.09, 11, 4); G.pen(M.STEEL, C.zinc, 0.5).thin(0.012); for (let k = 0; k < 12; k++) G.tube([[-0.19, 2.6 + k * 0.42, 0], [0.19, 2.6 + k * 0.42, 0]], 0.012, 4, 3); });
-    G.lamp([0, h + 0.1, 0.4], reach, power, { hue: FLOOD, haze: 0.006, dir: [0, -0.46, 1], cone: 0.05 });
+    G.lamp([0, h + 0.1, 0.4], reach, power, { hue, haze: 0.006, dir: [0, -0.46, 1], cone: 0.05 });
   }));
 }
 
@@ -1907,6 +1908,7 @@ export class Props {
     buildStart(G, S, world, Q, crowd);
     buildLift(G, S, world, line, Q, crowd);
     buildFinish(G, S, world, Q, crowd);
+    if (world.plan.superpipe || world.plan.jumps) dressFinals({ G, S, M, C, PRINT, feather, netting, bank, tent }, world, Q, crowd);
     this.homes = buildVillage(G, S, world, Q);
     lampPosts(G, S, world, Q);
     rockBanks(S, world, this.kinds, Q);

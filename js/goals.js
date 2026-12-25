@@ -71,6 +71,30 @@ const KINDS = {
     text: () => 'Clear the crevasse', short: () => 'Crevasse', tip: () => 'Take the big ramp in the middle: it carries you across.', move: 'jump',
     hear: (s, name, e, R, g, plan) => (name === 'land' && plan?.gap && s.up < plan.gap.d0 && R.d > plan.gap.d1 - 3 ? 1 : undefined),
   },
+  // For the pipe: a hit is an air over the lip and back down the same wall. A stop or a fall ends the row (wallride.js counts it).
+  over: {
+    text: (g) => `Go ${g.m} m over the lip`, short: () => 'Over the lip', tip: () => 'Tuck through the bend at the foot of the wall, let go at the lip.', move: 'pipe', unit: 'm',
+    of: (g) => g.m, hear: (s, name, e) => (name === 'hit' ? Math.max(s.at, e.over) : undefined),
+  },
+  hits: {
+    text: (g) => `${cap(COUNT[g.n] || String(g.n))} hits in a row`, short: () => 'Hits in a row', tip: () => 'From wall to wall, over the lip each time, without a fall.', move: 'pipe',
+    of: (g) => g.n, hear: (s, name, e) => (name === 'hit' ? e.n : ['crash', 'respawn'].includes(name) ? 0 : undefined),
+  },
+  jumps: {
+    text: (g) => `Land all ${COUNT[g.n]} jumps`, short: () => 'Jumps', tip: () => 'Go over the ramps, not round them. A fall and you start again.', move: 'jump',
+    of: (g) => g.n, hear: (s, name, e) => (name === 'land' && (e.off === 'kicker' || e.off === 'mega') ? s.at + 1 : name === 'crash' ? 0 : undefined),
+  },
+  aloft: {
+    text: (g) => `Fly for ${COUNT[g.s] || g.s} seconds`, short: (g) => `${g.s} s air`, tip: () => 'Tuck down the run-in. Let go of everything right at the edge.', move: 'jump',
+    hear: (s, name, e, R, g) => (name === 'land' && e.air >= g.s ? 1 : undefined),
+  },
+  // The judges (judges.js) give marks out of 100: 25 for height, 25 for how hard your tricks are, 20 for showing different things, 15 for
+  // clean landings and 15 for a long row without a fall. Every fall costs four. It counts as it stands at the finish line, so until then it is only
+  // ever nearly reached.
+  mark: {
+    text: (g) => `Get ${g.n} marks out of 100`, short: () => 'Marks', tip: () => 'High, hard, clean, and never the same trick twice.', move: 'judges', unit: 'marks',
+    of: (g) => g.n, hear(s, name, e, R, g) { if (name === 'marks') { s.best = 0; return Math.min(e.total, g.n - 1); } if (name === 'finish' && e.marks) { s.best = 0; return e.marks.total; } return undefined; },
+  },
   speed: {
     text: (g) => `Reach ${g.kmh} km/h`, short: () => 'Top speed', tip: () => 'Tuck, boost, and stay off the edges.', move: 'tuck', unit: 'km/h',
     of: (g) => g.kmh, look: (s, R) => (R.mode === 'crash' ? undefined : Math.max(s.at, R.speed * 3.6)),
@@ -114,7 +138,7 @@ export class Goals {
     const { s } = g;
     if (at !== undefined) { s.at = Math.min(at, g.of); s.best = Math.max(s.best, s.at); }
     // Report steps a reader can follow: every one of a count, whole seconds, every 5 km/h.
-    const shown = g.unit === 's' ? Math.floor(s.used) : g.unit === 'km/h' ? Math.floor(s.at / 5) * 5 : s.at;
+    const shown = g.unit === 's' ? Math.floor(s.used) : g.unit === 'km/h' ? Math.floor(s.at / 5) * 5 : g.unit === 'm' ? Math.floor(s.at) : s.at;
     const now = s.at >= g.of && !g.reached, news = now || shown !== g.shown || s.lost !== g.over;
     if (now) g.reached = true;
     g.shown = shown; g.over = s.lost;

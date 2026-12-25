@@ -11,7 +11,7 @@ the mountains, trees, rider, snow, music and every sound are made in code while 
 
 ## The levels
 
-Eight runs, and all of them are open from the start. Each has three goals: reach one for bronze, two for silver, all three for gold.
+Ten runs, and all of them are open from the start. Each has three goals: reach one for bronze, two for silver, all three for gold.
 
 | | | |
 | --- | --- | --- |
@@ -19,8 +19,10 @@ Eight runs, and all of them are open from the start. Each has three goals: reach
 | **Old Growth** | Gates through tight trees | A forest at dawn, a creek to ride in, fallen trunks to slide along |
 | **Elbow Room** | No gates, just trees. Pick your own way | Big timber at dawn: it starts wide open and closes in, with roots to bank off and fallen trunks to jump or slide |
 | **Night Shift** | Jumps and rails under the lights | A park at night: rails, a halfpipe, a line of kickers and three seconds in the air off the big one |
+| **Finals Day** | Rails, then five jumps, each bigger than the last | A slopestyle course with a crowd, flags and judges. The last jump is good for five seconds in the air |
 | **The Needle** | Straight down, four cliffs to drop | A couloir that gets steeper and narrower until it is eight metres wide |
 | **No Elbow Room** | Steep, and the trees close in | Black timber: a zigzag, a split round a rock, a squeeze, a gully between the roots. Ride it without the brake if you can |
+| **Fifty Feet** | A pipe with walls fifty feet high | A superpipe at night under the lamps, 600 metres of it. Go from wall to wall and let them throw you |
 | **Top to Bottom** | The whole mountain, crevasse and all | 3.4 km from a summit above the clouds to a village in the valley |
 | **Free Ride** | A new mountain every time | Every seed is a different mountain with its own name, at first light, on a bluebird day or under the northern lights |
 
@@ -29,6 +31,10 @@ crash and they are gone. The biggest jump of every run is played back at the end
 
 You share the hill with two or three others, each with a pace and a nerve of their own. Some fly past you and some you catch up, some fall and get up
 again, and some sit beside the run and wave as you go by. Give them room: run into one at speed and you both go down.
+
+On Finals Day and Fifty Feet the judges are watching. They give up to 100 marks, for height, difficulty, variety, landings and flow, and show how they
+came by them at the end. In the pipe, steer at a wall and it sends you back down the same one. Hold forward through the bend to pump, let go of jump at
+the blue edge and boost on the way up, and you go higher over the lip each time: the best of it is more than twelve metres.
 
 Bears live in the big woods, on Old Growth, both Elbow Rooms, Top to Bottom and Free Ride. Most of them only look up. Some rear and roar, and one or two
 run after you: keep your speed and they give up, which is worth a good few points. Slow down and they bowl you over. Pass close, jump clean over one if
@@ -44,7 +50,7 @@ you dare, and keep away from the cubs. If you sit down for long enough, one may 
 | Brake; keep holding to stop, then to sit or kneel | Down or S | Left stick back |
 | Jump: hold to crouch, let go to pop | Space | A |
 | Grab: indy, melon, mute, tail | Z X C V or J K L I | X RB B Y |
-| Boost | Shift | RT |
+| Boost; in the air, press it again to stretch out | Shift | RT |
 | Camera, reset, pause | Q, R, Esc | LB, Back, Start |
 | How to do every move | H | |
 | Next radio station | T | R3 |

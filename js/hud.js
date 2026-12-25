@@ -157,13 +157,15 @@ const asks = (goals) => goals.map((g, i) => (i < goals.length - 1 && goals.every
 function stands({ short, unit, of, at = 0, done, lost }) {
   if (done || lost) return [short, lost ? 'Next time' : ''];
   if (unit === 's') return [short, `${clock(Math.max(0, of - at))} left`];
-  return [short, unit === 'count' && of === 1 ? '' : `${num(at)}/${num(of)}${unit === 'km/h' ? ' km/h' : ''}`];
+  return [short, unit === 'count' && of === 1 ? '' : `${num(at)}/${num(of)}${unit === 'km/h' ? ' km/h' : unit === 'm' ? ' m' : ''}`];
 }
 // And once the run is over: what was missing.
 function missed({ unit, of, at = 0, lost, fault }, r) {
   if (unit === 'points') return `${num(of - Math.min(r.score, of))} to go`;
   if (unit === 's') { const over = Math.max(1, Math.ceil(r.time - of)); return `${over < 60 ? `${over} s` : clock(over)} too slow`; }
   if (unit === 'km/h') return `${num(at)} km/h`;
+  if (unit === 'm') return `${at.toFixed(1)} m`;
+  if (unit === 'marks') return `${num(at)} marks`;
   if (of > 1) return `${num(at)} of ${num(of)}`;
   return lost ? fault || (count(r.crashes) === 1 ? '1 crash' : `${count(r.crashes)} crashes`) : 'Not yet';
 }
@@ -226,6 +228,8 @@ export class UI {
     // Room for lettering on a signpost board, in sign units.
     this.column = () => ({ wide: 440, short: 420, tall: this.room, pane: (this.room - 12) / 2 })[this.form] - 40;
     this.broad = (half) => ({ wide: 500, short: 460, tall: this.room, pane: half ? (this.room - 12) / 2 : this.room })[this.form]; // on the title, and on the briefing (half)
+    // On a phone on its side the two columns of the results share what the notches leave of the width.
+    this.wing = (full) => { if (this.form !== 'short') return full; const s = getComputedStyle(this.resultsEl); return Math.min(full, ((this.width - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight)) / this.unit - 12) / 2); };
 
     this.dial = new Dial(this);
     this._sheets();
@@ -367,7 +371,7 @@ export class UI {
 
     // The level, and the medal for the goals reached so far.
     this.sumCode.innerHTML = codeSvg(level?.grade || 'blue'); this.sumNumber.data = level?.n ?? '';
-    L.paint(this.sumName, level?.name || 'This run', () => this.broad(true) - 190, () => (this.form === 'short' ? 32 : 40), { max: 112 });
+    L.paint(this.sumName, level?.name || 'This run', () => this.wing(this.broad(true)) - (this.form === 'short' ? 200 : 190), () => (this.form === 'short' ? 32 : 40), { max: 112 });
     this.sumLine.data = won ? `${high(won)} medal${left ? `, ${left}\u00a0${left === 1 ? 'goal' : 'goals'} to go for gold` : '. Every goal reached.'}` : 'One goal is enough for bronze';
     this.sumMedal.replaceChildren(picture(medalDisc(won)));
     this.plate.classList.toggle('yellow', !left && grown);
@@ -375,8 +379,9 @@ export class UI {
     this._onward(r, goals, next, level);
 
     // How it went.
-    L.paint(this.totalText, num(r.score), this.column, () => (this.form === 'short' ? 50 : 64), { max: 106 });
+    L.paint(this.totalText, num(r.score), () => this.wing(this.column() + 40) - 40, () => (this.form === 'short' ? 50 : 64), { max: 106 });
     this.record.data = !isNew ? `Your best here is ${num(best)}` : best ? `Your best yet, up from ${num(best)}` : 'Your first score here';
+    this._panel(r.marks);
     this.photo.hidden = !photo;
     if (photo) {
       const shot = typeof photo === 'string' ? h('img', '', { src: photo, alt: 'The rider in the air' }) : photo;
@@ -391,9 +396,9 @@ export class UI {
     const sums = new Map();
     for (const t of r.tricks || []) { const s = sums.get(t.name) || { name: t.name, n: 0, points: 0 }; s.n++; s.points += t.points; sums.set(t.name, s); }
     const list = [...sums.values()].sort((a, b) => b.points - a.points), top = r.bestTrick?.name ? r.bestTrick : null;
-    this.bestTrick.hidden = !top;
+    this.bestTrick.hidden = !top || !!r.marks; // the judges have the room for it, and the list starts with it
     if (top) {
-      L.paint(this.bestTrickText, top.name, this.column, 30, { max: 115 });
+      L.paint(this.bestTrickText, top.name, () => this.wing(this.column() + 40) - 40, 30, { max: 115 });
       this.bestTrickPoints.data = num(top.points);
     }
     const landed = count(r.tricks), sum = landed === 1 ? '1 trick landed' : landed ? `${landed} tricks landed` : 'No tricks landed this time';
@@ -415,12 +420,19 @@ export class UI {
     this._deaf(700, 700);
   }
 
+  // What the judges gave, part by part: they show their work.
+  _panel(m) {
+    this.panel.hidden = !m; flag(this.tally, 'judged', !!m); if (!m) return;
+    this.markText.data = m.total; this.marksOff.data = m.off ? `Falls: ${m.off} off` : '';
+    this.marksBy.replaceChildren(...m.parts.map((p) => { const bar = h('i'); bar.style.transform = `scaleX(${(p.got / p.of).toFixed(2)})`; return h('div', '', h('dt', '', p.name), h('dd', '', h('span', 'gauge', bar), h('b', '', String(p.got)), h('small', '', `/${p.of}`))); }));
+  }
+
   // The yellow button: the next level, unless one goal was so close, or nothing was reached yet. Then another go, for a goal it names.
   _onward(r, goals, next, level) {
     const open = goals.filter((g) => !g.done).sort((a, b) => nearly(b, r) - nearly(a, r)), done = goals.length - open.length, goal = open[0];
     const again = !next || (open.length > 0 && (!done || (open.length === 1 && nearly(goal, r) >= 0.6))), retry = goal ? 'Try again' : 'Ride again';
     const [text, note, name] = again ? [retry, goal ? `For ${medalFor(done + 1)}: ${low(goal.text)}` : 'Every goal here is reached', 'restart'] : [`Next: ${next.name}`, levelOf(next.id).about, 'next'];
-    this.letters.paint(this.onwardText, text, () => this.broad(true) - (this.input.device === 'touch' ? 74 : 150), () => (this.form === 'short' ? 40 : 46), { max: 118 });
+    this.letters.paint(this.onwardText, text, () => this.wing(this.broad(true)) - (this.input.device === 'touch' ? 74 : 150), () => (this.form === 'short' ? 40 : 46), { max: 118 });
     this.onwardNote.data = note;
     this.onward.onclick = () => { this.sound(again ? 'start' : 'click'); this.fn(name, 'results'); };
     const button = (label, action, sound = 'click') => h('button', 'board small', { type: 'button', onclick: () => { this.sound(sound); this.fn(action, 'results'); } }, label);
@@ -526,6 +538,8 @@ export class UI {
     this.others = h('div', 'row more');
     this.totalText = h('span', 'let'); this.record = new Text();
     this.total = h('div', 'board total', h('p', '', h('span', '', 'Score'), h('span', '', this.record)), this.totalText);
+    this.markText = new Text(); this.marksOff = new Text(); this.marksBy = h('dl');
+    this.panel = h('div', 'board panel', { hidden: true }, h('div', 'finger given', h('b', '', this.markText), h('span', '', 'out of 100')), h('div', '', h('p', '', h('span', '', 'What the judges say'), h('span', '', this.marksOff)), this.marksBy));
     this.photo = h('figure', 'photo');
     this.facts = h('dl', 'facts');
     this.bestTrickText = h('span', 'let'); this.bestTrickPoints = new Text();
@@ -534,7 +548,7 @@ export class UI {
     this.tricks = h('ul', 'tricks', { tabIndex: 0, 'aria-label': 'Tricks landed', onscroll: () => this._more() });
     this.resultsEl = h('section', 'results', { 'aria-label': 'Results', hidden: true },
       h('div', 'head', this.plate, this.sumAims),
-      this.tally = h('div', 'tally', { onscroll: () => this._more() }, this.total, this.bestTrick, this.photo, this.facts, this.tricks),
+      this.tally = h('div', 'tally', { onscroll: () => this._more() }, this.panel, this.total, this.bestTrick, this.photo, this.facts, this.tricks),
       h('div', 'foot', this.onward, this.others));
   }
 
@@ -651,14 +665,14 @@ export class UI {
   // A line with controls in it, such as 'Hold {jump}', ready to go on a board.
   words(text) { return text.split(/\{(\w+)\}/).flatMap((part, i) => (i % 2 ? [LIGHTS[part] ? lamp(part) : this.cap(part)] : part ? [part] : [])); }
 
-  _air(r) { return `${(r.bigAir || 0).toFixed(1)} s${r.bigHeight ? `, ${Math.round(r.bigHeight)} m up` : ''}`; }
+  _air(r) { return r.over ? `${r.over.toFixed(1)} m over the lip` : `${(r.bigAir || 0).toFixed(1)} s${r.bigHeight ? `, ${Math.round(r.bigHeight)} m up` : ''}`; }
 
   // What the hands do, for whatever they are holding.
   _explain() {
     const d = this.input.device, wasd = this.input.wasd, grabs = wasd ? ['J', 'K', 'L', 'I'] : ['Z', 'X', 'C', 'V'];
     const rows = {
-      keyboard: [[wasd ? ['W', 'A', 'S', 'D'] : ARROWS, 'Steer. In the air, spin and flip'], [['Space'], 'Hold, then let go to jump'], [grabs, 'Grab in the air'], [['Shift'], 'Boost']],
-      gamepad: [[['Left stick'], 'Steer. In the air, spin and flip'], [['A'], 'Hold, then let go to jump'], [['X', 'Y', 'B', 'RB'], 'Grab in the air'], [['RT'], 'Boost']],
+      keyboard: [[wasd ? ['W', 'A', 'S', 'D'] : ARROWS, 'Steer. In the air, spin and flip'], [['Space'], 'Hold, then let go to jump'], [grabs, 'Grab in the air'], [['Shift'], 'Boost. In the air, stretch out']],
+      gamepad: [[['Left stick'], 'Steer. In the air, spin and flip'], [['A'], 'Hold, then let go to jump'], [['X', 'Y', 'B', 'RB'], 'Grab in the air'], [['RT'], 'Boost. In the air, stretch out']],
       touch: [[['Left thumb'], 'Steer. In the air, spin and flip'], [['Right thumb'], 'Hold Jump, then let go. Slide Grab to pick one']],
     }[d];
     const more = {
@@ -817,8 +831,8 @@ export class UI {
       short: () => clamp(Math.min(h / 480, (w - 28) / 815), 0.66, 1),
     }[form]();
     // A menu may be a little larger than the ride's signs, and the two columns of the results a little smaller.
-    const menu = form === 'wide' ? Math.min(h / 720, clamp(w / 1060, 0.86, 1.7)) : u, sums = form === 'wide' ? Math.min(menu, (w - 56 * u) / 960) : u;
-    this.room = (w - (form === 'tall' ? 24 : 44)) / u;
+    const menu = form === 'wide' ? Math.min(h / 720, clamp(w / 1060, 0.86, 1.7)) : u, sums = form === 'wide' ? Math.min(menu, (w - 56 * u) / 988) : u;
+    this.room = (w - (form === 'tall' ? 24 : 44)) / u; this.unit = u;
     this.root.dataset.form = form;
     flag(this.root, 'narrow', w < 820);
     for (const [el, size] of [[this.root, u], [this.sign, menu], [this.resultsEl, sums]]) el.style.setProperty('--u', `${size.toFixed(4)}px`);
@@ -1075,15 +1089,15 @@ class Ride {
     this.post('trick', boards, 1.55, clamp(0.7 + points / 9000, 0.7, 1.5), name);
   }
 
-  land({ quality, air = 0, height = 0 }) {
+  land({ quality, air = 0, height = 0, wall }) {
     if (air < 0.55 || !LANDING[quality]) return;
-    const landing = { quality, air, height, wait: 0.12 };
+    const landing = { quality, air, height, wall, wait: 0.12 };
     // The trick and the landing arrive together, in either order.
     if (this.up?.kind === 'trick' && this.up.age < 0.12) { const b = this.landingBoard(landing); this.up.el.append(b); slam(b, 170, 0.5, 1); } else this.landing = landing;
   }
 
-  landingBoard({ quality, air, height }) {
-    const far = air < 1.3 ? '' : height < 6 ? `${air.toFixed(1)} s in the air` : `${air.toFixed(1)} s, ${Math.round(height)} m up`;
+  landingBoard({ quality, air, height, wall }) {
+    const far = wall ? `${height.toFixed(1)} m over the lip` : air < 1.3 ? '' : height < 6 ? `${air.toFixed(1)} s in the air` : `${air.toFixed(1)} s, ${Math.round(height)} m up`;
     return h('div', `board line ${quality === 'perfect' ? 'yellow' : 'snow'}`, h('b', quality === 'sketchy' ? 'sketchy' : '', LANDING[quality]), h('span', '', far));
   }
 
@@ -1094,12 +1108,12 @@ class Ride {
   flight(R) {
     const flying = R.mode === 'air' && R.air && (R.air.big || R.air.t > 1.3) && R.air.t > 0.7, up = this.up?.kind === 'air';
     if (!flying) { if (up && R.mode !== 'air') this.drop(); return; }
-    const text = `${R.air.t.toFixed(1)} s`;
+    const over = !!R.pipe?.flying, text = over ? `${R.air.apex.toFixed(1)} m` : `${R.air.t.toFixed(1)} s`; // off a wall it is the height that counts
     if (text === this.airText) return;
     this.airText = text;
     if (!up) {
       this.airNode = new Text(text);
-      this.post('air', [h('div', 'board big', h('div', 'let', this.airNode), h('span', '', 'in the air'))], 9, 0.5);
+      this.post('air', [h('div', 'board big', h('div', 'let', this.airNode), h('span', '', over ? 'over the lip' : 'in the air'))], 9, 0.5);
     } else this.airNode.data = text;
   }
 
@@ -1361,7 +1375,7 @@ class Lesson {
 // is the landing light: how it would go if the player let go of everything this instant. On the snow, a word on jump and boost.
 const HANDS = {
   turns: [['left', 'Spin left'], ['up', 'Front flip'], ['down', 'Backflip'], ['right', 'Spin right']],
-  grabs: [['indy', 'Indy'], ['melon', 'Melon'], ['mute', 'Mute'], ['tail', 'Tail']],
+  grabs: [['indy', 'Indy'], ['melon', 'Melon'], ['mute', 'Mute'], ['tail', 'Tail'], ['boost', 'Stretch']],
   rail: [['left right', 'Slide sideways'], ['up', 'On the nose'], ['down', 'On the tail'], ['jump', 'Jump off']],
   snow: [['jump', 'Jump'], ['boost', 'Boost']],
   fallen: [['jump', 'Get up']],
@@ -1391,7 +1405,7 @@ class Hands {
 
   // `room` is the length of the bottom edge in sign units. The speed has the right end of it: beside it if that can be, else above.
   place(form, u, room) {
-    const LONG = 756, SPEED = 232, STAKE = 26, beside = form === 'short' || (form === 'wide' && room - SPEED >= LONG), taken = beside ? SPEED : STAKE;
+    const LONG = 828, SPEED = 232, STAKE = 26, beside = form === 'short' || (form === 'wide' && room - SPEED >= LONG), taken = beside ? SPEED : STAKE;
     flag(this.el, 'above', !beside);
     this.el.style.setProperty('--clear', beside && room - 2 * SPEED >= LONG ? '0px' : `${(taken * u).toFixed(1)}px`);
     const size = u * (form === 'tall' ? 1 : Math.min(1, (room - taken) / LONG));
@@ -1401,7 +1415,7 @@ class Hands {
 
   // The caps, for whatever the player is holding. Grabs go under the left hand when the right one is on the arrow keys.
   label() {
-    const { input } = this.ui, { device, wasd } = input, order = device === 'gamepad' ? [0, 3, 2, 1] : [0, 1, 2, 3];
+    const { input } = this.ui, { device, wasd } = input, order = device === 'gamepad' ? [0, 3, 2, 1, 4] : [0, 1, 2, 3, 4];
     this.device = device; this.wasd = wasd;
     for (const a of this.acts) a.caps.replaceChildren(...a.ids.map((id) => this.ui.cap(id)));
     const turns = this.turns.map((a) => a.el), grabs = order.map((i) => this.grabs[i].el), arrows = device === 'keyboard' && !wasd;
@@ -1642,7 +1656,7 @@ class Thumbs {
 
   fill(percent) { this.level.style.transform = SCALE_Y[percent]; flag(this.pads.boost, 'full', percent > 55); }
   ready() { if (!this.el.hidden) bump(this.pads.boost, 1.2); }
-  aloft(up) { flag(this.el, 'aloft', up); }
+  aloft(up) { flag(this.el, 'aloft', up); this.pads.boost.lastChild.textContent = up ? 'Stretch' : 'Boost'; }
   // At rest the stick and the button say it themselves: what pulling it back does, and what Jump does.
   resting(sit, hop) {
     const on = !!sit; if (!on && !this.seated) return;

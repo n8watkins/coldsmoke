@@ -93,6 +93,8 @@ const S = {
   // Air: extended, then drawn up, then feeling for the snow.
   float: shape({ px: 0, py: 0.70, pz: -0.09, yaw: 0.26, pitch: 0.40, roll: 0, cyaw: 0.46, cpitch: 0.22, croll: 0, lx: 0.38, ly: -0.05, lz: 0.16, rx: -0.42, ry: -0.04, rz: 0.05, le: 0.75, re: 0.8, lc: 0.2, rc: 0.2, kn: 0.05, kt: 0.05 }),
   drawn: shape({ py: 0.52, pz: -0.10, pitch: 0.58, cpitch: 0.32 }),
+  // Fully stretched out, arms wide, chest open: nothing held and nothing hidden.
+  eagle: shape({ px: 0, py: 0.945, pz: 0.05, yaw: 0.06, pitch: -0.16, roll: 0, cyaw: 0.10, cpitch: -0.26, croll: 0, lx: 0.51, ly: 0.13, lz: -0.04, rx: -0.51, ry: 0.13, rz: -0.04, le: 0.95, re: 0.95, lc: 0, rc: 0, kn: 0.05, kt: 0.05, br: -0.10, bp: 0, bw: 0, hp: 0.14 }),
   reach: shape({ px: 0.0, py: 0.90, pz: -0.03, yaw: 0.26, pitch: 0.20, cyaw: 0.42, cpitch: 0.16, lx: 0.40, ly: -0.10, lz: 0.22, rx: -0.42, ry: -0.12, rz: 0.12, le: 0.7, re: 0.7, lc: 0.15, rc: 0.15 }),
   // Wrapped tight for a spin.
   wrap: shape({ py: 0.60, pitch: 0.36, cpitch: 0.26, lx: 0.02, ly: -0.24, lz: 0.27, rx: -0.02, ry: -0.27, rz: 0.24, le: 0.35, re: 0.35, lc: 0.7, rc: 0.7 }),
@@ -175,7 +177,7 @@ export class Pose {
     this.points = { head: [0, 0, 0], chest: [0, 0, 0], hips: [0, 0, 0], handL: [0, 0, 0], handR: [0, 0, 0], nose: [0, 0, 0], tail: [0, 0, 0], footL: [0, 0, 0], footR: [0, 0, 0], lamp: { pos: [0, 0, 0], dir: [0, 0, -1] } };
     this.x = new Float32Array(NC); this.v = new Float32Array(NC); // sprung channels
     this.tgt = new Float32Array(NC); this.tmp = new Float32Array(NC); this.out = new Float32Array(NC);
-    this.w = {}; for (const k of ['air', 'grind', 'slide', 'nosep', 'tailp', 'toe', 'heel', 'tuck', 'brake', 'load', 'pop', 'spin', 'flip', 'drawn', 'reach', 'ready', 'cheer', 'wave', 'pump', 'sw', 'wobble', 'free', 'kneel', 'lift', 'rest', 'down', 'knees', 'lay', 'plantL', 'plantR', 'lower', 'shove', 'back', 'brush', 'stretch', 'goggles']) this.w[k] = 0;
+    this.w = {}; for (const k of ['air', 'grind', 'slide', 'nosep', 'tailp', 'toe', 'heel', 'tuck', 'brake', 'load', 'pop', 'spin', 'flip', 'drawn', 'wide', 'reach', 'ready', 'cheer', 'wave', 'pump', 'sw', 'wobble', 'free', 'kneel', 'lift', 'rest', 'down', 'knees', 'lay', 'plantL', 'plantR', 'lower', 'shove', 'back', 'brush', 'stretch', 'goggles']) this.w[k] = 0;
     this.g = {}; for (const k in GRABS) this.g[k] = 0;
     this.vw = {};                                 // how fast each weight is moving
     this.hold = [0, 0]; this.grip = [{ at: [0, 0, T], out: Z }, { at: [0, 0, T], out: Z }]; this.skim = [0, 0];
@@ -265,7 +267,7 @@ export class Pose {
     to('reach', air ? smooth(0.62, 0.20, eta) * smooth(0.1, 0.4, t) : 0, 11);
     const turning = air ? 1 - w.reach * 0.8 : 0;
     to('spin', turning * smooth(2.0, 6.5, spin), 8); to('flip', turning * smooth(1.8, 5.0, flip), 8);
-    to('free', air && !grab ? 1 : 0, 7);
+    to('free', air && !grab ? 1 : 0, 7); to('wide', grab && grab.id === 'eagle' && eta > 0.2 ? 1 : 0, 6);
     to('ready', mode === 'ready' ? 1 : 0, 5);
     if (!air) to('sw', R.isSwitch ? 1 : 0, 6);
     const ft = mode === 'finish' ? R.t : 0;
@@ -337,7 +339,7 @@ export class Pose {
       const k1 = sum > 1 ? 1 / sum : 1, tw = R.air && R.air.grab ? R.air.grab.tweak || 0 : this.tweak || 0;
       this.tweak = damp(this.tweak || 0, tw, 8, dt);
       for (const k in GRABS) if (this.g[k] > 0.001) { const u = this.g[k] * k1; layer(a, GRABS[k].a, u); layer(a, GRABS[k].b, u * this.tweak); }
-      layer(a, S.pop, w.pop); layer(a, S.reach, w.reach);
+      layer(a, S.eagle, w.wide); layer(a, S.pop, w.pop * (1 - w.wide)); layer(a, S.reach, w.reach);
       for (let i = 0; i < NC; i++) tgt[i] += (a[i] - tgt[i]) * w.air;
     }
     // Springs. A pop or a landing should snap, so they stiffen for a moment.
