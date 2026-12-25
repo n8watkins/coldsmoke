@@ -4,6 +4,7 @@
 <script type="module">
 // A scripted rider drives the spray and the tracks along the real mountain, then contact sheets are rendered.
 //   ?sheet=main (the tour)  or one of: carve chase skid land pop tracks summit night crash grind sparks tree straight groomed ice none
+//   kinds (every kind of snow side by side: &kind=smoke,ice picks some)  landings (the same, coming down)  sky (what is in the air)
 //   &only=2,4 picks views from a sheet   &cond=0..2 &q=high|medium|low &w=640&h=360&cols=3 &d=1480 (where) &v=19 (speed)
 //   &props &forest &rider bring in the real ones instead of an empty slope and a mannequin
 import { stage, query, num } from './stage.js';
@@ -11,6 +12,7 @@ import { gl, Program, Mesh, FRAME_GLSL } from '../js/gl.js';
 import { SHADE_GLSL, SHADOW_FS, shared } from '../js/shading.js';
 import { Particles } from '../js/particles.js';
 import { Trails } from '../js/trails.js';
+import { Ground, SNOWS, AIRS } from '../js/snows.js';
 import { Bus } from '../js/bus.js';
 import { Chase } from '../js/camera.js';
 import { DEG, TAU, sat, clamp, lerp, smooth, norm, sub, add, mul, mad, dot, cross, qframe, qmul, qaxis, qrot, mat4RT, rng } from '../js/math.js';
@@ -52,6 +54,7 @@ class Ride {
     this.R = { mode: 'ground', t: 0, time: 0, pos: [0, 0, 0], vel: [0, 0, 0], speed: 0, q: [0, 0, 0, 1], n: [0, 1, 0], d: 0, u: 0, height: 0, groundY: 0, edge: 0, carve: 0, slip: 0, crouch: 0.3, absorb: 0, tuck: 0, brake: 0, lookX: 0, isSwitch: false, stance: 1, boosting: false,
       surface: o.surface || 'powder', powder: o.powder ?? 1, air: { t: 0, eta: 0, apex: 0, spin: 0, flip: 0, spinRate: 0, flipRate: 0, grab: null, big: false }, grind: { kind: 'rail', t: 0, style: '50-50', balance: 0 }, crash: { t: 0, what: 'ground', impact: 0, spin: 0 }, zone: '' };
     this.bus = new Bus(); this.off = fx.particles.connect(this.bus); this.chase = new Chase(this.bus); this.chase.setWorld(st.world); fx.particles.reset(); fx.trails.reset();
+    if (o.kind || o.air) { const P = fx.particles; P.of = st.world; P.ground = new Ground({ zones: [{ name: 'here', d0: -1e9, d1: 1e9 }] }, { snow: { here: { soft: o.kind || 'smoke', hard: o.kind || 'piste', air: o.air || 'open' }, thaw: 0 } }); P.K.fresh = true; } else fx.particles.of = null;
     this.R.pos = this.at(this.d); this.head = [0, 0, -1]; this.landed = Infinity; this.bus.on('land', () => { this.landed = this.t; });
   }
   u(d) { const o = this.o; return (o.u || 0) + (o.amp || 0) * Math.sin((d - o.d) / (o.wave || 11) + (o.ph || 0)); }
@@ -108,7 +111,7 @@ try {
   const { view, world, plan, mine: fx } = st, night = view.cond.night, P = fx.particles;
   let tb = performance.now(); P.bake(view.tex); fx.trails.bake(view.tex); gl.finish(); const bake = performance.now() - tb;
   for (const m of [fx.forest, fx.props]) if (m) { await m.bake(view.tex); m.setWorld(world); view.solids.push(m); view.casters.push(m); }
-  if (fx.rider) await fx.rider.build(() => {}); view.solids.push(fx.rider || fx.dummy); view.casters.push(fx.rider || fx.dummy); view.clouds.push(P);
+  if (fx.rider) await fx.rider.build(() => {}); view.solids.push(fx.rider || fx.dummy); view.casters.push(fx.rider || fx.dummy); view.clouds.push(P); view.solids.push(P.chunks); view.casters.push(P.chunks);
   let ride = null; const stats = [];
   // One picture: start a new ride if there is one to make, run it to t, look at it.
   const go = (make, t, cam = null) => ({ keepRider: true, make, before(v) {
@@ -128,6 +131,8 @@ try {
   const front = { back: -5.5, up: 1.3, right: -3.8, ahead: -2, lift: 0.9 }, frontR = { ...front, right: 3.8 }, low = { back: 4.2, up: 0.9, right: 2.6, ahead: 1.5, lift: 0.6 };
   const above = (back, up, ahead) => ({ back, up, ahead, lift: 0, still: true });
   window.__fx = { st, fx, go: (o) => new Ride(st, fx, o) }; // for poking at from the console or shot.mjs --eval
+  // Where on the big mountain each kind is at home.
+  const HOME = { smoke: 260, piste: 2920, ice: 2900, slab: 40, crust: 620, sluff: 900, trees: 1480, park: 2060, pipe: 2060, slush: 3240 }, some = (query.get('kind') || Object.keys(SNOWS).join()).split(',');
   const S = {
     none: () => [],
     main: () => [go(carve, 2.35), go(null, 3.05), go(null, 3.6, front), go(skid, 1.75, { back: -5, up: 1.4, right: 3.2, ahead: 0, lift: 0.8 }), go(null, 2.5), go(leap, ['land', 0.1]), go(null, ['land', 0.4]), go(null, ['land', 1.0], { back: 11, up: 3.5, ahead: -6 }), go({ ...carve, events: [at(2.6, (r) => { r.skid = { edge: 0.9, yaw: -1.4, t: r.t }; })] }, 3.6, above(16, 11, -9)), go(carve, 3.4, { back: 9, up: 3.2, ahead: -2 }), go({ d: 120, speed: 14, amp: 4, wave: 14 }, 2.2), go({ d: 120, speed: 14, amp: 4, wave: 14 }, 2.2, { back: 5, up: 0.7, right: 5, ahead: 12, lift: 1.2 })],
@@ -153,6 +158,9 @@ try {
       return [...visit((v, h) => v < 3 && h > 6, 1.3, [0.1, 0.35, 0.9, 1.8]), ...visit((v) => v === 3, 0.2, [0.05, 0.35])]; },
     straight: () => [go({ d: D, speed: num('v', 25) }, 1.6), go(null, 2.0, front), go(null, 2.4, { back: 1.5, up: 1.0, right: 6, ahead: -2.5 }), go(null, 2.8, { back: -7, up: 1.5, right: 0.5, ahead: 0, lift: 0.6 })],
     groomed: () => { const g = { ...carve, surface: 'groomed', powder: 0, d: num('d', 2060) }; return [go(g, 2.35), go(null, 3.05), go(null, 3.6, front), go({ ...skid, surface: 'groomed', powder: 0, d: num('d', 2060) }, 1.3), go(null, 1.6), go(null, 2.0)]; },
+    kinds: () => some.flatMap((kind) => { const r = { ...carve, kind, air: 'open', d: num('d', HOME[kind]), powder: 1 }; return [go(r, 2.35), go(null, 3.05), go(null, 3.6, front)]; }),
+    landings: () => some.flatMap((kind) => { const r = { ...leap, kind, air: 'open', d: num('d', HOME[kind]) }; return [go(r, ['land', 0.08]), go(null, ['land', 0.3]), go(null, ['land', 0.75])]; }),
+    sky: () => Object.keys(AIRS).map((air) => go({ ...carve, kind: air === 'driven' ? 'slab' : 'smoke', air, d: num('d', HOME[{ driven: 'slab', woods: 'trees', valley: 'slush' }[air] || 'smoke']) }, 3.05)),
     ice: () => [go({ ...carve, surface: 'ice', powder: 0 }, 2.35), go(null, 3.6, front)],
   };
   const name = query.get('sheet') || 'main', only = (query.get('only') || '').split(',').filter(Boolean).map(Number);

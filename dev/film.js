@@ -2,6 +2,7 @@
 //   dev/play.html?dev&seed=7&film=run:120,400,900       course distances, ridden by the autopilot
 //   dev/play.html?dev&film=time:1,2,3                   seconds since the start
 //   dev/play.html?dev&film=event:takeoff+0.5,trick+0    moments after events, in order; a leading number skips: 3takeoff+0.5
+//   dev/play.html?dev&film=carve:40,900,2900           hard turns at each of these distances, three pictures of each; &v=24 how fast
 //   dev/play.html?dev&film=meet:ahead,pass,air,rest     when others are close by, see MEET; &most=9 pictures, &cast=2 another company
 //   dev/play.html?dev&film=title:1,5   or   results:1   the other two screens;   photo:   the results photo alone
 //   (what a bear is up to counts as an event: roar, chase, growl, away, caught, sniff)
@@ -14,6 +15,7 @@
 import { Physics } from '../js/physics.js';
 import { Autopilot } from '../js/autopilot.js';
 import { script } from './keys.js';
+import { clamp } from '../js/math.js';
 const Q = new URLSearchParams(location.search), num = (k, d) => (Q.has(k) ? +Q.get(k) : d);
 const H = 1 / 60, WARM = num('warm', 3.5); // seconds of tracks and spray to draw before each picture
 
@@ -93,7 +95,14 @@ export async function film(game) {
   // Tracks and spray are only worth drawing shortly before a picture.
   const ride = (t) => { while (time < t) { draw = time > t - WARM; if (draw && time - H <= t - WARM) game.trails.reset(); go(); } };
   if (kind === 'title') for (const t of asks.map(Number)) { ride(t); take('title ' + game.cinema.kind); }
-  else {
+  else if (kind === 'carve') { // the turns a player makes who wants to see snow fly: left and right, as hard as it goes
+    begin(); game.bot = false; let from = 0; const S = { ...none }; keys = (t) => { S.steer = clamp(Math.sin((t - from) * num('swing', 3.1)) * 4, -1, 1) * num('hard', 0.8); return S; }; draw = true;
+    for (const d of asks.map(Number)) {
+      game.trails.reset(); game.particles.reset(); game.ride.respawn(d); from = time; const R = game.R, v = num('v', 24);
+      const push = () => { const V = game.ride.v, s = Math.hypot(...V) || 1; if (R.mode === 'ground' && s < v) for (let i = 0; i < 3; i++) V[i] *= v / s; }; // held at that speed, whatever the turns cost
+      for (const t of [1.35, 1.9, 2.45]) { while (time < from + t && !over()) { push(); go(); } take('carve ' + t); }
+    }
+  } else {
     // First ride: nothing drawn, just find out when things happen.
     draw = false; begin();
     const at = kind === 'time' ? asks.map(Number) : [], ds = kind === 'run' ? asks.map(Number) : [];

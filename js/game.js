@@ -1,7 +1,7 @@
 // The game itself: builds a mountain, runs the title, the ride and the results, and keeps the frame rate up.
 import { gl, initGL, caps } from './gl.js';
 import { planCourse, sculpt, D0 } from './course.js';
-import { makeRegionProgram, generateRegion } from './region.js';
+import { makeRegionProgram, generateRegion, COARSE } from './region.js';
 import { buildWorld } from './world.js';
 import { View, compileAll } from './view.js';
 import { Others } from './others.js';
@@ -214,13 +214,14 @@ export class Game {
     this.others = new Others({ body: this.rider, trails: this.trails, particles: this.particles, quality, hidden: () => this.state === 'results' });
     this.company = new Company(this.others, { quality, wears: () => this.settings.outfit });
     this.regionP = makeRegionProgram(+this.query.get('res') || TIERS[quality].region);
+    this.coarseP = this.regionP.res === COARSE ? this.regionP : makeRegionProgram(COARSE);
     await compileAll((p) => say(0.03 + 0.30 * p, 'Lighting the lifts'));
     await say(0.34, 'Packing the snow'); view.init(); this.recolour = null; if (this.condition !== view.cond) view.setCondition(this.condition);
     await say(0.37, 'Growing trees'); await this.forest.bake(view.tex);
     await say(0.42, 'Building the park'); await this.props.bake(view.tex); this.signs.bake();
     const wax = this.settings.gear === 'ski' ? 'Waxing the skis' : 'Waxing the board'; await say(0.45, wax); this.trails.bake(view.tex); this.particles.bake(view.tex); await this.rider.build((p) => say(0.45 + 0.1 * p, wax)); this.others.build(); this.rider.mount(this.settings.gear, true);
     this.life.length = 0; await this.bears.build();
-    view.casters.push(this.rider, this.forest, this.props, this.pipework, this.signs, this.bears); view.solids.push(this.rider, this.bears, this.signs, this.props, this.pipework, this.forest); view.clouds.push(this.particles);
+    view.casters.push(this.rider, this.forest, this.props, this.pipework, this.signs, this.bears, this.particles.chunks); view.solids.push(this.rider, this.bears, this.signs, this.props, this.pipework, this.forest, this.particles.chunks); view.clouds.push(this.particles);
     this.life.push(this.company, this.others, this.bears); this.others.join(view); // in this order: first they move, then they are drawn
     for (const off of this.taps) off(); this.taps.length = 0;
     for (const b of [this.bus, this.demoBus]) { this.particles.connect({ on: (name, fn) => this.taps.push(b.on(name, fn)) }); this.taps.push(this.signs.connect(b)); }
@@ -239,10 +240,10 @@ export class Game {
     this.busy = true; this.on = null; this.canvas.style.opacity = 0;
     await say(0.02, 'Raising the mountains');
     if (this.recolour) { view.setCondition(this.recolour); this.recolour = null; await breathe(); }
-    const plan = planCourse(seed, level), region = generateRegion(plan, this.regionP.res, this.regionP);
+    const plan = planCourse(seed, level), region = generateRegion(plan, this.regionP.res, this.regionP), coarse = this.coarseP === this.regionP ? region : generateRegion(plan, COARSE, this.coarseP);
     await say(0.25, 'Letting it snow');
     const field = await sculpt(plan, region, (p) => say(0.25 + 0.15 * p, 'Letting it snow'));
-    const world = this.world = await buildWorld(plan, field, region, (p) => say(0.42 + 0.23 * p, 'Planting the forest'));
+    const world = this.world = await buildWorld(plan, field, region, (p) => say(0.42 + 0.23 * p, 'Planting the forest'), coarse);
     await say(0.68, 'Finding the sun'); view.setWorld(plan, field, region, world.trees);
     await say(0.85, 'Hanging the lifts'); this.forest.setWorld(world); await breathe(); this.props.setWorld(world); this.pipework.setWorld(world); await breathe(); this.signs.gear = this.settings.gear; this.signs.setWorld(world);
     await say(0.97, 'Opening the gate');
@@ -526,6 +527,7 @@ export class Game {
     view.blur = this.state === 'results' ? 0.7 : this.cinema.kind === 'gate' ? 0.3 : 0.5;
     this.expose(R, dt);
     this.dip = Math.max(0, (this.dip || 0) - dt * 2.6); view.fade = smooth(0, 1, this.dip);
+    this.particles.calm = this.still.matches; audio.snow = live ? this.particles.heard : null;
     if (live) this.particles.update(R, t, this.world, view);
     audio.update(R, dt);
     return this.cam = cam;

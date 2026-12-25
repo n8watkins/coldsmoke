@@ -1920,6 +1920,9 @@ class Mountain {
     // Air rushing up to meet you: rises with the time left to landing.
     const rush = start('gale'), ug = p.amp(0, mix.wind), uf = p.bp(700, 1.3, ug);
     rush.connect(uf); knob('rush', ug.gain, 0.04); knob('rushF', uf.frequency, 0.05);
+    // A slide of loose snow running beside you: a hiss with a rumble under it. See sluff.js.
+    const slide = p.pan(0, mix.board), sg = p.amp(0, slide), sf = p.lp(700, 0.6, sg), loose = start('rip'), under = start('gale'), ul = p.lp(140, 0.8, sg);
+    loose.playbackRate.value = 0.5; loose.connect(sf); under.connect(ul); knob('slide', sg.gain, 0.12); knob('slideP', slide.pan, 0.15); knob('slideF', sf.frequency, 0.15); this.snow = null;
     this.pace = 1; this.crouch = 0; this.held = 0; this.lit = false; this.nears = 0; this.nearAt = -9; this.grabAt = -9;
   }
 
@@ -1966,10 +1969,12 @@ class Mountain {
     const bite = ground * roll * (0.3 + 0.55 * carve + 0.75 * slip) * lull, ice = R0?.surface === 'ice', deep = R0?.powder || 0;
     const soft = R0?.surface === 'powder' ? Math.max(0.6, deep) : deep * 0.5;
     k.hiss.set(ice ? 0 : bite * soft * 1.1);
-    k.rip.set(ice ? bite * 0.2 : bite * (1 - soft) * 0.9);
-    k.ice.set(ice ? bite * 0.8 : 0);
+    const S = ride && this.snow, hard = S ? S.ice : 0, wet = S ? S.wet : 0; // where we are has a say: hard snow scrapes, wet snow is dull
+    k.rip.set(ice ? bite * 0.2 : bite * (1 - soft) * 0.9 * (1 - 0.45 * hard));
+    k.ice.set(ice ? bite * 0.8 : bite * (1 - soft) * 0.42 * hard);
+    k.slide.set(S ? 0.85 * S.slide * lull : 0); if (S && S.slide > 0.01) { k.slideP.set(0.7 * S.pan); k.slideF.set((420 + 1100 * S.slide) * lull); }
     k.hissR.set((0.8 + 0.35 * roll) * pace); k.ripR.set((0.72 + 0.45 * roll + 0.12 * carve - 0.16 * slip) * pace); k.iceR.set((0.75 + 0.5 * roll) * pace);
-    k.edge.set((900 + 2400 * roll + 1900 * carve - 900 * slip) * lull);
+    k.edge.set((900 + 2400 * roll + 1900 * carve - 900 * slip) * lull * (1 - 0.45 * wet));
     k.lean.set(0.3 * (R0?.edge || 0));
     // Two narrow edges in place of one long one: thinner, brighter, and one a little behind the other.
     const skis = R0?.gear === 'ski' ? 1 : 0; k.twin.set(skis * bite * (ice ? 0.35 : 0.75 - 0.35 * soft));
@@ -2268,6 +2273,7 @@ export class GameAudio {
       this.seen = this.ctx.currentTime;
       if (ride) this.watch(R, dt, band);
       this.mountain.other = this.other; // see others.js
+      this.mountain.snow = this.snow; // see `heard` in particles.js
       this.mountain.update(R, dt, ride);
       if (ride) this.follow(R, dt, band); else this.heat = 0.5;
       this.speak(band);

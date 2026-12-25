@@ -21,7 +21,8 @@ const CLEAR = 16;           // metres kept free of trees and rocks either side o
 const MAP_EDGE = 253;       // the 1 m map ends here, the regional mountain carries on
 const TREES_MIN = 31500, TREES_MAX = 41500;
 
-export async function buildWorld(plan, field, region, tick = async () => {}) {
+// coarse is the region at the one resolution every graphics setting has, for the forest beyond the map to be planted by.
+export async function buildWorld(plan, field, region, tick = async () => {}, coarse = region) {
   const at = plan.at;
   const lineX = (d) => at(plan.cx, d) + at(plan.flow, d); // the flow line, in world x
 
@@ -115,9 +116,11 @@ export async function buildWorld(plan, field, region, tick = async () => {}) {
     return false;
   };
 
-  const steepness = (x, z, e) => Math.hypot(terrainAt(x + e, z) - terrainAt(x - e, z), terrainAt(x, z + e) - terrainAt(x, z - e)) / (2 * e);
+  // What stands where has to be the same on every graphics setting, so it is decided on ground that is: see field.bare in course.js.
+  const bare = (x, z) => (Math.abs(x) >= 192 && field.bare ? field.bare(x, z) : terrainAt(x, z)), steepOf = (h) => (x, z, e) => Math.hypot(h(x + e, z) - h(x - e, z), h(x, z + e) - h(x, z - e)) / (2 * e);
+  const steepness = steepOf(bare);
 
-  const trees = await plantTrees({ plan, terrainAt, steepness, blocked, reserved, lineX, tick });
+  const trees = await plantTrees({ plan, terrainAt, bare, far: coarse, steepOf, steepness, blocked, reserved, lineX, tick });
   const rocks = scatterRocks({ plan, terrainAt, steepness, blocked, lineX });
   const posts = new Float32Array([
     ...lift.towers.flatMap((d) => [lift.at(d), terrainAt(lift.at(d), -d), -d, 0.55]),
@@ -285,13 +288,14 @@ function makeRail(r, plan, terrainAt, rand) {
 
 // --- Trees ---------------------------------------------------------------------------------------
 // x, y, z, height, yaw, variant, tint 0..1, lean (radians off vertical, toward yaw)
-async function plantTrees({ plan, terrainAt, steepness, blocked, reserved, lineX, tick }) {
+async function plantTrees({ plan, terrainAt, bare, far, steepOf, steepness, blocked, reserved, lineX, tick }) {
   const { at, treeline } = plan; // nothing grows much above that
-  const N = new Noise(plan.seed * 53 + 29), r = rng(plan.seed * 101 + 3);
+  const N = new Noise(plan.seed * 53 + 29);
+  let r = rng(plan.seed * 101 + 3);
   const data = new Float32Array(TREES_MAX * 8);
   let n = 0;
 
-  const plant = (x, z, y, open, slope, old = 0) => {
+  const plant = (x, z, y, open, slope, old = 0) => { // y: how high it is, to go by. It stands on whatever ground is drawn there
     if (n >= TREES_MAX) return;
     const high = smooth(treeline - 210, treeline + 10, y); // 1 at the treeline: stunted, wind-dead
     const stand = N.fbm(x / 70 + 5, z / 70, 2);            // whole stands share a character
@@ -306,7 +310,7 @@ async function plantTrees({ plan, terrainAt, steepness, blocked, reserved, lineX
       else { v = TREE.FIR; h = r.range(9, 15); }
       h = Math.max(h * lerp(1, 0.86, high), [13, 8, 9][v]);
     }
-    put(x, y, z, h, v, slope);
+    put(x, terrainAt(x, z), z, h, v, slope);
   };
   const put = (x, y, z, h, v, slope) => {
     const o = n++ * 8;
@@ -351,15 +355,16 @@ async function plantTrees({ plan, terrainAt, steepness, blocked, reserved, lineX
       if (roll > p || blocked(x, -z) || crowded(x, -z)) continue;
       const s = steepness(x, z, 1.5);
       if (s > 1.15) continue;
-      plant(x, z, terrainAt(x, z), open, Math.min(s, 1), old);
+      plant(x, z, bare(x, z), open, Math.min(s, 1), old);
     }
     if ((++rows & 127) === 0) await tick(0.1 + 0.6 * d / 3955);
   }
 
   // The flanks, sampled from the regional mountain. Spacing adapts to how much of it is below the treeline,
   // so every seed ends up with a similar number of trees.
+  const farAt = (x, z) => far.at(x, z), farSteep = steepOf(farAt);
   const flankDensity = (x, z) => {
-    const y = terrainAt(x, z), s = steepness(x, z, 9);
+    const y = farAt(x, z), s = farSteep(x, z, 9);
     if (s > 1.12) return 0;
     const run = lerp(at(plan.treeOut, -z), 1, smooth(MAP_EDGE, MAP_EDGE + 160, Math.abs(x)));
     return smooth(treeline + 25, treeline - 90, y) * run * (1 - smooth(0.8, 1.12, s) * 0.7) * lerp(1, 0.55, smooth(500, SPAN_X, Math.abs(x)));
@@ -371,13 +376,16 @@ async function plantTrees({ plan, terrainAt, steepness, blocked, reserved, lineX
   }
   await tick(0.75);
   const want = clamp(37000 - n, TREES_MIN - n + 1200, TREES_MAX - n - 600);
-  const cell = Math.max(9, Math.sqrt(area * 0.86 / Math.max(want, 1)));
+  // Two graphics cards do not agree on the last digits of the region. So the spacing comes in steps and every place throws its own dice:
+  // where they differ over one tree, all the others stay where they are.
+  const cell = Math.max(9, Math.ceil(Math.sqrt(area * 0.86 / Math.max(want, 1)) * 5) / 5);
   for (let z = 120; z > -4000; z -= cell) for (let gx = MAP_EDGE + cell / 2; gx < SPAN_X; gx += cell) for (let sd = -1; sd <= 1; sd += 2) {
+    r = rng(Math.imul(Math.round(gx * 10), 73856093) ^ Math.imul(Math.round(z * 10), 19349663) ^ (plan.seed * 101 + sd));
     const x = sd * gx + r.range(-0.42, 0.42) * cell, zz = z + r.range(-0.42, 0.42) * cell;
     if (Math.abs(x) < MAP_EDGE) continue;
     const p = flankDensity(x, zz);
     if (p <= 0 || r() > p * sat(0.86 + N.fbm(x / 60, zz / 60, 2) * 1.1) || reserved(x, -zz)) continue;
-    plant(x, zz, terrainAt(x, zz), 0, 0.5);
+    plant(x, zz, farAt(x, zz), 0, 0.5);
   }
   await tick(0.9);
   return { n, data: data.slice(0, n * 8) };

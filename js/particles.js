@@ -5,6 +5,9 @@ import { shared } from './shading.js';
 import { SKY_MAP_GLSL } from './atmosphere.js';
 import { MAP_W, MAP_H, X0, D0 } from './course.js';
 import { sat, clamp, smooth } from './math.js';
+import { Ground, Snow, falling, glitter } from './snows.js';
+import { Chunks } from './chunks.js';
+import { Sluff } from './sluff.js';
 
 // ---- Billow atlas ---------------------------------------------------------------------------------
 // Eight little clouds are grown as 3D densities and flattened into sprites that remember how much light reaches
@@ -152,11 +155,17 @@ float sunAt(vec3 wp,int taps,float lo){
 vec3 amb(vec3 n){ return max(vec3(0.0),uSH[0].rgb+uSH[1].rgb*n.y+uSH[2].rgb*n.z+uSH[3].rgb*n.x+uSH[4].rgb*n.x*n.y+uSH[5].rgb*n.y*n.z+uSH[6].rgb*(3.0*n.z*n.z-1.0)+uSH[7].rgb*n.x*n.z+uSH[8].rgb*(n.x*n.x-n.y*n.y)); }
 float hg(float mu,float g){ return (1.0-g*g)/pow(1.0+g*g-2.0*g*mu,1.5); }
 // The rider's headlamp caught by snow in the air. v points at the camera.
+uniform vec4 uFloodP[3],uFloodD[3]; uniform vec3 uFloodC[3]; // the nearest floodlights: place, reach; aim, cosine of the cone; see GLOW_FS in props.js
+vec3 floodAt(vec3 wp,vec3 v){
+  vec3 c=vec3(0.0); if(uFloodC[0].r+uFloodC[1].r+uFloodC[2].r<=0.0) return c;
+  for(int i=0;i<3;i++){ vec3 l=uFloodP[i].xyz-wp; float d2=dot(l,l),R=uFloodP[i].w,x=d2/(R*R); if(x>=1.0) continue; l*=inversesqrt(d2);
+    c+=uFloodC[i]*(1.0-x*x)*(1.0-x*x)/(1.0+x*7.0)*smoothstep(uFloodD[i].w,mix(uFloodD[i].w,1.0,0.75),dot(-l,uFloodD[i].xyz))*(0.55+0.45*min(hg(dot(-l,v),0.5),3.0)); }
+  return c; }
 vec3 lampAt(vec3 wp,vec3 v){
-  if(uLamp.w<=0.0) return vec3(0.0);
+  if(uLamp.w<=0.0) return floodAt(wp,v);
   vec3 l=uLamp.xyz-wp; float d2=dot(l,l); l*=inversesqrt(d2); float c=dot(-l,uLampDir.xyz);
   float spot=smoothstep(uLampDir.w,1.0,c); spot=spot*spot*0.8+0.2*smoothstep(uLampDir.w-0.12,uLampDir.w+0.1,c);
-  return vec3(1.0,0.93,0.80)*uLamp.w*spot*(0.20+0.16*hg(dot(-l,v),0.5))/(1.0+d2*0.011); }
+  return vec3(1.0,0.93,0.80)*uLamp.w*spot*(0.20+0.16*hg(dot(-l,v),0.5))/(1.0+d2*0.011)+floodAt(wp,v); }
 `;
 
 const PUFF_VS = FX_GLSL + SKY_MAP_GLSL + `
@@ -185,7 +194,10 @@ void main(){
   float ex=uSunCol.w, cool=clamp(2.0*(1.0-uSunCol.b/max(uSunCol.r,1e-3)),0.0,1.0);
   // The moon stands higher over the slope than the dawn sun, which leaves the plume darker than the snow under it; give some of that back.
   float lift=1.0+0.45*uMood.x;
-  vSun=uSunCol.rgb*ex*sh*lift*(0.60*exp(-tau*mix(vec3(1.0),vec3(1.14,1.04,0.88),cool))+0.40*exp(-tau*mix(vec3(0.22),vec3(0.31,0.24,0.15),cool)));   // straight through, and handed on from grain to grain
+  // Thin smoke is seen against dark trees and rock, where the yellow of a high sun reads as dust. Only a low sun may colour it.
+  vec3 sunC=mix(vec3(dot(uSunCol.rgb,vec3(0.34,0.40,0.26))),uSunCol.rgb,max(0.3+0.7*smoothstep(0.27,0.46,cool*0.5),step(uSunCol.r,uSunCol.b)));
+  vSun=sunC*ex*sh*lift*(0.60*exp(-tau*mix(vec3(1.0),vec3(1.14,1.04,0.88),cool))+0.40*exp(-tau*mix(vec3(0.22),vec3(0.31,0.24,0.15),cool)));   // straight through, and handed on from grain to grain
+  if(cell>5.5) vSun*=mix(vec3(0.66,0.74,0.86),vec3(1.0),max(uMood.x,smoothstep(0.35,0.85,dot(-F,L)))); // a sheet of cut snow turns its shaded side to you, and has to be told from the white slope behind it; against the sun it glows
   vec3 lamp=lampAt(p,F)*ex, field=uSunCol.rgb*ex*lift*uGlow*mix(sh,1.0,0.3)*mix(vec3(0.85),vec3(0.52,0.74,1.30),cool);  // light coming back off the open slope
   vAmbT=amb(vec3(0.0,1.0,0.0))*ex*lift*0.86+field*0.02+lamp; vAmbB=amb(vec3(0.0,1.0,0.0))*ex*lift*0.30+field*0.17+lamp;
   vK=vec4(op,aLook.z,1.0/(0.25+r*0.55),r*0.45); vD=vec4(aTau.w,step(5.5,cell),0.5+min(r,1.6)*0.6,fract(aAxis.w*3.7));
@@ -212,8 +224,9 @@ void main(){
   float a=W*vK.x*clamp((linZ(texelFetch(uDepth,ivec2(gl_FragCoord.xy*uPx),0).r)-vZ+vK.w*A.a)*vK.z,0.0,1.0);
   if(a<0.003) discard;
   float s=dot(A.xyz,vLp)+dot(B.xyz,vLn), up=dot(A.xyz,vUp)+dot(B.xyz,vUn), dn=dot(A.xyz,vUn)+dot(B.xyz,vUp), thick=clamp((vD.x-1.5)*0.12,0.0,1.0), q=mix(0.36,1.35,thick);
-  vec3 c=vSun*vec3(pow(s,q*1.16),pow(s,q),pow(s,q*0.86))*(0.92-0.14*W+min(vHG.x,2.8)*(1.0-mix(0.25,0.80,thick)*W)*vec3(1.0,0.74,0.40))   // only a dense cloud has a dark heart; a thin one glows right through
-    +vAmbT*(0.25+0.75*up)+vAmbB*(0.25+0.75*dn);
+  vec3 c=vSun*vec3(pow(s,q*1.16),pow(s,q),pow(s,q*0.86))*(0.92-0.14*W+min(vHG.x,1.35)*(1.0-mix(0.25,0.80,thick)*W)*mix(vec3(1.0,0.96,0.90),vec3(1.0,0.74,0.40),smoothstep(0.27,0.46,1.0-uSunCol.b/max(uSunCol.r,1e-3))));   // only a dense cloud has a dark heart; a thin one glows right through
+  c=mix(c,dot(c,vec3(0.30,0.55,0.15))*vec3(1.02,1.0,0.99),0.85*(1.0-smoothstep(0.15,0.75,a)));   // gold that is thin turns brown in front of a dark tree: only what is thick may be gold
+  c+=vAmbT*(0.25+0.75*up)+vAmbB*(0.25+0.75*dn);   // skylight stays as blue as it is: grey smoke in the shade is dust
   c=c*vT+vAir; o=vec4(c*a,a);
 }`;
 
@@ -250,7 +263,7 @@ float taper(inout vec3 q){ float u=abs(q.x)/(1.0+q.z),k=min(q.z*0.35,1.0); q.y*=
 const GRAIN_VS = FX_GLSL + STREAK_GLSL + `
 layout(location=0) in vec4 aP;  // xyz, radius
 layout(location=1) in vec4 aV;  // velocity, kind + random fraction
-uniform vec3 uCamV; uniform float uShut;
+uniform vec3 uCamV; uniform float uShut; uniform vec2 uSnow; // how much it glitters, how wet it is
 out vec3 vQ; out float vZ; flat out vec4 vC; flat out vec3 vL,vA; flat out float vSd; flat out int vKind;
 void main(){
   int kind=int(aV.w); float h=fract(aV.w); vec3 p=aP.xyz,F=normalize(uCam.xyz-p);
@@ -261,45 +274,49 @@ void main(){
   if(kind==0){ // each grain tumbles, and now and then a face throws the sun straight at you
     float t=uCam.w*(5.0+13.0*fract(h*17.0))+h*90.0, f=pow(max(sin(t)*sin(t*0.73+h*31.0),0.0),10.0);
     float ph=clamp(hg(dot(-F,uSunDir.xyz),0.62)*0.25,0.34,2.0);
-    vC=vec4(sun*(ph*(0.55+0.75*fract(h*7.0))+f*2.6)+vA*0.8,a); }
+    vC=vec4(sun*(ph*(0.55+0.75*fract(h*7.0))+f*2.6*uSnow.x)+vA*(0.8+f*2.2*uSnow.x*step(0.5,uMood.x)),a); }
+  else if(kind==4){ // ice: a splinter that is dark, and dark, and then a mirror
+    float t=uCam.w*(9.0+16.0*fract(h*17.0))+h*90.0, f=pow(max(sin(t)*sin(t*0.61+h*31.0),0.0),6.0); vC=vec4((sun*0.26+vA*0.55)*vec3(0.30,0.62,0.86)+(sun*12.0+vA*6.0)*f,a*(0.80+0.20*f)); } // darker than the snow behind it, or nobody would see it
   else if(kind==2) vC=vec4(mix(vec3(16.0,4.6,0.7),vec3(34.0,20.0,8.0),h*h)*a,0.0);   // as wide as its glare, not as the spark
   else vC=vec4(kind==3?mix(vec3(0.15,0.078,0.040),vec3(0.50,0.29,0.15),h):kind==4?vec3(0.55,0.80,0.92):vec3(0.90,0.93,0.97),a);
 }`;
 const GRAIN_FS = FRAME_GLSL + DEPTH_GLSL + TAPER_GLSL + `
 in vec3 vQ; in float vZ; flat in vec4 vC; flat in vec3 vL,vA; flat in float vSd; flat in int vKind; out vec4 o;
-uniform sampler2D uDepth,uNoiseTex;
+uniform sampler2D uDepth,uNoiseTex; uniform vec2 uSnow;
 void main(){
   float dz=linZ(texelFetch(uDepth,ivec2(gl_FragCoord.xy),0).r)-vZ; if(dz<-0.01) discard;
   vec3 q3=vQ; float thin=taper(q3); vec2 q=q3.xy;
-  if(vKind==3){ float t=vSd*6.28+uCam.w*(5.0+11.0*vSd),c=cos(t),s=sin(t); q=vec2(c*q.x-s*q.y,s*q.x+c*q.y); q.y*=2.6+2.4*fract(vSd*7.0); } // slivers, tumbling
-  float r=length(q);
+  if(vKind==3||vKind==4){ float t=vSd*6.28+uCam.w*(5.0+11.0*vSd),c=cos(t),s=sin(t); q=vec2(c*q.x-s*q.y,s*q.x+c*q.y); q.y*=2.6+2.4*fract(vSd*7.0); } // slivers, tumbling
+  float r=vKind==4?(abs(q.x)+abs(q.y))*0.8:length(q);
   if(vKind==1||vKind==3){ // lumps: a broken-edged ball with real shading
     vec2 n2=textureLod(uNoiseTex,q*0.055+vSd*vec2(7.0,13.0),0.0).rg-0.5; float e=r+n2.x*1.5; float a=(1.0-smoothstep(0.55,0.85,e))*vC.a*thin; if(a<0.01) discard;
     vec3 n=vec3(q+n2*1.6,0.0); n.z=sqrt(max(1.0-dot(n.xy,n.xy),0.05)); n=normalize(n);
     vec3 N=vec3(dot(n,uView[0].xyz),dot(n,uView[1].xyz),dot(n,uView[2].xyz)); float nl=dot(N,uSunDir.xyz);
     // Snow lumps let light through; bark does not.
     vec3 lit=vKind==1?vL*(max(nl,0.0)*0.45+vec3(0.50,0.56,0.62)*(0.8+0.2*nl)+0.6*pow(r,3.0)*vSd)+vA*1.4:vL*max(nl*0.9+0.1,0.0)+vA*(0.70+0.30*N.y);
+    if(vKind==1) lit=lit*mix(vec3(1.0),vec3(0.74,0.82,0.90),uSnow.y)+vL*uSnow.y*pow(max(nl,0.0),12.0)*0.5; // wet ones are glassy
     o=vec4(vC.rgb*lit*a,a); return; }
   float a=(1.0-smoothstep(0.25,1.0,r))*thin; o=vec4(vC.rgb*a*(vKind==2?1.0:vC.a),a*vC.a);
 }`;
 
-// Falling snow and diamond dust live in a box that wraps around the camera; nothing touches the CPU.
+// Falling snow and diamond dust live in a box that wraps around the camera. How far they have fallen and been driven is added up once a frame, for
+// all of them, so that the wind can change without tearing them away.
 const FLAKE_VS = FX_GLSL + STREAK_GLSL + `
-uniform vec3 uCamV,uDrift,uFwd; uniform vec4 uBox; uniform float uShut; // uBox: edge, size, mode, strength
+uniform vec3 uCamV,uDrift,uFwd,uOff; uniform vec4 uBox,uFall; uniform float uShut; // uBox: edge, size, mode, strength. uOff: the way driven so far. uFall: metres fallen, speed now, sway, how many there are
 out vec3 vQ; out float vZ; flat out vec4 vC;
 uvec3 pcg(uvec3 v){ v=v*1664525u+1013904223u; v.x+=v.y*v.z; v.y+=v.z*v.x; v.z+=v.x*v.y; v^=v>>16u; v.x+=v.y*v.z; v.y+=v.z*v.x; v.z+=v.x*v.y; return v; }
 void main(){
-  uvec3 u=pcg(uvec3(uint(gl_InstanceID),uint(uBox.z)*977u+7u,3u)); vec3 h=vec3(u>>8u)/16777215.0; float B=uBox.x,t=uCam.w, dust=uBox.z;
-  vec3 c=uCam.xyz+uFwd*B*0.36, fall=vec3(0.0,-(dust>0.5?0.12:1.05+0.55*fract(h.x*37.0)),0.0);
-  vec3 sway=vec3(sin(t*(0.7+h.y)+h.z*40.0),0.35*sin(t*0.9+h.x*50.0),cos(t*(0.6+h.x)+h.y*40.0))*(dust>0.5?0.35:0.28);
-  vec3 rel=mod(h*B+(uDrift+fall)*t+sway-c,B)-B*0.5, p=c+rel; vec3 F=normalize(uCam.xyz-p);
+  uvec3 u=pcg(uvec3(uint(gl_InstanceID),uint(uBox.z)*977u+7u,3u)); vec3 h=vec3(u>>8u)/16777215.0; float B=uBox.x,t=uCam.w, dust=uBox.z, some=clamp((uFall.w-float(gl_InstanceID))*0.02,0.0,1.0); // the last few come and go gently
+  float own=0.78+0.42*fract(h.x*37.0); vec3 c=uCam.xyz+uFwd*B*0.36, fall=vec3(0.0,-uFall.y*own,0.0);
+  vec3 sway=vec3(sin(t*(0.7+h.y)+h.z*40.0),0.35*sin(t*0.9+h.x*50.0),cos(t*(0.6+h.x)+h.y*40.0))*uFall.z;
+  vec3 rel=mod(h*B+uOff+vec3(0.0,-uFall.x*own,0.0)+sway-c,B)-B*0.5, p=c+rel; vec3 F=normalize(uCam.xyz-p);
   float edge=1.0-smoothstep(0.36,0.5,max(abs(rel.x),max(abs(rel.y),abs(rel.z)))/B);
-  float k=fract(h.z*91.0), a=streak(p,uDrift+fall-uCamV,uBox.y*(0.55+0.7*k+(dust>0.5?0.0:1.9*pow(k,9.0))),dust>0.5?0.7:0.75,uShut,vQ)*edge; vZ=-(uView*vec4(p,1.0)).z;
+  float k=fract(h.z*91.0), a=streak(p,uDrift+fall-uCamV,uBox.y*(0.55+0.7*k+(dust>0.5?0.0:1.9*pow(k,9.0))),dust>0.5?0.7:0.75,uShut,vQ)*edge*some; vZ=-(uView*vec4(p,1.0)).z;
   a*=smoothstep(0.5,1.6,vZ)*uBox.w; if(a<0.004) gl_Position=vec4(0.0,0.0,-2.0,1.0);
   float ex=uSunCol.w, mu=dot(-F,uSunDir.xyz); vec3 sun=uSunCol.rgb*ex*sunAt(p,1,0.0), am=amb(vec3(0.0,1.0,0.0))*ex;
-  if(dust>0.5){ // plates of ice turning slowly: dark until a face lines up with the sun
+  if(dust>0.5){ // plates of ice turning slowly: dark until a face lines up with the sun, or with a lamp
     float f=pow(max(sin(t*(1.3+2.1*h.x)+h.y*60.0)*sin(t*(0.9+1.7*h.z)+h.x*60.0),0.0),22.0);
-    vC=vec4(sun*f*(0.8+5.0*smoothstep(0.2,1.0,mu)),0.0)*a; vC.a=0.0; }
+    vC=vec4(sun*f*(0.8+5.0*smoothstep(0.2,1.0,mu))+floodAt(p,F)*ex*f*2.0,0.0)*a; vC.a=0.0; }
   else vC=vec4((sun*clamp(hg(mu,0.6)*0.25,0.30,1.6)+am*1.1+lampAt(p,F)*ex*4.0)*a*0.95,a*0.95);
 }`;
 const FLAKE_FS = FRAME_GLSL + DEPTH_GLSL + TAPER_GLSL + `
@@ -319,6 +336,8 @@ float wisp(vec2 w, float k){ vec2 q=vec2(dot(w,uVeil.xy),dot(w,vec2(-uVeil.y,uVe
   float gust=textureLod(uNoiseTex,vec2((q.x-t*9.0)/330.0,q.y/80.0),1.0).g;
   float n=textureLod(uNoiseTex,vec2((q.x-t*12.0)/170.0,q.y/7.0),log2(max(1.0,k*73.0))).r*0.6+textureLod(uNoiseTex,vec2((q.x-t*15.0)/52.0,q.y/2.1)+0.3,log2(max(1.0,k*244.0))).g*0.4;
   return smoothstep(0.38,0.62,gust)*smoothstep(0.40,0.66,n); }
+// How level the thing under this pixel is, from the places of its neighbours; of each pair the nearer one, or every outline would be a cliff.
+vec3 nb(ivec2 d,vec3 at){ ivec2 p=ivec2(gl_FragCoord.xy); vec3 a=viewRay(vUV+vec2(d)/uRes.xy)*linZ(texelFetch(uDepth,p+d,0).r)-at, b=at-viewRay(vUV-vec2(d)/uRes.xy)*linZ(texelFetch(uDepth,p-d,0).r); return dot(a,a)<dot(b,b)?a:b; }
 void main(){
   float z=texelFetch(uDepth,ivec2(gl_FragCoord.xy),0).r; if(z>=0.99999) discard;
   vec3 ray=viewRay(vUV); float vz=linZ(z); if(vz>240.0) discard;
@@ -331,7 +350,8 @@ void main(){
     o=vec4(min(c,am)*sh,sh);
   }
   if(uVeil.z>0.0&&sc.a>0.5){
-    float fade=smoothstep(2.5,8.0,dist)*(1.0-smoothstep(110.0,230.0,dist))*uVeil.z, k=vz*2.0*uProj.y/uRes.y, n=wisp(wp.xz,k)*fade;
+    vec3 up=normalize(cross(nb(ivec2(2,0),ray*vz),nb(ivec2(0,2),ray*vz)));
+    float fade=smoothstep(2.5,8.0,dist)*(1.0-smoothstep(110.0,230.0,dist))*uVeil.z*smoothstep(0.68,0.86,abs(up.y)), k=vz*2.0*uProj.y/uRes.y, n=wisp(wp.xz,k)*fade;   // laid flat over the map: up a cliff it would be stripes
     float g=0.62, mu=dot(normalize(ray),uSunDir.xyz), ph=clamp((1.0-g*g)/pow(1.0+g*g-2.0*g*mu,1.5)*0.32,0.55,2.2);
     float lit=clamp((c.g-am.g)/max(uSunCol.g*uSunCol.w*max(uSunDir.y,0.08)*0.7,0.01),0.0,1.0);   // is the snow here in the sun?
     // White on white only shows by its shadow, thrown a little way down-sun and blurred on the way.
@@ -352,7 +372,7 @@ const QUAL = {
 const GRAIN = 0, CLUMP = 1, SPARK = 2, BARK = 3, SHARD = 4;
 const GW = 96, GH = 64, CELL = 0.45;           // light grid: cells across and along, metres each
 const NB = 256;                                // depth buckets for the back-to-front sort
-const WIND = [0.72, 0.05, 0.62];               // light air, from down the valley and across
+const AIR = [0.72, 0.05, 0.62];                // light air, from down the valley and across
 const DRIFT = [-0.515, 0.857];                 // the way spindrift runs; the sastrugi in the snow shader point along it
 const ALOFT = [-0.86, 0.51];                   // and higher up, where it tears snow off the summits
 const FLAGS = 640, FS = 13;                    // most ridge plumes, numbers kept for each
@@ -363,7 +383,7 @@ const rr = (a, b) => a + (b - a) * rnd();
 const sr = (a) => (rnd() + rnd() - 1) * a;     // triangular, centred on 0
 
 // Dense arrays: the living are always 0..n-1, a death moves the last one into the gap.
-const KEYS = 'x y z vx vy vz age life r0 r1 a0 rot spin cell flip drag sink long seed gy tau gs gt mass dim den'.split(' ');
+const KEYS = 'x y z vx vy vz age life r0 r1 a0 rot spin cell flip drag sink long seed gy tau gs gt mass dim den lie'.split(' ');
 class Puffs {
   constructor(cap) { this.cap = cap; this.n = 0; this.all = KEYS.map((k) => (this[k] = new Float32Array(cap))); }
   kill(i) { const j = --this.n; if (i !== j) for (let k = 0; k < this.all.length; k++) this.all[k][i] = this.all[k][j]; }
@@ -375,12 +395,12 @@ class Puffs {
   }
 }
 class Grains {
-  constructor(cap) { this.cap = cap; this.n = 0; this.g = new Float32Array(cap * 8); this.age = new Float32Array(cap); this.life = new Float32Array(cap); this.drag = new Float32Array(cap); this.size = new Float32Array(cap); }
+  constructor(cap) { this.cap = cap; this.n = 0; this.g = new Float32Array(cap * 8); this.age = new Float32Array(cap); this.life = new Float32Array(cap); this.drag = new Float32Array(cap); this.size = new Float32Array(cap); this.hop = new Uint8Array(cap); }
   kill(i) {
     const j = --this.n; if (i === j) return;
-    this.g.copyWithin(i * 8, j * 8, j * 8 + 8); this.age[i] = this.age[j]; this.life[i] = this.life[j]; this.drag[i] = this.drag[j]; this.size[i] = this.size[j];
+    this.g.copyWithin(i * 8, j * 8, j * 8 + 8); this.age[i] = this.age[j]; this.life[i] = this.life[j]; this.drag[i] = this.drag[j]; this.size[i] = this.size[j]; this.hop[i] = this.hop[j];
   }
-  slot() { return this.n < this.cap ? this.n++ : (rnd() * this.cap) | 0; }
+  slot() { const i = this.n < this.cap ? this.n++ : (rnd() * this.cap) | 0; this.hop[i] = 0; return i; }
 }
 
 // The parts of a run that go through the given kinds of country, [from, to] in metres down it. Neighbours count as one.
@@ -390,7 +410,8 @@ const stretches = (world, ...names) => {
   return out;
 };
 
-const OWN = ['lp', 'lv', 'X', 'Z', 'N', 'O', 'acc', 'side', 'plough', 'stream', 'tumble', 'along', 'even', 'started']; // what is particular to whoever is throwing the snow
+const HUG = -9, CREEP = -7; // for `sink`: runs along the ground with the wind, or down it under its own weight
+const OWN = ['lp', 'lv', 'X', 'Z', 'N', 'O', 'acc', 'side', 'plough', 'stream', 'tumble', 'along', 'even', 'started', 'K', 'wave']; // what is particular to whoever is throwing the snow
 export class Particles {
   constructor({ quality = 'high' } = {}) {
     const q = this.q = QUAL[quality] || QUAL.high;
@@ -411,16 +432,20 @@ export class Particles {
     this.gridTex = new Tex({ w: GW, h: GH, ifmt: gl.R8, fmt: gl.RED, type: gl.UNSIGNED_BYTE, data: this.gridPx });
     this.white = new Tex({ w: 1, h: 1, ifmt: gl.RGBA8, fmt: gl.RGBA, type: gl.UNSIGNED_BYTE, data: new Uint8Array([255, 255, 255, 255]) });
     this.X = [0, 0, -1]; this.Z = [1, 0, 0]; this.N = [0, 1, 0]; this.O = [1, 0, 0]; this.neg = [0, 0, 0]; this.at = [0, 0, 0]; this.lp = [0, 0, 0]; this.lv = [0, 0, 0]; this.sn = [0, 1, 0];
-    this.E1 = [0, 0, -1]; this.E2 = [1, 0, 0]; this.C = [0, 0, 0]; this.camV = [0, 0, 0]; this.lastCam = [0, 0, 0]; this.fwd = [0, 0, -1]; this.acc = new Float32Array(32);
+    this.E1 = [0, 0, -1]; this.E2 = [1, 0, 0]; this.C = [0, 0, 0]; this.camV = [0, 0, 0]; this.lastCam = [0, 0, 0]; this.fwd = [0, 0, -1]; this.acc = new Float32Array(56);
     this.ev = new Float32Array(8 * 6); this.evn = 0;
     this.U = { uShadowTex: null, uCourseM: null, uDepth: null, uProj: null, uNoiseTex: null, uCamV: this.camV, uShut: 1 / 150 }; // uniforms, filled in rather than made anew each frame
     this.uPuff = { uA: null, uB: null, uE1: this.E1, uE2: this.E2, uGlow: 0, uSkyTex: null, uAirTint: this.air, uPx: [1, 1] }; this.uLift = { uSrc: null, uPx: this.uPuff.uPx };
     this.uGround = { uScene: null, uGrid: this.gridTex, uE1: this.E1, uE2: this.E2, uC: this.C, uN: this.sn, uGridK: [1 / (GW * CELL), 1 / (GH * CELL), 0, 0], uVeil: [DRIFT[0], DRIFT[1], 0, 0] };
-    this.uSnow = { uFwd: this.fwd, uDrift: [1.1, 0, 0.7], uBox: [22, 0.0062, 0, 0] }; this.uDust = { uFwd: this.fwd, uDrift: [0.35, 0, 0.25], uBox: [15, 0.0026, 1, 0] };
+    this.uSnow = { uFwd: this.fwd, uDrift: [1.1, 0, 0.7], uOff: [0, 0, 0], uFall: [0, 1.2, 0.28, 0], uBox: [22, 0.0062, 0, 0] }; this.uDust = { uFwd: this.fwd, uDrift: [0.35, 0, 0.25], uOff: [0, 0, 0], uFall: [0, 0.12, 0.35, 0], uBox: [15, 0.0026, 1, 0] };
     this.share = 1; this.thin = 1; this.side = 0; this.plough = 0; this.even = 1; this.stream = 0; this.tumble = 0; this.time = 0; this.frame = 0; this.near = 1.3; this.soft = false; this.half = null; this.cover = 0; this.veil = 0; this.started = false; this.shade = 0; this.aloft = false;
+    // Where we are: K is the snow underfoot, of its own for everybody (see snows.js), ground the table for this mountain. calm: somebody would rather have less going on.
+    this.K = new Snow(); this.ground = null; this.of = null; this.cond = null; this.calm = false; this.wave = 0; this.dazzle = 0; this.wind = [...AIR]; this.fell = 0; this.fallNow = 0; this.dustNow = 0; this.steep = 0; this.gust = 0;
+    this.chunks = new Chunks(quality); this.sluff = new Sluff(quality); this.shook = new Int32Array(24).fill(-1); this.shookN = 0; this.nextBough = 0; this.heard = { ice: 0, wet: 0, slide: 0, pan: 0 }; // for the ears, see audio.js
+    this.uGrain = { uSnow: [1, 0] }; this.uLit = { uFloodP: new Float32Array(12), uFloodD: new Float32Array(12), uFloodC: new Float32Array(9) };
   }
   bake(tex) { this.tex = tex; this.billows.bake(); }
-  reset() { this.P.n = this.G.n = 0; this.started = false; this.stream = this.tumble = this.plough = 0; this.evn = 0; }
+  reset() { this.chunks.reset(); this.sluff.reset(); this.K.fresh = true; this.wave = this.dazzle = 0; this.shook.fill(-1); this.P.n = this.G.n = 0; this.started = false; this.stream = this.tumble = this.plough = 0; this.evn = 0; }
 
   connect(bus) {
     const q = (type, f) => (e) => { if (this.evn < 8) { const o = this.evn++ * 6; this.ev[o] = type; f(e, o); } };
@@ -443,7 +468,7 @@ export class Particles {
     const P = this.P, i = P.slot(), { thin } = this; if (thin < 1) { a *= thin; r1 *= 0.5 + 0.5 * thin; life *= 0.4 + 0.6 * thin; }
     P.x[i] = x; P.y[i] = y; P.z[i] = z; P.vx[i] = vx; P.vy[i] = vy; P.vz[i] = vz; P.age[i] = 0; P.life[i] = life; P.r0[i] = r0 * this.big; P.r1[i] = r1 * this.big; P.a0[i] = a;
     P.rot[i] = rnd() * 6.283; P.spin[i] = sr(0.9); P.cell[i] = cell; P.flip[i] = rnd() < 0.5 ? -1 : 1; P.drag[i] = drag; P.sink[i] = sink; P.long[i] = long; P.seed[i] = rnd() * 40;
-    P.gy[i] = y - 0.2; P.mass[i] = a * r1 * r1 * this.big * this.big; P.tau[i] = 0; P.gs[i] = 0; P.gt[i] = 0;
+    P.gy[i] = y - 0.2; P.lie[i] = 0.16; P.mass[i] = a * r1 * r1 * this.big * this.big; P.tau[i] = 0; P.gs[i] = 0; P.gt[i] = 0;
     return i;
   }
   grain(kind, x, y, z, vx, vy, vz, size, life, drag) {
@@ -471,50 +496,56 @@ export class Particles {
   }
   // The boughs let go of their load: it falls as a curtain, thins to smoke and drifts off. x, z is the trunk; the tree there says
   // how tall and wide the curtain hangs, and a knock only travels so far up.
-  sift(x, y, z, vx, vy, vz, k) {
+  // toward, spread: when only one side of the tree lets go.
+  sift(x, y, z, vx, vy, vz, k, toward = 0, spread = Math.PI) {
     const at = this.at, W = this.world, T = W && W.trees && W.trees.data; let base = y - 1, tall = 7, wide = 0.17, load = 1;
-    if (T) W.treesNear(x, z, 0.6, (i) => { const o = i * 8, v = T[o + 5]; base = T[o + 1]; tall = T[o + 3]; wide = v === 3 ? 0.26 : 0.17; load = v === 4 ? 0.3 : 1; });
-    const lo = tall * 0.12, hi = Math.min(tall * 0.92, 2.4 + 3.6 * k), n = k * load * Math.min(1, 0.2 + tall / 8) * this.q.rate;
-    const from = (up = 1) => { const h = lo + (hi - lo) * rnd() * up, a = rnd() * 6.283, r = ((tall - h) * wide + 0.15) * rr(0.45, 1.05); at[0] = x + Math.cos(a) * r; at[1] = base + h; at[2] = z + Math.sin(a) * r; };
+    if (T) W.treesNear(x, z, 0.6, (i) => { const o = i * 8, v = T[o + 5]; base = T[o + 1]; tall = T[o + 3]; wide = v === 3 ? 0.26 : 0.17; load = v === 4 ? 0.3 : 1; if (!this.shook.includes(i)) this.mark(i); });
+    const wet = this.K.wet, dry = 1 - 0.92 * wet;
+    const lo = tall * 0.12, hi = Math.min(tall * 0.92, 2.4 + 6.5 * k), n = k * load * Math.min(1, 0.2 + tall / 8) * this.q.rate;
+    const from = (up = 1) => { const h = lo + (hi - lo) * rnd() * up, a = toward + (rnd() * 2 - 1) * spread, r = ((tall - h) * wide + 0.15) * rr(0.45, 1.05); at[0] = x + Math.cos(a) * r; at[1] = base + h; at[2] = z + Math.sin(a) * r; };
     // Veils of powder drawn out by the fall, and a little smoke that stays in the air.
-    for (let i = 0, c = Math.round(96 * n + 2); i < c; i++) {
+    for (let i = 0, c = Math.round((120 * n + 2) * dry); i < c; i++) {
       if (rnd() < 0.24) { from(0.75); this.puff(rnd() < 0.5 ? 4 + (rnd() * 2 | 0) : (rnd() * 4) | 0, at[0], at[1], at[2], vx * 0.12 + sr(0.6), -rr(0.2, 1.0), vz * 0.12 + sr(0.6), rr(0.45, 0.75), rr(1.1, 2.0), rr(2.0, 4.2), rr(0.2, 0.6), 1.8, rr(0.5, 1.2), 0.3); }
-      else { from(); this.puff(4 + (rnd() * 2 | 0), at[0], at[1], at[2], vx * 0.10 + sr(0.35), -rr(0.8, 2.8), vz * 0.10 + sr(0.35), rr(0.30, 0.55), rr(0.75, 1.4), rr(1.0, 2.4), rr(0.35, 0.95), 1.6, rr(1.8, 3.2), rr(0.4, 1.0)); }
+      else { from(); this.puff(4 + (rnd() * 2 | 0), at[0], at[1], at[2], vx * 0.10 + sr(0.35), -rr(0.8, 2.8), vz * 0.10 + sr(0.35), rr(0.28, 0.48), rr(0.6, 1.15), rr(1.0, 2.4), rr(0.3, 0.8), 1.6, rr(1.8, 3.2), rr(0.8, 1.6)); }
     }
-    for (let i = 0, c = 1000 * n; i < c; i++) { from(); this.grain(GRAIN, at[0], at[1], at[2], vx * rr(0, 0.3) + sr(0.8), -rr(0, 2.2), vz * rr(0, 0.3) + sr(0.8), rr(0.004, 0.012), rr(1.0, 2.8), rr(1.6, 6)); }
-    for (let i = 0, c = 46 * n; i < c; i++) { from(); this.grain(CLUMP, at[0], at[1], at[2], vx * 0.15 + sr(0.8), -rr(0.3, 2), vz * 0.15 + sr(0.8), rr(0.014, 0.05), 2, 0.3); }
+    for (let i = 0, c = 1000 * n * (1 - 0.6 * wet); i < c; i++) { from(); this.grain(GRAIN, at[0], at[1], at[2], vx * rr(0, 0.3) + sr(0.8), -rr(0, 2.2), vz * rr(0, 0.3) + sr(0.8), rr(0.004, 0.012), rr(1.0, 2.8), rr(1.6, 6)); }
+    for (let i = 0, c = 46 * n * (1 + 2 * wet); i < c; i++) { from(); this.grain(CLUMP, at[0], at[1], at[2], vx * 0.15 + sr(0.8), -rr(0.3, 2), vz * 0.15 + sr(0.8), rr(0.014, 0.05), 2, 0.3); }
+    if (wet > 0.3) for (let i = 0, c = 9 * n * wet; i < c; i++) { from(); this.chunks.lump(at[0], at[1], at[2], vx * 0.1 + sr(0.6), -rr(0.3, 2), vz * 0.1 + sr(0.6), rr(0.05, 0.13), wet); }
   }
 
   // A throw of snow: where along the board it leaves (a0 to a1, off to the side), the two velocities to blend, how much of each kind per second.
   throwSnow(R, dt, k, a0, a1, off, dir, fwdK, out, up, puffs, sprays, grains, clumps, size, idx, body = 1) {
+    const { K } = this; puffs *= K.puff; sprays *= K.spray; grains *= K.grain; clumps *= K.lump; if (this.calm) { puffs *= 0.6; sprays *= 0.6; }
     this.even = Math.min(1, puffs * k / (3 + 1.5 * Math.hypot(R.vel[0], R.vel[1], R.vel[2]))); // puffs per metre: too few to run together must be faint, or they are balls of cotton wool
     this.fling(0, this.due(idx, puffs * k, dt), R, dt, a0, a1, off, dir, fwdK, out, up, size, idx, body); this.fling(1, this.due(idx + 1, sprays * k, dt), R, dt, a0, a1, off, dir, fwdK, out, up, size, idx, body);
     this.fling(2, this.due(idx + 2, grains * k, dt), R, dt, a0, a1, off, dir, fwdK, out, up, size, idx, body); this.fling(3, this.due(idx + 3, clumps * k, dt), R, dt, a0, a1, off, dir, fwdK, out, up, size, idx, body);
   }
   fling(kind, n, R, dt, a0, a1, off, dir, fwdK, out, up, size, idx, body) {
     const low = kind === 1 ? 0.35 + 0.65 * body : 1; // a sheet of spray hangs on to the board: a light one is short and low, or it floats off as a patch of its own
-    const { X, N, lp, along, even, time: t } = this, P = R.pos, v = R.vel, gust = 0.72 + 0.28 * Math.sin(t * 17.3 + idx) + 0.22 * Math.sin(t * 41.7 + idx * 2.1);
+    const { X, N, lp, along, even, time: t, K } = this, tight = K.tight, j = 1 - 0.85 * tight, { hang, sink, grit, thick } = K; size *= K.size; out *= K.out; up *= K.up; fwdK *= K.fwd; // tight: every grain leaves like the one before, and the fan has an edge
+    const P = R.pos, v = R.vel, gust = 0.72 + 0.28 * Math.sin(t * 17.3 + idx) + 0.22 * Math.sin(t * 41.7 + idx * 2.1);
     for (let i = 0; i < n; i++) {
       const f = rnd(), a = (a0 + (a1 - a0) * Math.pow(rnd(), 0.8)) * along, s = off + sr(0.05), back = (1 - f) * dt;
-      const g = gust * (0.75 + 0.5 * Math.abs(Math.sin(a * 5 + t * 9 + idx))); // fingers along the edge
-      const sp = kind === 1 ? rr(0.72, 1.12) : kind === 0 ? rr(0.22, 0.85) : rr(0.55, 1.45), o = out * g * sp, u = up * g * low * (kind === 0 ? 0.08 + 1.12 * Math.pow(rnd(), 1.15) : rr(0.35, 1.15) * sp), h = fwdK * (kind === 0 ? rr(0.55, 1.0) : rr(0.8, 1.35));
-      const vx = v[0] * h + dir[0] * o + N[0] * u + sr(0.5), vy = v[1] * h + dir[1] * o + N[1] * u + sr(0.35), vz = v[2] * h + dir[2] * o + N[2] * u + sr(0.5);
+      const g0 = gust * (0.75 + 0.5 * Math.abs(Math.sin(a * 5 + t * 9 + idx))), g = g0 + (1 - g0) * tight * 0.8; // fingers along the edge
+      let sp = kind === 1 ? rr(0.72, 1.12) : kind === 0 ? rr(0.22, 0.85) : rr(0.55, 1.45); if (kind) sp += (1.12 - sp) * tight * 0.5; const o = out * g * sp, u = up * g * low * (kind === 0 ? 0.08 + 1.12 * Math.pow(rnd(), 1.15) : rr(0.35, 1.15) * sp), h = fwdK * (kind === 0 ? rr(0.55, 1.0) : rr(0.8, 1.35));
+      const vx = v[0] * h + dir[0] * o + N[0] * u + sr(0.5) * j, vy = v[1] * h + dir[1] * o + N[1] * u + sr(0.35) * j, vz = v[2] * h + dir[2] * o + N[2] * u + sr(0.5) * j;
       const x = lp[0] + (P[0] - lp[0]) * f + X[0] * a + dir[0] * s + vx * back, y = lp[1] + (P[1] - lp[1]) * f + X[1] * a + dir[1] * s + N[1] * 0.05 + vy * back, z = lp[2] + (P[2] - lp[2]) * f + X[2] * a + dir[2] * s + vz * back;
-      if (kind === 1) this.puff(6 + (rnd() * 2 | 0), x, y, z, vx + sr(1.2), vy + sr(1.0), vz + sr(1.2), rr(0.16, 0.26), rr(0.42, 0.88) * size, rr(0.22, 0.50) * low, rr(0.78, 0.96), rr(1.3, 2.2), 5, rr(0.35, 1.0));
+      if (kind === 1) this.puff(6 + (rnd() * 2 | 0), x, y, z, vx + sr(1.2) * j, vy + sr(1.0) * j, vz + sr(1.2) * j, rr(0.16, 0.26), rr(0.42, 0.88) * size, rr(0.22, 0.50) * low * (1 + 1.4 * tight), rr(0.78, 0.96), rr(1.3, 2.2), 5, rr(0.35, 1.0) + 0.9 * tight);
       else if (kind === 0) {
         const top = sat((u / (up * g + 0.01) - 0.55) / 0.6), w = rnd() < 0.36 + 0.5 * top + 0.6 * (1 - even), cell = w ? 4 + (rnd() * 2 | 0) : (rnd() * 4) | 0, tx = sr(1.3), ty = sr(0.6), tz = sr(1.3), thin = (1 - 0.62 * top) * body * even, torn = 0.9 * (1 - even);
         // Most of it is the body: thick, close to the board, gone in under a second. The rest is the smoke that stays behind.
-        if (rnd() < 0.62) this.puff(cell, x, y, z, vx + tx, vy + ty, vz + tz, rr(0.18, 0.32), rr(0.55, 1.10) * size, rr(0.55, 1.15), rr(8.0, 14.0) * thin, rr(1.9, 3.4), rr(0.4, 1.4), rr(0.05, 0.4) + torn);
-        else this.puff(cell, x, y, z, vx + tx, vy + ty, vz + tz, rr(0.18, 0.34), (0.95 + 1.35 * rnd() * rnd()) * size * (w ? 1.2 : 1), rr(1.5, 3.4) * (0.6 + 0.6 * size), rr(1.8, 3.6) * thin, rr(2.2, 4.0), rr(0.08, 0.38), rr(0.1, 0.6) + torn);
-      } else if (kind === 2) { const s2 = rnd(); this.grain(GRAIN, x, y, z, vx + sr(0.8), vy + sr(0.7), vz + sr(0.8), 0.0042 + 0.0095 * s2 * s2 * s2, rr(0.35, 1.2), rr(1.0, 4.2) * (1.35 - s2 * 0.7)); }
-      else this.grain(CLUMP, x, y, z, vx + sr(0.7), vy + sr(0.7), vz + sr(0.7), 0.006 + 0.022 * Math.pow(rnd(), 3), rr(0.7, 1.6), rr(0.15, 0.5));
+        if (rnd() < 0.62) this.puff(cell, x, y, z, vx + tx, vy + ty, vz + tz, rr(0.18, 0.32), rr(0.55, 1.10) * size, rr(0.55, 1.15) * (0.5 + 0.5 * hang), rr(8.0, 14.0) * thin * thick, rr(1.9, 3.4), rr(0.4, 1.4) * sink, rr(0.05, 0.4) + torn);
+        else this.puff(cell, x, y, z, vx + tx, vy + ty, vz + tz, rr(0.18, 0.34), (0.95 + 1.35 * rnd() * rnd()) * size * (w ? 1.2 : 1), rr(1.5, 3.4) * (0.6 + 0.6 * size) * hang, rr(1.8, 3.6) * thin * thick * (0.75 + 0.25 * hang), rr(2.2, 4.0), rr(0.08, 0.38) * sink, rr(0.1, 0.6) + torn);
+      } else if (kind === 2) { const s2 = rnd(); this.grain(GRAIN, x, y, z, vx + sr(0.8) * j, vy + sr(0.7) * j, vz + sr(0.8) * j, (0.0042 + 0.0095 * s2 * s2 * s2) * grit, rr(0.35, 1.2), rr(1.0, 4.2) * (1.35 - s2 * 0.7) * (1 - 0.45 * tight)); }
+      else this.grain(CLUMP, x, y, z, vx + sr(0.7), vy + sr(0.7), vz + sr(0.7), (0.006 + 0.022 * Math.pow(rnd(), 3)) * (1 + 1.1 * K.wet), rr(0.7, 1.6), rr(0.15, 0.5));
     }
   }
 
   // --- one frame of the ride ---
   update(R, dt, world, view) {
     if (!(dt > 0)) return;
-    dt = Math.min(dt, 0.1); this.world = world; this.time += dt; this.frame++;
+    dt = Math.min(dt, 0.1); this.world = world; this.cond = view ? view.cond : null; this.time += dt; this.frame++;
+    if (this.of !== world) { this.of = world; this.ground = new Ground(world.plan); this.K.fresh = true; this.reset(); }
     const { X, Z, N, O, lp, lv } = this, P = R.pos, v = R.vel, sp = Math.hypot(v[0], v[1], v[2]);
     const jump = Math.hypot(P[0] - lp[0], P[1] - lp[1], P[2] - lp[2]);
     if (!this.started || jump > 3 + sp * dt * 3) { lp[0] = P[0]; lp[1] = P[1]; lp[2] = P[2]; lv[0] = v[0]; lv[1] = v[1]; lv[2] = v[2]; this.started = true; }
@@ -525,13 +556,16 @@ export class Particles {
     else if (R.mode === 'grind') this.grind(R, sp, dt, view);
     else if (R.mode === 'crash') this.wreck(R, sp, dt, soft);
     this.aloft = R.mode === 'air'; if (this.stream > 0) { this.stream -= dt; if (this.aloft) this.shed(R, dt); }
+    this.boughs(R, sp, dt);
+    this.sluff.step(dt, world, R); this.tongue(dt); this.chunks.step(dt, world);
+    const H = this.heard, { K } = this; H.ice = sat(K.chip / 300); H.wet = K.wet; H.slide = this.sluff.load; H.pan = this.sluff.pan;
     this.weather(R, dt, world, view);
     this.simPuffs(dt); this.simGrains(dt);
     for (let i = 0; i < 3; i++) { lp[i] = P[i]; lv[i] = v[i]; }
   }
   // Snow thrown up by somebody else, once a frame for each. who: what is remembered of them, from `thrower`. share: how much of what the
   // player would throw, less for people further off. thin: below 1 for clouds that would hide whoever made them. Call before update().
-  thrower() { return { lp: [0, 0, 0], lv: [0, 0, 0], X: [1, 0, 0], Z: [0, 0, 1], N: [0, 1, 0], O: [0, 0, 1], acc: new Float32Array(32), side: 0, plough: 0, stream: 0, tumble: 0, along: 1, even: 1, started: false, mode: '', air: 0 }; }
+  thrower() { return { lp: [0, 0, 0], lv: [0, 0, 0], X: [1, 0, 0], Z: [0, 0, 1], N: [0, 1, 0], O: [0, 0, 1], acc: new Float32Array(56), K: new Snow(), wave: 0, side: 0, plough: 0, stream: 0, tumble: 0, along: 1, even: 1, started: false, mode: '', air: 0 }; }
   swap(who) { for (const k of OWN) { const t = this[k]; this[k] = who[k]; who[k] = t; } }
   also(who, R, dt, view, share, thin = 1) {
     if (!(dt > 0)) return; dt = Math.min(dt, 0.1);
@@ -565,6 +599,7 @@ export class Particles {
     const want = clamp(vz * 9, -1.4, 1.4) - clamp(turn * 0.12, -1, 1) - R.edge * 0.35 * this.along;
     this.side += (clamp(want * 3, -1, 1) - this.side) * (1 - Math.exp(-16 * dt));
     const s = this.side < 0 ? -1 : 1; O[0] = Z[0] * s; O[1] = Z[1] * s; O[2] = Z[2] * s;
+    const g = this.ground; if (g) g.ease(this.K, R.d ?? -R.pos[2], R.pos[1], R.surface === 'powder' ? smooth(0.3, 0.75, R.powder) : 0, R.surface === 'ice', this.cond, 1 - Math.exp(-3.2 * dt)); // half a second from one kind to the next
   }
   ride(R, sp, dt, soft) {
     if (sp < 1.2) return;
@@ -576,8 +611,9 @@ export class Particles {
       const sheet = (u, off, idx, size) => this.throwSnow(R, dt, k * u, 0.58, -0.72, off, O, 0.40 + 0.22 * slip, (1.4 + sp * (0.09 + 0.17 * hard)), (1.1 + sp * (0.09 + 0.19 * hard)) * (0.28 + 0.72 * soft), 150 * (0.35 + 0.65 * soft), 84 * (1.5 - 0.5 * soft), 3600 * (1.7 - 0.7 * soft), 46 * (0.3 + 0.7 * soft), size, idx, ice ? 0.06 : 0.22 + 0.78 * soft);
       if (R.gear !== 'ski') sheet(1, -0.08, 0, sz); else { sheet(0.64, 0.12, 0, sz * 0.94); sheet(0.36, -0.20, 20, sz * 0.8); } // two edges share it, the outside ski more
     }
+    this.extra(R, sp, dt, hard, soft, k);
     this.plough *= Math.exp(-3.4 * dt); // a hard landing buries the board: it throws snow to both sides until it has climbed out
-    const b = pw * smooth(5, 19, sp), pl = this.plough > 0.06 ? this.plough * Math.min(1.3, sp / 14) : 0;
+    const b = pw * smooth(5, 19, sp) * (1 + 0.5 * this.K.cloud), flat = (1 - pw) * smooth(8, 27, sp), pl = this.plough > 0.06 ? this.plough * Math.min(1.3, sp / 14) : 0;
     if (pl > 0) for (let s = -1; s < 2; s += 2) { const M = this.neg; M[0] = Z[0] * s; M[1] = Z[1] * s; M[2] = Z[2] * s; this.throwSnow(R, dt, pl, 0.7, -0.5, 0.12, M, 0.62, 1.5 + sp * 0.16, 1.4 + sp * 0.17, 95, 70, 2300, 60, 0.85, s < 0 ? 24 : 28); }
     if (b > 0.02) { // deep snow parts around the nose and closes behind the tail
       this.throwSnow(R, dt, b, 0.75, 0.30, 0.10, Z, 0.58, 0.8 + sp * 0.10, 0.9 + sp * 0.095, 38, 64, 900, 12, 0.62, 4, 0.45);
@@ -585,7 +621,78 @@ export class Particles {
       this.throwSnow(R, dt, b, 0.75, 0.30, 0.10, M, 0.58, 0.8 + sp * 0.10, 0.9 + sp * 0.095, 38, 64, 900, 12, 0.62, 8, 0.45);
       this.throwSnow(R, dt, b * (1 - 0.6 * hard), -0.5, -0.85, 0, O, 0.42, 0.6, 1.2 + sp * 0.13, 58, 50, 1100, 12, 0.80, 12, 0.5);
     }
+    // On hard snow a board that runs straight still draws two thin fans out of the surface, and what it draws out says what it runs on.
+    if (flat > 0.05) for (let s = -1; s < 2; s += 2) { const M = this.neg; M[0] = Z[0] * s; M[1] = Z[1] * s; M[2] = Z[2] * s; this.throwSnow(R, dt, flat, 0.55, -0.70, 0.10, M, 0.50, 0.5 + sp * 0.07, 0.7 + sp * 0.055, 26, 30, 950, 16, 0.60, s < 0 ? 44 : 48, 0.3); }
   }
+  // What else this kind of snow does under a working edge: see the columns of the same names in snows.js.
+  extra(R, sp, dt, hard, soft, k) {
+    const { K, X, N, O, chunks, share } = this, P = R.pos, v = R.vel, al = this.along, go = smooth(5, 13, sp), work = Math.max(hard * go, 0.16 * smooth(12, 26, sp)); // at speed something comes loose even when you do not turn
+    // Splinters go on ahead of you and skip down the hill. Even a flat board on ice shakes a few loose.
+    if (K.chip > 1) for (let i = this.due(32, K.chip * work, dt); i > 0; i--) { const a = rr(-0.7, 0.6) * al, h = rr(0.95, 1.55), o = rr(-0.8, 4.0) * hard; this.chip(P[0] + X[0] * a, P[1] + X[1] * a + 0.03, P[2] + X[2] * a, v[0] * h + O[0] * o + sr(1.6), v[1] * h + N[1] * (0.3 + 4 * rnd() * rnd()), v[2] * h + O[2] * o + sr(1.6)); }
+    if (share > 0.35 && work > 0.12) {
+      const y = P[1] + 0.03, px = P[0] + O[0] * 0.32, pz = P[2] + O[2] * 0.32, slow = this.calm ? 0.5 : 1;
+      for (let i = this.due(33, K.slab * work * slow, dt); i > 0; i--) { const f = rr(0.35, 0.72), o = rr(1.6, 4.2), a = sr(0.8), w = 0.16 + 0.34 * rnd() * rnd(); chunks.plate(px + X[0] * a, y, pz + X[2] * a, v[0] * f + O[0] * o, v[1] * f + rr(0.4, 1.7), v[2] * f + O[2] * o, w); }
+      for (let i = this.due(34, K.ball * work * slow, dt); i > 0; i--) { const f = rr(0.5, 1.0), o = rr(0.8, 3.8), t = rnd(); chunks.lump(px + sr(0.6), y, pz + sr(0.6), v[0] * f + O[0] * o, v[1] * f + rr(0.8, 3.2), v[2] * f + O[2] * o, (0.026 + 0.070 * t * t * t * t) * (1 + 0.45 * K.wet), K.wet); }
+      for (let i = this.due(43, K.chip * 0.16 * work * slow, dt); i > 0; i--) { const f = rr(0.85, 1.4), o = rr(-0.6, 3.6); chunks.shard(px + sr(0.6), y, pz + sr(0.6), v[0] * f + O[0] * o + sr(1), v[1] * f + rr(0.6, 4), v[2] * f + O[2] * o + sr(1), 0.022 + 0.075 * Math.pow(rnd(), 2.4)); }
+      // Now and then a whole piece of the wind-packed crust gives way below the edge and goes, in plates that lay side by side.
+      this.crack = (this.crack ?? 0) + (share === 1 ? K.slab * work * dt * 0.09 * slow : 0); if (this.crack > 1) { this.crack = 0; this.panel(R); }
+    }
+    if (share === 1 && K.sluff > 0.05 && work > 0.05) this.sluff.cut(P[0], P[1], P[2], v[0], v[2], O[0], O[2], K.sluff * work * dt * 3.4);
+    // A hard turn in deep snow throws a wave that stands up beside the nose, comes over your head, and you are out from under it.
+    const heavy = K.cloud * smooth(0.42, 0.95, hard) * smooth(8, 18, sp) * soft * (this.calm ? 0 : 1); this.wave += (heavy - this.wave) * (1 - Math.exp(-(heavy > this.wave ? 9 : 5) * dt));
+    if (this.wave > 0.18) { // less than that would be a few lost puffs over your head
+      if (share === 1) this.dazzle = Math.max(this.dazzle, 0.55 * this.wave);
+      // Many and torn, each with little in it, so they run together into one sheet: a few thick ones would be white balls on a string.
+      for (let i = this.due(35, 105 * this.wave, dt); i > 0; i--) { const h = rr(0.80, 1.04), o = rr(-0.4, 2.8), u = rr(4.2, 8.8) * (0.55 + 0.45 * this.wave), a = rr(0.2, 0.8) * al; this.puff(rnd() < 0.75 ? 4 + (rnd() * 2 | 0) : (rnd() * 4) | 0, P[0] + X[0] * a + O[0] * 0.3, P[1] + 0.25, P[2] + X[2] * a + O[2] * 0.3, v[0] * h + O[0] * o + sr(1.2), v[1] * h + u, v[2] * h + O[2] * o + sr(1.2), rr(0.25, 0.45), rr(1.0, 1.9) * K.size, rr(1.2, 2.6) * K.hang * 0.8, rr(2.4, 5.0) * (0.15 + 0.85 * this.wave), rr(1.1, 1.8), rr(0.3, 0.8) * K.sink, rr(0.7, 1.5)); }
+      for (let i = this.due(36, 900 * this.wave, dt); i > 0; i--) { const h = rr(0.72, 1.08), o = rr(-0.6, 3.6), u = rr(3.5, 9.5), a = rr(-0.2, 0.8) * al; this.grain(GRAIN, P[0] + X[0] * a, P[1] + 0.2, P[2] + X[2] * a, v[0] * h + O[0] * o + sr(1.4), v[1] * h + u, v[2] * h + O[2] * o + sr(1.4), rr(0.004, 0.012), rr(0.8, 1.9), rr(0.8, 2)); }
+    }
+    // On a wall the loose snow does not stay: it creeps down in sheets, hugging it.
+    const wall = smooth(0.10, 0.34, Math.hypot(N[0], N[2]) - 0.20 + 0.25 * Math.abs(N[0])); if (K.slide > 0.05 && wall > 0.02) for (let i = this.due(37, 46 * K.slide * wall * (0.25 * go + work), dt); i > 0; i--) { const f = rr(0.05, 0.45), a = sr(0.9); this.creep(P[0] + X[0] * a + O[0] * rr(0, 0.5), P[1], P[2] + X[2] * a + O[2] * rr(0, 0.5), v[0] * f + O[0] * rr(0.2, 2), v[2] * f + O[2] * rr(0.2, 2), rr(0.20, 0.32), rr(0.5, 1.1), rr(0.9, 2.2), rr(2.2, 4.4), 0.10, 0.5, rr(0.8, 1.9)); }
+  }
+  chip(x, y, z, vx, vy, vz) { const { G } = this, i = G.n < G.cap ? G.n : -1; this.grain(SHARD, x, y, z, vx, vy, vz, 0.006 + 0.026 * Math.pow(rnd(), 2.2), rr(1.2, 2.8), rr(0.05, 0.18)); if (i >= 0) G.hop[i] = 12; }
+  creep(x, y, z, vx, vz, r0, r1, life, a, lie, drag, long = 0.5) { const P = this.P, i = this.puff(rnd() < 0.7 ? 4 + (rnd() * 2 | 0) : (rnd() * 4) | 0, x, y + lie, z, vx, 0, vz, r0, r1, life, a, drag, CREEP, long); P.lie[i] = lie; P.gy[i] = y; return i; }
+  // A panel of wind slab, cracked across. The far plates go first, each pulls the next.
+  panel(R) {
+    const { O, chunks, world } = this, P = R.pos, v = R.vel, sp = Math.hypot(v[0], v[2]) || 1, fx = v[0] / sp, fz = v[2] / sp, w = rr(0.42, 0.62), n = this.q.rate < 0.5 ? 2 : 3;
+    for (let i = 0; i < n + 1; i++) for (let j = 0; j < n; j++) { const a = (i - 0.8) * w * 1.5 + sr(0.12), b = 1.0 + j * w * 1.5 + sr(0.12), x = P[0] + fx * a + O[0] * b, z = P[2] + fz * a + O[2] * b; chunks.plate(x, world.heightAt(x, z) + 0.05, z, v[0] * 0.30 + O[0] * rr(1.2, 2.2), 0.4, v[2] * 0.30 + O[2] * rr(1.2, 2.2), w, (n - 1 - j) * 0.09 + rnd() * 0.05); }
+    for (let i = (14 * this.q.rate) | 0; i > 0; i--) { const a = rr(-1, 2), b = rr(0.6, 2.6); this.puff(4 + (rnd() * 2 | 0), P[0] + fx * a + O[0] * b, P[1] + 0.1, P[2] + fz * a + O[2] * b, v[0] * 0.3 + O[0], rr(0.4, 1.8), v[2] * 0.3 + O[2], 0.25, rr(0.6, 1.3), rr(0.6, 1.4), rr(1.6, 3.6), 2, 0.8, 0.6); }
+  }
+  // What a landing sends up besides the ring. k: how hard, m: with how much snow, deep: how much of it is powder.
+  blast(R, k, m, deep) {
+    const { K, X, Z, N, chunks, share } = this, P = R.pos, v = R.vel, q = this.q.rate * share, e = sat((k - 0.55) / 0.8), slow = this.calm ? 0.4 : 1;
+    if (share > 0.35) {
+      for (let i = Math.round(K.slab * k * 1.5 * slow); i > 0; i--) { const a = rnd() * 6.283, c = Math.cos(a), s = Math.sin(a), o = rr(1.5, 4.5) * (0.5 + k), h = rr(0.35, 0.8); chunks.plate(P[0] + c * 0.7, P[1] + 0.05, P[2] + s * 0.7, v[0] * h + c * o, rr(0.5, 2.0) * k, v[2] * h + s * o, 0.18 + 0.4 * rnd() * rnd()); }
+      for (let i = Math.round(K.ball * k * 1.3 * slow); i > 0; i--) { const a = rnd() * 6.283, c = Math.cos(a), s = Math.sin(a), o = rr(1.5, 5) * (0.5 + 0.6 * k), h = rr(0.45, 1), t = rnd(); chunks.lump(P[0] + c * 0.4, P[1] + 0.08, P[2] + s * 0.4, v[0] * h + c * o, v[1] * h + rr(1.5, 5.5) * Math.min(1.3, k), v[2] * h + s * o, (0.03 + 0.09 * t * t) * (1 + 0.4 * K.wet), K.wet); }
+      for (let i = Math.round(K.chip * 0.03 * k * slow); i > 0; i--) { const a = rnd() * 6.283, o = rr(1, 6) * (0.5 + 0.6 * k), h = rr(0.7, 1.25); chunks.shard(P[0], P[1] + 0.06, P[2], v[0] * h + Math.cos(a) * o, v[1] * h + rr(1, 4) * Math.min(1.3, k), v[2] * h + Math.sin(a) * o, 0.025 + 0.09 * Math.pow(rnd(), 2)); }
+    }
+    if (K.chip > 1) for (let i = (K.chip * 0.45 * k * q) | 0; i > 0; i--) { const a = rnd() * 6.283, o = rr(1, 7) * k, h = rr(0.8, 1.25); this.chip(P[0], P[1] + 0.05, P[2], v[0] * h + Math.cos(a) * o, v[1] * h + rr(0.8, 5) * k, v[2] * h + Math.sin(a) * o); }
+    if (share === 1 && K.sluff > 0.05) for (let i = Math.round(5 * k * K.sluff); i > 0; i--) { const s = i & 1 ? 1 : -1; this.sluff.cut(P[0] + sr(1.5), P[1], P[2] + sr(1.5), v[0], v[2], Z[0] * s, Z[2] * s, 0.5 * k); }
+    const boom = e * Math.max(deep * sat(K.puff), K.chop) * slow; if (boom < 0.06) return;
+    // The big ones: a crown that goes up with you, and a tower that stays where you came down.
+    if (share === 1) this.dazzle = Math.max(this.dazzle, boom);
+    for (let i = Math.round(46 * boom * q); i > 0; i--) { const a = rnd() * 6.283, c = Math.cos(a), s = Math.sin(a), o = rr(1.5, 6.5), h = rr(0.62, 0.95), rx = X[0] * c + Z[0] * s, rz = X[2] * c + Z[2] * s; this.puff((rnd() * (rnd() < 0.3 ? 6 : 4)) | 0, P[0] + rx * 0.6, P[1] + 0.2, P[2] + rz * 0.6, v[0] * h + rx * o, Math.max(-2, v[1] * h) + N[1] * rr(3.5, 10) * K.rise * (0.6 + 0.5 * boom), v[2] * h + rz * o, rr(0.3, 0.5), rr(1.2, 2.6) * (0.7 + 0.4 * boom), rr(1.4, 3.4) * (0.6 + 0.4 * K.hang), rr(3.5, 7), rr(1.2, 2.2), rr(0.4, 1.0) * K.sink, rr(0, 0.5)); }
+    for (let i = Math.round(26 * boom * q); i > 0; i--) { const a = rnd() * 6.283, h = rr(0.05, 0.42), o = rr(0.4, 3.2); this.puff((rnd() * 4) | 0, P[0] + Math.cos(a) * 0.5, P[1] + 0.2, P[2] + Math.sin(a) * 0.5, v[0] * h + Math.cos(a) * o, rr(1.5, 8.5) * K.rise, v[2] * h + Math.sin(a) * o, rr(0.4, 0.6), rr(1.7, 3.2), rr(2.6, 5) * (0.6 + 0.4 * K.hang), rr(3, 6), rr(1.6, 2.6), rr(0.2, 0.6) * K.sink); }
+    for (let i = (900 * boom * q) | 0; i > 0; i--) { const a = rnd() * 6.283, o = rr(1, 8), h = rr(0.5, 1.05); this.grain(rnd() < 0.05 ? CLUMP : GRAIN, P[0], P[1] + 0.2, P[2], v[0] * h + Math.cos(a) * o, rr(3, 12) * (0.5 + 0.5 * boom), v[2] * h + Math.sin(a) * o, rr(0.004, 0.014), rr(0.9, 2.2), rr(0.6, 2)); }
+  }
+  // The slide that runs beside you (sluff.js): a low boiling front, the smoke it raises, and lumps carried along.
+  tongue(dt) {
+    const S = this.sluff, n = S.n; if (!n) return; let M = 0; for (let i = 0; i < n; i++) M += S.m[i]; const slow = this.calm ? 0.6 : 1;
+    for (let i = this.due(38, Math.min(170, 60 * M) * slow, dt); i > 0; i--) { const j = S.any(rnd()), m = S.m[j], w = 0.5 + 0.9 * m; this.creep(S.x[j] + sr(w), S.y[j], S.z[j] + sr(w), S.vx[j] * rr(0.75, 1.12), S.vz[j] * rr(0.75, 1.12), rr(0.35, 0.55), rr(0.9, 1.8) * (0.55 + 0.6 * m), rr(0.6, 1.5), rr(5.5, 10), rr(0.18, 0.6) * (0.5 + 0.7 * m), 0.35, rr(0.1, 0.6)); }
+    for (let i = this.due(39, Math.min(100, 30 * M) * slow, dt); i > 0; i--) { const j = S.any(rnd()), m = S.m[j], h = rr(0.6, 1); this.puff(rnd() < 0.7 ? 4 + (rnd() * 2 | 0) : (rnd() * 4) | 0, S.x[j] + sr(0.7), S.y[j] + 0.4, S.z[j] + sr(0.7), S.vx[j] * h, rr(0.6, 2.8) * (0.4 + 0.7 * m), S.vz[j] * h, 0.4, rr(1.0, 2.2) * (0.5 + 0.6 * m), rr(1.2, 2.8), rr(1.5, 3.2), rr(1.4, 2.4), rr(0.3, 0.8), rr(0.5, 1.3)); }
+    for (let i = this.due(40, 620 * Math.min(3, M) * slow, dt); i > 0; i--) { const j = S.any(rnd()), h = rr(0.8, 1.3); this.grain(rnd() < 0.10 ? CLUMP : GRAIN, S.x[j] + sr(0.9), S.y[j] + rr(0.1, 0.5), S.z[j] + sr(0.9), S.vx[j] * h + sr(1.2), rr(0.4, 3.4), S.vz[j] * h + sr(1.2), rr(0.004, 0.014), rr(0.4, 1.1), rr(0.6, 2)); }
+    for (let i = this.due(41, 11 * Math.min(3, M) * slow, dt); i > 0; i--) { const j = S.any(rnd()), h = rr(0.85, 1.25), t = rnd(); this.chunks.lump(S.x[j] + sr(0.8), S.y[j] + 0.1, S.z[j] + sr(0.8), S.vx[j] * h, rr(0.2, 1.8), S.vz[j] * h, 0.035 + 0.12 * t * t * t); }
+  }
+  // Snow on the branches. Go by within reach and that side lets go; in the woods a tree further on, never in your way, gives up its load by itself.
+  boughs(R, sp, dt) {
+    const { K, world: W, shook } = this, T = W.trees && W.trees.data; if (!T || K.bough < 0.05 || sp < 4) return; const P = R.pos, v = R.vel, fx = v[0] / sp, fz = v[2] / sp;
+    this.nextBough -= dt; const look = this.nextBough <= 0 && K.bough > 0.75 && R.mode !== 'crash'; if (!look && this.frame % 3) return;
+    const hold = this.heed || (this.heed = { i: -1, d: 0, far: false, side: 0, call: (i, q) => { const h = this.heed; if (this.shook.includes(i)) return; const o = i * 8, D = this.world.trees.data, dx = D[o] - this.lp[0], dz = D[o + 2] - this.lp[2], V = this.lv, s = Math.hypot(V[0], V[2]) || 1, off = Math.abs(-dx * V[2] + dz * V[0]) / s; if (h.far ? off > 2.8 && off < 9.5 && rnd() < 0.5 : q < h.d) { h.i = i; h.d = q; h.side = off; } } });
+    hold.far = false; hold.i = -1; hold.d = 1e9; W.treesNear(P[0] + fx * 0.6, P[2] + fz * 0.6, 3.3, hold.call);
+    if (hold.i >= 0) { const o = hold.i * 8, d = Math.sqrt(hold.d), k = (0.42 - 0.10 * d) * K.bough * smooth(4, 14, sp); if (k > 0.05) { this.mark(hold.i); this.sift(T[o], T[o + 1] + 1, T[o + 2], v[0] * 0.6, v[1], v[2] * 0.6, k, Math.atan2(P[2] - T[o + 2], P[0] - T[o]), 1.5); } }
+    if (!look) return; const far = 11 + sp * 0.75 + 7 * rnd(); this.nextBough = rr(0.35, 1.1) / (this.calm ? 0.4 : 1);
+    hold.far = true; hold.i = -1; W.treesNear(P[0] + fx * far, P[2] + fz * far, 9.5, hold.call); if (hold.i >= 0) { const o = hold.i * 8; this.mark(hold.i); this.sift(T[o], T[o + 1] + 2, T[o + 2], 0, 0, 0, rr(0.38, 0.75) * K.bough); }
+  }
+  mark(i) { this.shook[this.shookN = (this.shookN + 1) % this.shook.length] = i; }
   events(R, sp) {
     const E = this.ev;
     for (let j = 0; j < this.evn; j++) {
@@ -609,21 +716,23 @@ export class Particles {
   // Snow driven out in a ring from under the board and forward with it.
   ring(R, k, soft, thick = 1) {
     if (k < 0.04) return;
-    const { X, Z, N } = this, P = R.pos, v = R.vel, q = this.q.rate * this.share, m = k * soft, deep = thick < 1 ? 1 : sat(soft * 2 - 1);
+    const { X, Z, N, K } = this, P = R.pos, v = R.vel, q = this.q.rate * this.share * (this.calm ? 0.55 : 1), big = thick === 1; if (big) k *= K.land;
+    const m = k * soft, deep = thick < 1 ? 1 : Math.max(sat(soft * 2 - 1) * sat(K.puff * 1.6), K.chop), rise = big ? K.rise : 1, smoke = sat(K.puff * 1.8), hang = 0.5 + 0.5 * K.hang;
     const many = 1 + Math.hypot(v[0], v[1], v[2]) * 0.022, body = (0.28 + 0.72 * deep) / Math.sqrt(many); // speed strews the cloud down the slope, and on a groomed run it is only a gauze
     const out = (kind, n) => {
       for (let i = 0; i < n; i++) {
         const a = rnd() * 6.283, c = Math.cos(a), s = Math.sin(a), rx = X[0] * c * 1.35 + Z[0] * s, ry = X[1] * c * 1.35 + Z[1] * s, rz = X[2] * c * 1.35 + Z[2] * s, f = rr(0.25, 1), e = kind === 0 ? 0.62 : 1;
-        const o = (1.8 + 5.4 * k) * f * e, u = (0.8 + 6.4 * k) * rr(0.10, 1) * (1.25 - 0.6 * f) * (kind === 0 ? 0.8 : 1), h = rr(0.45, 1.0) * (0.5 + 0.5 * thick) * (kind === 0 ? 0.7 + 0.3 * deep : 1);
+        const o = (1.8 + 5.4 * k) * f * e, u = rise * (0.8 + 6.4 * k) * rr(0.10, 1) * (1.25 - 0.6 * f) * (kind === 0 ? 0.8 : 1), h = rr(0.45, 1.0) * (0.5 + 0.5 * thick) * (kind === 0 ? 0.7 + 0.3 * deep : 1);
         const vx = v[0] * h + rx * o + N[0] * u + sr(0.6), vy = v[1] * h + ry * o + N[1] * u, vz = v[2] * h + rz * o + N[2] * u + sr(0.6), d = 0.28 + 0.25 * rnd();
         const x = P[0] + rx * d, y = P[1] + ry * d + 0.06, z = P[2] + rz * d;
-        if (kind === 0) this.puff(rnd() < 1 - 0.8 * thick * deep ? 4 + (rnd() * 2 | 0) : (rnd() * 4) | 0, x, y, z, vx, vy, vz, rr(0.2, 0.4), rr(0.8, 1.7) * (0.45 + 0.75 * m), rr(0.9, 3.2) * (0.6 + 0.5 * k), rr(2.8, 7.6) * thick * body, rr(1.0, 2.6) * (2 - deep), rr(0.3, 0.9), rr(0, 0.4) + (1 - deep) * rr(0.4, 1.1));
+        if (kind === 0) this.puff(rnd() < 1 - 0.8 * thick * deep ? 4 + (rnd() * 2 | 0) : (rnd() * 4) | 0, x, y, z, vx, vy, vz, rr(0.2, 0.4), rr(0.8, 1.7) * (0.45 + 0.75 * m) * (0.6 + 0.4 * K.size), rr(0.9, 3.2) * (0.6 + 0.5 * k) * hang, rr(2.8, 7.6) * thick * body, rr(1.0, 2.6) * (2 - deep), rr(0.3, 0.9), rr(0, 0.4) + (1 - deep) * rr(0.4, 1.1));
         else if (kind === 1) this.puff(6 + (rnd() * 2 | 0), x, y, z, vx, vy, vz, rr(0.16, 0.3), rr(0.6, 1.25) * (0.55 + 0.6 * m), rr(0.35, 0.85), rr(0.75, 0.95), rr(1.4, 2.4), 5, rr(0.7, 1.2));
-        else if (kind === 2) { const s2 = rnd(); this.grain(GRAIN, x, y, z, vx + sr(1), vy + sr(1), vz + sr(1), 0.003 + 0.0065 * s2 * s2, rr(0.6, 1.7), rr(0.9, 4)); }
-        else this.grain(CLUMP, x, y, z, vx, vy + rr(0, 1.5), vz, 0.008 + 0.04 * Math.pow(rnd(), 2.4), rr(0.8, 1.8), rr(0.1, 0.4));
+        else if (kind === 2) { const s2 = rnd(); this.grain(GRAIN, x, y, z, vx + sr(1), vy + sr(1), vz + sr(1), (0.003 + 0.0065 * s2 * s2) * K.grit, rr(0.6, 1.7), rr(0.9, 4)); }
+        else this.grain(CLUMP, x, y, z, vx, vy + rr(0, 1.5), vz, (0.008 + 0.04 * Math.pow(rnd(), 2.4)) * (1 + 0.5 * K.wet), rr(0.8, 1.8), rr(0.1, 0.4));
       }
     };
-    out(0, 74 * m * q * many); out(1, 64 * m * q); out(2, 1700 * m * q); out(3, 120 * m * q); if (thick === 1) this.plough = Math.max(this.plough, m * (0.1 + 0.9 * deep));
+    out(0, 74 * m * q * many * smoke); out(1, 64 * m * q * (0.6 + 0.4 * K.spray)); out(2, 1700 * m * q * (0.5 + 0.5 * K.grain)); out(3, 120 * m * q * (0.6 + 0.4 * K.lump)); if (big) this.blast(R, k, m, deep);
+    if (thick === 1) this.plough = Math.max(this.plough, m * (0.1 + 0.9 * deep));
   }
   // Airborne: loose snow streams off the base and the tail in a banner that tears away.
   shed(R, dt) {
@@ -656,7 +765,7 @@ export class Particles {
   }
   // Where snow flies off the skyline: the great summits all round, and the crests that wall in the top of the run.
   survey(world, view) {
-    this.mapped = world; this.flagN = 0; this.open = stretches(world, 'Summit bowl', 'The gully', 'Boulder field'); const B = this.flags, reg = view.terrain && view.terrain.region, keep = this.q.rate < 0.5 ? 0.5 : 1;
+    this.mapped = world; this.flagN = 0; const B = this.flags, reg = view.terrain && view.terrain.region, keep = this.q.rate < 0.5 ? 0.5 : 1;
     const add = (x, y, z, L, r0, r1, rise, speed, a, den, wx = ALOFT[0], wz = ALOFT[1], at = rnd()) => { if (this.flagN >= FLAGS) return; const o = this.flagN++ * FS; B[o] = x; B[o + 1] = y; B[o + 2] = z; B[o + 3] = L; B[o + 4] = r0; B[o + 5] = r1; B[o + 6] = rise; B[o + 7] = speed / L; B[o + 8] = a; B[o + 9] = at; B[o + 10] = wx; B[o + 11] = wz; B[o + 12] = den; };
     if (reg) {
       const { H, w, h, cell } = reg, s = Math.max(1, Math.round(110 / cell)), tops = [];
@@ -693,27 +802,35 @@ export class Particles {
     const each = Math.min(5, (FLAGS - this.flagN) / all) * keep; // veils laid over each other, low on the crest
     for (const [x, z, wx, wz, up, some] of edge) for (let i = 0, n = some * each - 0.5, k = rr(0.8, 1.3); i < n; i++) { const L = rr(45, 95) * k; add(x + sr(5), world.heightAt(x, z) - 0.8, z + sr(5), L, 2.4, rr(9, 17) * k, L * (up + rr(0.01, 0.11)), rr(9, 14), rr(0.34, 0.6), 2.2, wx, wz); }
   }
-  // Spindrift: torn scarves of snow running low wherever the top of the run is bare to the wind.
+  // The wind over open ground: scarves of snow running low, grains racing between them, and every so often a gust that lifts the lot. It does not wait for a rider.
   weather(R, dt, world, view) {
     if (this.mapped !== world && view) this.survey(world, view);
-    const d = -R.pos[2], cam = view && view.cam ? view.cam.pos : R.pos, open = this.open || NOWHERE; let blow = 0;
-    for (let i = 0; i < open.length; i++) { const a = open[i][0], b = open[i][1]; blow = Math.max(blow, (a > 0 ? smooth(a, a + 90, d) : 1) * (1 - smooth(b - 265, b - 65, d))); }
-    this.veil = blow * (0.7 + 0.3 * Math.sin(this.time * 0.31) * Math.sin(this.time * 0.83));
+    const { K, time: t } = this, slow = this.calm ? 0.35 : 1, blow = K.drift * slow, cam = view && view.cam ? view.cam.pos : R.pos; this.dazzle = Math.max(0, this.dazzle - dt * 2.4);
+    this.gust = smooth(0.35, 1.25, Math.sin(t * 0.47) + 0.6 * Math.sin(t * 1.13 + 1.7)) * slow;
+    const W = this.wind, hard = smooth(3, 12, K.wind) * (2.2 + 3.2 * this.gust) * slow; for (let i = 0; i < 3; i++) W[i] = AIR[i] * K.breeze; W[0] += DRIFT[0] * hard; W[2] += DRIFT[1] * hard;
+    this.veil = blow * (0.6 + 0.2 * Math.sin(t * 0.31) * Math.sin(t * 0.83) + 0.75 * this.gust);
     if (blow < 0.02) return;
-    const f = view && view.fwd ? view.fwd : this.X;
-    for (let i = this.due(19, 13 * blow, dt); i > 0; i--) {
-      const a = rr(4, 34), b = sr(20), x = cam[0] + f[0] * a - f[2] * b - DRIFT[0] * 7, z = cam[2] + f[2] * a + f[0] * b - DRIFT[1] * 7, y = world.heightAt(x, z);
-      const s = rr(7, 12), j = this.puff(4 + (rnd() * 2 | 0), x, y + rr(0.05, 0.3), z, DRIFT[0] * s, 0, DRIFT[1] * s, rr(0.3, 0.5), rr(0.7, 1.3), rr(1.1, 2.2), rr(1.2, 2.4), 0.02, 0, rr(1.4, 2.6));
-      this.P.sink[j] = -9; // marks it as riding the surface
+    const f = view && view.fwd ? view.fwd : this.X, l = Math.hypot(f[0], f[2]) || 1, fx = f[0] / l, fz = f[2] / l, up = blow * (0.6 + 1.3 * this.gust);
+    for (let i = this.due(19, 40 * up, dt); i > 0; i--) {
+      const a = rr(4, 34), b = sr(20), x = cam[0] + fx * a - fz * b - DRIFT[0] * 7, z = cam[2] + fz * a + fx * b - DRIFT[1] * 7, y = world.heightAt(x, z);
+      const s = rr(7, 12) * (1 + 0.5 * this.gust), j = this.puff(4 + (rnd() * 2 | 0), x, y + rr(0.05, 0.3), z, DRIFT[0] * s, 0, DRIFT[1] * s, rr(0.3, 0.5), rr(0.7, 1.3), rr(1.1, 2.2), rr(2.2, 4.5), 0.02, 0, rr(1.4, 2.6));
+      this.P.sink[j] = HUG; if (rnd() < 0.25 + 0.6 * this.gust) { this.P.lie[j] = rr(0.4, 2.2); this.P.r1[j] *= 2.3; }
+    }
+    for (let i = this.due(42, 1500 * up, dt); i > 0; i--) { // low, and very fast
+      const a = rr(1.5, 26), b = sr(15), x = cam[0] + fx * a - fz * b - DRIFT[0] * 5, z = cam[2] + fz * a + fx * b - DRIFT[1] * 5, h = rnd(), s = rr(9, 16); this.grain(GRAIN, x, world.heightAt(x, z) + 0.04 + 0.9 * h * h * h, z, DRIFT[0] * s + sr(1), rr(0.6, 2.2), DRIFT[1] * s + sr(1), rr(0.003, 0.007), rr(0.3, 0.8), 0.3);
     }
   }
 
   simPuffs(dt) {
-    const { P, world, time: t } = this, { x, y, z, vx, vy, vz, age, life, rot, spin, drag, sink, seed: sd, gy, r0, r1 } = P, f = this.frame;
+    const { P, world, time: t, wind: WIND } = this, { x, y, z, vx, vy, vz, age, life, rot, spin, drag, sink, seed: sd, gy, r0, r1 } = P, f = this.frame;
     for (let i = 0; i < P.n; i++) {
       age[i] += dt; if (age[i] >= life[i]) { P.kill(i--); continue; }
+      if (sink[i] === CREEP) { // a sheet of snow on its way down a wall, or the body of a slide
+        if ((i + f) % 4 === 0) { const n = world.normalAt(x[i], z[i], this.neg), a = 9.8 * n[1] * dt * 4, c = Math.max(0, 1 - drag[i] * dt * 4); vx[i] = (vx[i] + n[0] * a) * c; vz[i] = (vz[i] + n[2] * a) * c; gy[i] = world.heightAt(x[i], z[i]); }
+        x[i] += vx[i] * dt; z[i] += vz[i] * dt; y[i] += (gy[i] + P.lie[i] - y[i]) * Math.min(1, dt * 16); rot[i] += spin[i] * dt * 2; continue;
+      }
       if (sink[i] < -5) { // spindrift follows the ground
-        x[i] += vx[i] * dt; z[i] += vz[i] * dt; y[i] += (world.heightAt(x[i], z[i]) + 0.16 - y[i]) * Math.min(1, dt * 14); continue;
+        x[i] += vx[i] * dt; z[i] += vz[i] * dt; y[i] += (world.heightAt(x[i], z[i]) + P.lie[i] - y[i]) * Math.min(1, dt * 14); continue;
       }
       const k = 1 - Math.exp(-drag[i] * dt), s = sd[i], q = 0.35 + 0.25 * Math.min(age[i], 2);
       const ax = WIND[0] + (Math.sin(z[i] * 1.1 + t * 0.9 + s) + 0.6 * Math.sin(y[i] * 2.3 - t * 1.4 + s)) * q, az = WIND[2] + (Math.cos(x[i] * 1.2 - t * 0.8 + s * 1.7) + 0.6 * Math.sin(y[i] * 2.1 + t + s)) * q;
@@ -725,11 +842,12 @@ export class Particles {
     }
   }
   simGrains(dt) {
-    const { G, world } = this, { g, age, life, drag, size } = G, f = this.frame % 6;
+    const { G, world, wind: WIND } = this, { g, age, life, drag, size, hop } = G, f = this.frame % 6;
     for (let i = 0; i < G.n; i++) {
       const u = (age[i] += dt) / life[i]; if (u >= 1) { G.kill(i--); continue; }
       const o = i * 8, k = 1 / (1 + drag[i] * dt);
       g[o + 4] = (g[o + 4] - WIND[0]) * k + WIND[0]; g[o + 5] = (g[o + 5] - 9.8 * dt) * k; g[o + 6] = (g[o + 6] - WIND[2]) * k + WIND[2];
+      if (hop[i] && (i + f) % 2 === 0) { const y = world.heightAt(g[o], g[o + 2]); if (g[o + 1] < y + 0.012) { const n = world.normalAt(g[o], g[o + 2], this.neg), fall = -(g[o + 4] * n[0] + g[o + 6] * n[2]) / n[1]; g[o + 1] = y + 0.012; g[o + 5] = fall + Math.max(0.25, (fall - g[o + 5]) * rr(0.25, 0.6)) + 2.2 * rnd() * rnd(); const e = rr(0.86, 0.97); g[o + 4] = g[o + 4] * e + sr(0.8); g[o + 6] *= e; hop[i]--; } } // splinters skip over hard snow
       g[o] += g[o + 4] * dt; g[o + 1] += g[o + 5] * dt; g[o + 2] += g[o + 6] * dt; if (u > 0.7) g[o + 3] = size[i] * (1 - u) / 0.3;
       if (i % 6 === f && g[o + 1] < world.heightAt(g[o], g[o + 2]) - 0.02) {
         if (g[o + 7] >= SPARK && g[o + 5] < 0) { g[o + 5] *= -0.35; g[o + 4] *= 0.6; g[o + 6] *= 0.6; g[o + 1] += 0.03; if (g[o + 7] < SPARK + 1) life[i] *= 0.6; } else G.kill(i--);
@@ -743,10 +861,30 @@ export class Particles {
     if (view.cam.vel) { c[0] = view.cam.vel[0]; c[1] = view.cam.vel[1]; c[2] = view.cam.vel[2]; } // a still can say how fast it is moving
     else if (dt > 0) { const cut = view.cam.cut || Math.hypot(cam[0] - L[0], cam[1] - L[1], cam[2] - L[2]) > 60 * dt + 1, k = cut ? 0 : 1 - Math.exp(-20 * dt); for (let i = 0; i < 3; i++) c[i] += ((cam[i] - L[i]) / dt * (cut ? 0 : 1) - c[i]) * (cut ? 1 : k); }
     for (let i = 0; i < 3; i++) L[i] = cam[i];
-    this.courseM = view.terrain && view.terrain.courseM; this.snow = view.snowfall ?? view.cond.snowfall ?? 0;
+    this.courseM = view.terrain && view.terrain.courseM; this.chunks.hill.uCourseM = this.courseM || this.white; this.sky(view, dt); this.lights(view);
     const settle = view.cam.cut || view.cam.vel; if (dt > 0 || settle) this.light(view);
     if (settle) this.sort(view, true, dt); this.sort(view, settle, dt); // paused: nothing may change, not even how many sit out
     this.gBuf.upload(this.G.g, this.G.n * 8);
+  }
+  // What comes down, and which way it is going. Added up here rather than worked out from the clock, or a change of wind would throw every flake across the picture.
+  sky(view, dt) {
+    const { K, uSnow: f, uDust: d, q } = this, slow = this.calm ? 0.4 : 1, amount = Math.max(view.snowfall ?? view.cond.snowfall ?? 0, falling(K, view.cond) * (this.calm ? 0.6 : 1)), ice = glitter(K, view.cond) * (1 - 0.7 * amount);
+    this.fallNow = amount; this.dustNow = ice; const over = smooth(2, 8, K.wind), w = K.wind * slow * (1 + 0.45 * this.gust * over);
+    f.uDrift[0] = (0.84 + (DRIFT[0] - 0.84) * over) * w; f.uDrift[2] = (0.54 + (DRIFT[1] - 0.54) * over) * w; d.uDrift[0] = 0.35 + f.uDrift[0] * 0.25; d.uDrift[2] = 0.25 + f.uDrift[2] * 0.25;
+    f.uFall[1] = K.speed; f.uFall[2] = 0.28 * K.sway; f.uFall[3] = q.snow * Math.min(1, Math.pow(amount, 0.8) * Math.pow(K.big, -0.75) * 1.1); f.uBox[1] = 0.0062 * K.big; f.uBox[3] = Math.min(1, 0.55 + 0.6 * amount);
+    d.uFall[3] = q.dust * Math.min(1, ice * 1.25); d.uBox[3] = Math.min(1, 0.4 + 0.8 * ice);
+    for (const u of [f, d]) { for (let i = 0; i < 3; i += 2) u.uOff[i] = (u.uOff[i] + u.uDrift[i] * dt) % u.uBox[0]; u.uFall[0] = (u.uFall[0] + u.uFall[1] * dt) % 4000; }
+  }
+  // The three floodlights that matter most here. world.lights is every lamp on the mountain, twelve numbers each, from props.js.
+  lights(view) {
+    const { uFloodP: A, uFloodD: B, uFloodC: C } = this.uLit, L = this.world && this.world.lights; C.fill(0); if (!L || view.cond.night < 0.4) return;
+    const c = view.cam.pos, f = view.fwd, x = c[0] + f[0] * 9, z = c[2] + f[2] * 9; const D = this.lampD || (this.lampD = new Float32Array(3)); D.fill(1e9);
+    for (let o = 0; o < L.length; o += 12) {
+      const R = L[o + 3]; if (R < 40 || R > 100) continue; const d = (L[o] - x) ** 2 + (L[o + 2] - z) ** 2; if (d > R * R) continue;
+      let k = 0; while (k < 3 && D[k] < d) k++; if (k > 2) continue;
+      for (let j = 2; j > k; j--) { D[j] = D[j - 1]; for (let i = 0; i < 4; i++) { A[j * 4 + i] = A[j * 4 - 4 + i]; B[j * 4 + i] = B[j * 4 - 4 + i]; } for (let i = 0; i < 3; i++) C[j * 3 + i] = C[j * 3 - 3 + i]; }
+      D[k] = d; for (let i = 0; i < 4; i++) { A[k * 4 + i] = L[o + i]; B[k * 4 + i] = L[o + 8 + i]; } for (let i = 0; i < 3; i++) C[k * 3 + i] = L[o + 4 + i] * view.cond.night;
+    }
   }
   // How much snow hangs between each puff and the sun. The plume is projected along the light onto the slope and
   // walked from the sunny side down: read what has piled up so far, then add this puff's own opacity.
@@ -790,6 +928,9 @@ export class Particles {
     count.fill(0); fill.fill(0); let m = 0, cover = 0, all = 0;
     // The line from the lens to the rider's chest. Snow that hangs on it is thinned so the player never loses the rider.
     const R = this.lp, N = this.N, tx = R[0] + N[0] * 0.9 - cam[0], ty = R[1] + N[1] * 0.9 - cam[1], tz = R[2] + N[2] * 0.9 - cam[2], tl = Math.hypot(tx, ty, tz) || 1, clear = tl < 16 ? (this.aloft ? 0.94 : 0.74) : 0;
+    // And the way ahead: what hangs in front of the ground they reach in a second is thinned too, or the next tree comes out of a cloud. A big moment may blind you, for a blink.
+    const v = this.lv, sp = Math.hypot(v[0], v[1], v[2]), far = sp > 4 && tl < 16 ? clamp(sp, 9, 30) / sp : 0, hx = R[0] + v[0] * far - cam[0], hz = R[2] + v[2] * far - cam[2], hy = (this.world ? this.world.heightAt(hx + cam[0], hz + cam[2]) : R[1]) + 0.8 - cam[1], hd = hx * F[0] + hy * F[1] + hz * F[2];
+    const keep = far && hd > 2 ? 0.86 - 0.62 * Math.min(1, this.dazzle) : 0, wx = keep ? (hx * V[0] + hy * V[4] + hz * V[8]) / (hd * tanx) : 0, wy = keep ? (hx * V[1] + hy * V[5] + hz * V[9]) / (hd * tany) : 0, sx1 = 1 / 0.34, sy1 = 1 / 0.30;
     for (let i = 0; i < n; i++) {
       const dx = P.x[i] - cam[0], dy = P.y[i] - cam[1], dz = P.z[i] - cam[2], d = dx * F[0] + dy * F[1] + dz * F[2]; keys[i] = 65535; if (d < 1.1 || d > 260) continue;
       const u = P.age[i] / P.life[i], r = P.r0[i] + (P.r1[i] - P.r0[i]) * Math.pow(u, 0.55), e = r * (1 + P.long[i]), kx = 1 / (d * tanx), ky = 1 / (d * tany), sx = (dx * V[0] + dy * V[4] + dz * V[8]) * kx, sy = (dx * V[1] + dy * V[5] + dz * V[9]) * ky;
@@ -798,19 +939,19 @@ export class Particles {
       const stay = P.cell[i] < 6 ? smooth(near * 0.85, near * 1.35 + r * 0.45, d) : smooth(near * 1.5, near * 1.5 + 2.8, d); if (stay < 0.02) continue; // a sheet of spray seen from too near is a curtain
       keys[i] = b; count[b + 1]++; m++; cover += area;
       const t = (dx * tx + dy * ty + dz * tz) / tl, off = Math.sqrt(Math.max(0, dx * dx + dy * dy + dz * dz - t * t));
-      P.dim[i] = stay * (t > 0 ? 1 - clear * (1 - smooth(0.25 + r * 0.55, 0.75 + r * 1.15, off)) * (1 - smooth(tl - 0.9, tl + 0.2, t)) : 1); P.den[i] = Math.min(1.5 + 14.5 * smooth(1.8, 5.5, d), P.mass[i] / (r * r + 0.02));
+      P.dim[i] = stay * (t > 0 ? 1 - clear * (1 - smooth(0.25 + r * 0.55, 0.75 + r * 1.15, off)) * (1 - smooth(tl - 0.9, tl + 0.2, t)) : 1); if (keep && d < hd) { const a = Math.max(0, Math.abs(sx - wx) - 0.4 * r * kx) * sx1, b = Math.max(0, Math.abs(sy - wy) - 0.4 * r * ky) * sy1; P.dim[i] *= 1 - keep * (1 - smooth(0.35, 1.25, Math.sqrt(a * a + b * b))); } P.den[i] = Math.min(1.5 + 14.5 * smooth(1.8, 5.5, d), P.mass[i] / (r * r + 0.02));
     }
     for (let b = 0; b < NB; b++) count[b + 1] += count[b];
     for (let i = 0; i < n; i++) if (keys[i] < NB) order[count[keys[i]]++] = i;
-    const far = this.fly(view); // the ridge plumes are behind everything else
+    const back = this.fly(view); // the ridge plumes are behind everything else
     for (let j = 0; j < m; j++) {
-      const i = order[j], o = (far + j) * 16, u = P.age[i] / P.life[i], hug = P.sink[i] < -5, spray = P.cell[i] >= 6, v = 1 / Math.max(1, Math.hypot(P.vx[i], P.vy[i], P.vz[i])) * P.long[i];
+      const i = order[j], o = (back + j) * 16, dim = P.dim[i], u = P.age[i] / P.life[i], hug = P.sink[i] === HUG, spray = P.cell[i] >= 6, v = 1 / Math.max(1, Math.hypot(P.vx[i], P.vy[i], P.vz[i])) * P.long[i];
       inst[o] = P.x[i]; inst[o + 1] = P.y[i]; inst[o + 2] = P.z[i]; inst[o + 3] = P.r0[i] + (P.r1[i] - P.r0[i]) * Math.pow(u, 0.55);
       inst[o + 4] = P.vx[i] * v; inst[o + 5] = P.vy[i] * v; inst[o + 6] = P.vz[i] * v; inst[o + 7] = P.rot[i];
-      inst[o + 8] = P.cell[i]; inst[o + 9] = P.dim[i] * (spray ? P.a0[i] : hug ? 0.5 : 0.97) * Math.min(1, P.age[i] / (hug ? 0.4 : 0.05)) * (spray ? 1 - u * u : 1 - smooth(0.40, 1, u)); inst[o + 10] = 0.03 + (spray ? 0.60 : 0.55) * Math.pow(u, 0.85); inst[o + 11] = P.flip[i];
-      inst[o + 12] = P.tau[i]; inst[o + 13] = P.gs[i]; inst[o + 14] = P.gt[i]; inst[o + 15] = P.den[i];
+      inst[o + 8] = P.cell[i]; inst[o + 9] = (spray ? dim : Math.pow(dim, 0.75)) * (spray ? P.a0[i] : hug ? 0.5 : 0.97) * Math.min(1, P.age[i] / (hug ? 0.4 : 0.05)) * (spray ? Math.pow(1 - u, 1.5) * (1 + 0.8 * u) : 1 - smooth(0.40, 1, u)); inst[o + 10] = 0.03 + (spray ? 0.60 : 0.55) * Math.pow(u, 0.85); inst[o + 11] = P.flip[i];
+      inst[o + 12] = P.tau[i]; inst[o + 13] = P.gs[i]; inst[o + 14] = P.gt[i]; inst[o + 15] = P.den[i] * Math.pow(dim, 0.75); // thinned by taking snow out of it: turned down like a lamp, it would be a pale disc with a rim
     }
-    this.cover = cover; this.drawn = m + far; const full = this.q.cover; if (all > full) this.soft = true; else if (all < full * 0.6) this.soft = false;
+    this.cover = cover; this.drawn = m + back; const full = this.q.cover; if (all > full) this.soft = true; else if (all < full * 0.6) this.soft = false;
     let b = 0; for (let a = 0; b < NB - 1 && (a += fill[b]) < full * 3; b++); const want = clamp(((NB - 1 - b) / 16) ** 2, 1.3, 5);
     this.near += (want - near) * (settle ? 1 : 1 - Math.exp(-(want > near ? 24 : 5) * dt));
     this.pBuf.upload(inst, this.drawn * 16);
@@ -837,20 +978,20 @@ export class Particles {
   }
   draw(pass, post) {
     if (pass !== 'fx' || !this.tex) return;
-    const S = shared(), { prog: p, U, uPuff: a, uGround: g, uSnow: f, uDust: d, snow, q } = this;
+    const S = shared(), { prog: p, U, uPuff: a, uGround: g, uSnow: f, uDust: d, uLit: lit } = this;
     U.uShadowTex = S.uShadowTex; U.uCourseM = this.courseM || this.white; U.uDepth = post.scene.depth; U.uProj = post.proj; U.uNoiseTex = this.tex.noise;
     gl.enable(gl.BLEND); gl.blendEquation(gl.FUNC_ADD); gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE); gl.disable(gl.CULL_FACE); gl.disable(gl.DEPTH_TEST);
     if (this.shade > 0.3 || this.veil > 0.02) { g.uScene = post.scene.tex; g.uGridK[2] = this.shade > 0.3 ? 0.8 : 0; g.uVeil[2] = this.veil; p.ground.use().set(U).set(g); fullscreen(); }
     if (this.drawn) {
       a.uA = this.billows.a; a.uB = this.billows.b; a.uGlow = this.glow; a.uSkyTex = S.uSkyTex; const T = this.soft ? this.small(post) : null; a.uPx[0] = T ? post.w / T.w : 1; a.uPx[1] = T ? post.h / T.h : 1;
       if (T) { T.bind(); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); }
-      p.puff.use().set(U).set(a); this.pMesh.draw(this.drawn);
+      p.puff.use().set(U).set(lit).set(a); this.pMesh.draw(this.drawn);
       if (T) { post.hdr.bind(); gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE); this.uLift.uSrc = T.tex; p.lift.use().set(U).set(this.uLift); fullscreen(); }
     }
-    if (this.G.n) { p.grain.use().set(U); this.gMesh.draw(this.G.n); }
-    p.flake.use().set(U);
-    if (snow > 0) { f.uBox[3] = Math.min(1, 0.5 + snow); p.flake.set(f); this.fMesh.draw(Math.round(q.snow * Math.min(1, 0.25 + snow))); }
-    if (snow < 0.5) { d.uBox[3] = 1 - snow; p.flake.set(d); this.fMesh.draw(q.dust); }
+    if (this.G.n) { const k = this.uGrain.uSnow; k[0] = this.K.glint; k[1] = this.K.wet; p.grain.use().set(U).set(lit).set(this.uGrain); this.gMesh.draw(this.G.n); }
+    p.flake.use().set(U).set(lit);
+    if (f.uFall[3] > 1) { p.flake.set(f); this.fMesh.draw(Math.ceil(f.uFall[3])); }
+    if (d.uFall[3] > 1) { p.flake.set(d); this.fMesh.draw(Math.ceil(d.uFall[3])); }
     gl.disable(gl.BLEND);
   }
 }

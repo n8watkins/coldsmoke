@@ -38,6 +38,7 @@ no per-frame garbage in hot loops, no `texture()` with implicit derivatives insi
 | `others.js` `company.js` | Everybody else on the hill: drawing them, whoever steers them; and the ones the computer steers |
 | `forest.js` `props.js` `signs.js` `particles.js` `trails.js` | Trees, man-made things, gates and signs, spray, tracks in the snow |
 | `pipework.js` `dress.js` | What the superpipe looks like; flags, nets, tents, crowd, height poles and the judges' stand of a competition |
+| `snows.js` `chunks.js` `sluff.js` | Which snow lies where and what flies in it; its solid pieces; the slide that runs beside you in a couloir |
 | `shading.js` `atmosphere.js` `terrain.js` `shadows.js` `post.js` | Lighting, sky, snow, shadows, final image |
 | `camera.js` | `Chase` follows the rider; `Cinema` picks shots for the title, the replay and the photo |
 | `pipecam.js` | The camera inside a superpipe, handed to and from by `Chase` |
@@ -298,6 +299,25 @@ Alpha-tested foliage should use `gl.SAMPLE_ALPHA_TO_COVERAGE` with alpha sharpen
 One entry of `CONDITIONS` is a whole mood: where the sun or moon stands, how clear the air is (`mie`, `haze`), the sea of clouds (`deck` 0..1 how closed,
 `deckY` how high), `mist` you ride through, `cirrus`, `snowfall`, `exposure`, and the last touch, `grade: [slope, power, saturation, vignette]`.
 The same scattering model paints the sky on the GPU and works out sun colour and ambient light on the CPU, so snow and sky agree.
+
+## Snow, kind by kind (`snows.js`)
+
+`SNOWS` says what flies off the board, a row of plain numbers for each kind (`smoke piste ice slab crust sluff trees park pipe slush`; 1 is what `throwSnow` was tuned for, and
+the columns are explained above the table). `AIRS` says what falls and blows (`open woods driven gusty valley`). `WHERE` gives every zone three words: what lies there untouched, what lies
+there groomed, what is in the air. A zone that is not in it goes by its ground (`guess`: trees, steepness, height, walls). A level may say otherwise for itself in `levels.js`:
+
+`snow: { Glades: 'smoke', 'Home run': { hard: 'ice', air: 'open' }, thaw: 0 }`: kinds by zone, and how far the sun has softened it, 0 to 1. Without `thaw` that goes by light and height: `slush` below about 430 m on a clear day, frozen towards `ice` otherwise.
+
+`particles.ground` is that table for the mountain at hand, `particles.K` the numbers under the board now. They ease from one place to the next in about half a second. Everybody who throws
+snow has a `K` of their own (`thrower()`). `particles.calm` (reduced motion) takes the wave over your head, the gusts and most of the solid pieces away. `particles.heard = { ice, wet, slide, pan }` goes to `audio.snow`.
+
+`particles.chunks` holds plates, lumps and splinters: solid, lit like the slope, in `view.solids` and `view.casters`. They look at the ground and at nothing else, and hop off the slope, not off the level. The shadow of the mountain itself they get from the baked map, like everything in `particles.js`. `particles.sluff` holds the parcels
+of a slide; `load` 0..1 is how much is on the move near the rider. Neither can touch anybody.
+
+Whatever hangs in front of the ground the rider reaches in a second is thinned (`sort`), but for a blink after a big moment (`dazzle`). `world.lights` is every lamp on the mountain, twelve numbers each
+(place, reach, colour, haze, aim, cone), so that the snow in the air is lit by the nearest three.
+
+To look at it: `dev/fx.html?sheet=kinds&cond=0` (every kind side by side; also `landings`, `sky`) and, from the player's camera, `dev/play.html?film=carve:300,930,2900` (hard turns there, three pictures of each).
 
 ## World data (`world.js`)
 

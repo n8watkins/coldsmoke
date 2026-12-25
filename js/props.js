@@ -1913,6 +1913,7 @@ export class Props {
     lampPosts(G, S, world, Q);
     rockBanks(S, world, this.kinds, Q);
     this.snow = S.mesh(); this.solid = G.mesh(); this.crevasse = world.plan.gap ? buildCrevasse(world, Q) : null; this.lights = valleyLights(world, G, Q); this.lamps = lampMesh(G.lamps);
+    world.lights = G.lamps; // the snow in the air wants to know where they hang
     const { gap } = world.plan, half = gap ? (gap.u1 - gap.u0) / 2 + 2 : 1; // no crevasse on this run: put it where no lamp shines
     this.glow = gap ? { uGap: [gap.x, half, -gap.d0, -gap.d1], uRimA: lipHeight(world, 0, half), uRimB: lipHeight(world, 1, half) } : { uGap: [1e6, 1, 0, -1], uRimA: [0, 0, 0], uRimB: [0, 0, 0] };
     // Rocks: where, which way round; radius, squash, snow, how far the middle is above the ground.

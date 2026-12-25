@@ -32,6 +32,10 @@ crash and they are gone. The biggest jump of every run is played back at the end
 Do it on a snowboard or on skis. **Ride**, in the settings, changes them whenever you like, even in the middle of a run. The mountain, the keys and the
 points stay the same. The body, the poles, the tracks, the sound and the names of the tricks are a skier's.
 
+The snow tells you where you are. In the gully a hard turn throws a wave of powder over your head. The couloir cracks off in plates and slides down
+beside you. In the trees the branches drop their load as you pass. The low runs skitter with splinters of ice, the pipe glitters under its lamps, the wind
+drags snow across the summit, and on the big jumps of Finals Day you land in an explosion.
+
 You share the hill with two or three others, each with a pace and a nerve of their own. Some fly past you and some you catch up, some fall and get up
 again, and some sit beside the run and wave as you go by. Give them room: run into one at speed and you both go down.
 
@@ -91,6 +95,7 @@ Then open http://localhost:8080. Useful extras in the address: `?level=night-shi
   northern lights live next door.
 - `js/sdf.js`, `js/rider.js` and `js/pose.js` grow a rider out of distance fields, and move them without a single recorded animation.
 - `js/physics.js` rides an edge the way a board does: lean over and the sidecut turns you, go flat and you slide.
+- `js/snows.js` is a table of what flies off the board in each place, and `js/particles.js` throws it.
 - `js/audio.js` is the band and the mountain: drums, bass, pads, wind, edges and landings, all synthesised. The songs are in `js/song-*.js`.
 
 The parts that need no graphics have tests:

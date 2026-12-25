@@ -734,6 +734,13 @@ function bank(q) {
 }
 
 // Fill the 1 m course map from the plan, blending into the regional mountain at its edges.
+// The mountain beside the run as the plan has it: its own cross-section, carried on outward. The region is drawn by the graphics card, at
+// a resolution that goes with the graphics setting. This comes out the same to the last digit wherever it is worked out.
+export const shoulder = ({ P, cx, W, wallH, wallW }, x, d) => at(P, d) + at(wallH, d) * smooth(0, 1, (Math.abs(x - at(cx, d)) - at(W, d)) / at(wallW, d));
+
+const RIM = 70; // columns along each edge of the map, more than those in which it goes over into the region
+// Everything here is worked out with shoulder() in place of the region, which is laid in at the very end. field.bare(x, z) is the ground
+// from before that: ask it where something stands, or it stands elsewhere on another graphics setting.
 export async function sculpt(plan, region, tick) {
   const { P, cx, W, wallH, wallW, rough, still, groom, rocky, trough, pipe, bottom } = plan;
   const N = new Noise(plan.seed * 31 + 5);
@@ -767,7 +774,7 @@ export async function sculpt(plan, region, tick) {
           }
         }
       }
-      if (k > 0) { const g = region.at(x, z); y = k < 1 ? lerp(y, g, k) : g; }
+      if (k > 0) { const g = shoulder(plan, x, d); y = k < 1 ? lerp(y, g, k) : g; }
       H[row * MAP_W + col] = y;
     }
     if ((row & 511) === 511) await tick(row / MAP_H);
@@ -825,5 +832,15 @@ export async function sculpt(plan, region, tick) {
   }
 
   plan.superpipe?.dig(H, MAP_W, X0, D0);
-  return new Heightfield(H, MAP_W, MAP_H, X0, -D0, 1);
+  const field = new Heightfield(H, MAP_W, MAP_H, X0, -D0, 1), rims = [0, MAP_W - RIM].map((col) => {
+    const S = new Float32Array(RIM * MAP_H);
+    for (let row = 0; row < MAP_H; row++) for (let i = 0; i < RIM; i++) {
+      const o = row * MAP_W + col + i, x = col + i + X0, k = smooth(196, 250, Math.abs(x));
+      S[row * RIM + i] = H[o];
+      if (k > 0) H[o] += (region.at(x, -row - D0) - shoulder(plan, x, row + D0)) * k;
+    }
+    return new Heightfield(S, RIM, MAP_H, X0 + col, -D0, 1);
+  });
+  field.bare = (x, z) => !field.inside(x, z) ? shoulder(plan, x, -z) : Math.abs(x) < 192 ? field.at(x, z) : rims[x < 0 ? 0 : 1].at(x, z);
+  return field;
 }

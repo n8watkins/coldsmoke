@@ -4,7 +4,7 @@
 //   await st.sheet([{ d: 560, u: 0, h: 9, yaw: 8, pitch: -12, fov: 58 }, ...], { cols: 2, w: 960, h: 540 });
 import { initGL, gl } from '../js/gl.js';
 import { planCourse, sculpt, Heightfield } from '../js/course.js';
-import { makeRegionProgram, generateRegion, REG_SPAN, REG_X0, REG_Z0 } from '../js/region.js';
+import { makeRegionProgram, generateRegion, COARSE, REG_SPAN, REG_X0, REG_Z0 } from '../js/region.js';
 import { View, compileAll } from '../js/view.js';
 import { CONDITIONS } from '../js/atmosphere.js';
 import { DEG } from '../js/math.js';
@@ -39,7 +39,7 @@ export async function stage(canvas, { level = query.has('level') ? levelOf(query
   view.init();
   if (cond) view.setCondition(CONDITIONS[cond]);
   const plan = planCourse(seed, level), region = await cachedRegion(plan, res), field = await sculpt(plan, region, async () => {});
-  const world = await buildWorld(plan, field, region);
+  const world = await buildWorld(plan, field, region, undefined, res === COARSE ? region : await cachedRegion(plan, COARSE));
   view.setWorld(plan, field, region, world.trees);
   view.motionBlur = 0; view.time = num('t', 10);
   const yAt = (x, z) => (field.inside(x, z) ? field : region).at(x, z);

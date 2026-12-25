@@ -5,6 +5,7 @@ import { Heightfield, D0, MAP_H } from './course.js';
 import { rng } from './math.js';
 
 export const REG_SPAN = 16384, REG_X0 = -8192, REG_Z0 = 4096; // z0 is the uphill edge
+export const COARSE = 1024; // the resolution at which every graphics setting looks at it when it is about where something stands
 const PEAKS = 44;
 
 const COMMON = `
