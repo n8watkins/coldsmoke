@@ -24,6 +24,7 @@
 <p>Click anything to start. Every event the ride can emit, the numbers it streams, and scripted runs that use them all.</p>
 <canvas id="scope" height="150"></canvas>
 <section><b>Scene</b><div id="scenes"></div></section>
+<section><b>Station</b><div id="stations"></div></section>
 <section><b>Ride</b><div id="ride"></div></section>
 <section><b>Surface</b><div id="surface"></div></section>
 <section><b>Riding</b><div id="moves"></div></section>
@@ -38,6 +39,7 @@
 
 <script type="module">
 import { GameAudio } from '../js/audio.js';
+import { STATIONS } from '../js/stations.js';
 import { Bus } from '../js/bus.js';
 import { ZONES } from '../js/levels.js';
 import { clamp, damp, sat, TAU } from '../js/math.js';
@@ -320,6 +322,8 @@ for (const name of ['title', 'run', 'pause', 'results']) button('scenes', name, 
 for (const [name, script] of Object.entries(SCRIPTS)) button('scenes', `Play ${name}`, () => {
   audio.setScene('title'); audio.setScene('run'); ride = new ScriptedRide(audio, bus, script);
 });
+
+choose('stations', STATIONS.filter((s) => s.id !== 'own').map((s) => s.name), (n) => audio.tune(STATIONS.find((s) => s.name === n).id));
 
 // Where the sliders put the rider: on a rail, in the air or on the snow.
 const place = () => { R.mode = rail ? 'grind' : R.height > 0.1 ? 'air' : 'ground'; };

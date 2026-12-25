@@ -10,6 +10,7 @@ import { ZONES, levelOf } from './levels.js';
 import { medalFor } from './goals.js';
 import { MOVES, SCENE, moveOf, scene, tile } from './moves.js';
 import { RunMap } from './runmap.js';
+import { Dial, radioMark } from './dial.js';
 import { h, picture, flag, num, clock, count, units, CODE_COLOUR, GRADE, codeSvg, codeOf, viewOf, bust, medalDisc, tick, ARROW, ARROWS, key, stickCap, LEFT_HAND, ON_ARROWS, ON_PAD, UNDER_THUMB, PUSH,
   LIGHTS, lamp, POSTER, trail, trailMap } from './plates.js';
 
@@ -224,11 +225,12 @@ export class UI {
     this.column = () => ({ wide: 440, short: 420, tall: this.room, pane: (this.room - 12) / 2 })[this.form] - 40;
     this.broad = (half) => ({ wide: 500, short: 460, tall: this.room, pane: half ? (this.room - 12) / 2 : this.room })[this.form]; // on the title, and on the briefing (half)
 
+    this.dial = new Dial(this);
     this._sheets();
     this.rideHud = new Ride(this);
     this.thumbs = new Thumbs(this);
     this.news = h('div', 'board');
-    root.append(this.painting, this.rideHud.el, this.thumbs.el, this.sign, this.resultsEl, h('div', 'note', this.news));
+    root.append(this.painting, this.rideHud.el, this.thumbs.el, this.sign, this.resultsEl, h('div', 'note', this.news), this.dial.board);
 
     this.fitTo(root.clientWidth || innerWidth, root.clientHeight || innerHeight);
     new ResizeObserver(([e]) => this.fitTo(e.contentRect.width, e.contentRect.height)).observe(root);
@@ -552,7 +554,7 @@ export class UI {
     this.outfits = group('Outfit', []); this.wearing = h('span');
     this._outfit = (o, i) => { const b = choice(i, picture(bust(o)), () => set({ outfit: i }, 'outfit', i)); b.setAttribute('aria-label', o.name); return b; };
     return [row('wear', ['Outfit', this.wearing], this.outfits), row('picture', 'Graphics', group('Graphics quality', this.qualities), this.warning),
-      row('loud', 'Music', this.music, h('div', '', 'Effects'), this.effects), row('flat hear', 'Sound', group('Sound', this.sounds)), row('flat help', 'Keys in the air', group('Keys in the air', this.airKeys))];
+      row('loud', 'Music', this.music, h('div', '', 'Effects'), this.effects, this.dial.row), row('flat hear', 'Sound', group('Sound', this.sounds)), row('flat help', 'Keys in the air', group('Keys in the air', this.airKeys))];
   }
 
   _conditions(list) {
@@ -649,8 +651,8 @@ export class UI {
       touch: [[['Left thumb'], 'Steer. In the air, spin and flip'], [['Right thumb'], 'Hold Jump, then let go. Slide Grab to pick one']],
     }[d];
     const more = {
-      keyboard: [[['up', 'down'], 'Tuck for speed. Brake, stop, sit down'], [['Q'], 'Change camera'], [['R'], 'Put me back on the run'], [['M'], 'Sound on or off'], [['Esc'], 'Pause']],
-      gamepad: [[['Left stick'], 'Up to tuck. Down to brake, stop, sit down'], [['LB'], 'Change camera'], [['Back'], 'Put me back on the run'], [['Start'], 'Pause']],
+      keyboard: [[['up', 'down'], 'Tuck for speed. Brake, stop, sit down'], [['Q'], 'Change camera'], [['R'], 'Put me back on the run'], [['T'], 'Next radio station'], [['M'], 'Sound on or off'], [['Esc'], 'Pause']],
+      gamepad: [[['Left stick'], 'Up to tuck. Down to brake, stop, sit down'], [['LB'], 'Change camera'], [['Back'], 'Put me back on the run'], [['R3'], 'Next radio station'], [['Start'], 'Pause']],
       touch: [[['Left thumb'], 'Up to tuck. Down to brake, stop, sit down']],
     }[d];
     const fill = (el, list, foot) => el.replaceChildren(...list.flatMap(([k, text]) => [h('dt', '', ...k.map(key)), h('dd', '', text)]), foot ? h('p', '', foot) : '');
@@ -1518,7 +1520,7 @@ class Thumbs {
     this.picks = [['tail', 'Tail'], ['indy', 'Indy'], ['mute', 'Mute'], ['melon', 'Melon']].map(([id, name]) => h('span', '', { 'data-grab': id }, name));
     this.grabs = h('div', 'grabs', ...this.picks);
     this.el = h('div', 'touch', { hidden: true }, this.stick, this.pads.grab, this.pads.boost, this.pads.jump, this.grabs,
-      h('button', 'halt', { type: 'button', 'aria-label': 'Pause' }));
+      h('button', 'halt', { type: 'button', 'aria-label': 'Pause' }), h('button', 'tuner', { type: 'button', 'aria-label': 'Next radio station' }, radioMark()));
     const on = (type, fn) => this.el.addEventListener(type, fn, { passive: false });
     on('pointerdown', (e) => this.down(e));
     on('pointermove', (e) => this.move(e));
@@ -1563,6 +1565,7 @@ class Thumbs {
   down(e) {
     e.preventDefault();
     if (e.target.closest('.halt')) return this.ui.input.setTouch(this.state, 'pause');
+    if (e.target.closest('.tuner')) return this.ui.input.setTouch(this.state, 'radio');
     const kind = this.aim(e.clientX, e.clientY) || (e.clientX < this.ui.width * 0.5 ? 'stick' : null);
     if (!kind || [...this.holds.values()].includes(kind)) return;
     this.holds.set(e.pointerId, kind);

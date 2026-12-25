@@ -206,6 +206,8 @@ ui.onAction((action, value) => {
   log.push([action, value]); console.info('action', action, value ?? '');
   if (action === 'start' && turn) eager = true; else if (action === 'start' || action === 'restart') play();
   if (action === 'resume') ui.pause(false);
+  if (action === 'station') ui.dial.turn(value);
+  if (action === 'songs') ui.dial.stock(value.length);
   if (action === 'next') raise(outcome().next.id);
   if (action === 'level' || action === 'reroll') raise(value || 'free', action === 'reroll' ? 1 + Math.floor(Math.random() * 9999) : undefined);
   if (action === 'quit') { turn = 0; ui.title(title); }
@@ -226,6 +228,7 @@ try {
     // &p= how far the mountain is up (ready without it), &eager pressed early
     if (screen === 'brief') { ui.brief(brief()); if (q.has('p')) { turn = 1; ui.loading(+q.get('p'), 'Planting the forest'); if (q.has('eager')) ui.dropIn.click(); } else ui.brief(brief(level.id, { plan })); }
     if (screen === 'settings') ui.sheets.title.querySelector('.row:last-child button:last-child').click();
+    if (q.has('station')) { if (q.has('songs')) ui.dial.stock(+q.get('songs')); ui.dial.turn(q.get('station')); } // &station=thaw is on, with &songs=3 on the shelf
     if (screen === 'moves') { ui._moves(q.get('id')); ui.book.stop(); ui.book.play(+(q.get('t') || ui.book.act.best)); } // stands still at &t= seconds, or runs with &live
     if (screen === 'moves' && q.has('live')) ui.book.open(q.get('id'));
     if (screen === 'pause') { ui.title(title); drop(); ui.pause(true); }
@@ -238,7 +241,7 @@ try {
     if (screen === 'ride' && q.has('live')) play();
     else if (screen === 'ride') {
       drop(); run(1); if (!q.has('fresh')) settle(); else { bus.emit('zone', { name: plan.zones[0].name }); }
-      (STATES[q.get('state') || 'idle'])();
+      (STATES[q.get('state') || 'idle'])(); if (q.has('station')) ui.dial.show();
       ui.update(R, 1 / 60);
       if (at < 5000) for (const a of document.getAnimations()) { a.pause(); a.currentTime = at; }
     } else if (!q.has('move')) settle();

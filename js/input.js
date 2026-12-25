@@ -12,7 +12,7 @@ const HOLD = {
   KeyJ: 'indy', KeyK: 'melon', KeyL: 'mute', KeyI: 'tail',
   KeyZ: 'indy', KeyX: 'melon', KeyC: 'mute', KeyV: 'tail',
 };
-const TAP = { Enter: 'confirm', NumpadEnter: 'confirm', Escape: 'pause', KeyP: 'pause', KeyR: 'reset', KeyQ: 'camera', KeyM: 'mute', KeyH: 'moves' };
+const TAP = { Enter: 'confirm', NumpadEnter: 'confirm', Escape: 'pause', KeyP: 'pause', KeyR: 'reset', KeyQ: 'camera', KeyM: 'mute', KeyT: 'radio', KeyH: 'moves' };
 const MENU = {
   ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down',
   Enter: 'confirm', NumpadEnter: 'confirm', Space: 'confirm', Escape: 'back', KeyP: 'back', KeyH: 'moves',
@@ -22,7 +22,7 @@ const STEER = { left: 1, right: 1, up: 1, down: 1 };
 
 // Standard gamepad mapping.
 const PAD = { jump: 0, mute: 1, indy: 2, tail: 3, melon: 5, boost: 7, up: 12, down: 13, left: 14, right: 15 };
-const PAD_TAP = [[0, 'confirm'], [9, 'pause'], [8, 'reset'], [4, 'camera']];
+const PAD_TAP = [[0, 'confirm'], [9, 'pause'], [8, 'reset'], [4, 'camera'], [11, 'radio']];
 const PAD_MENU = [[0, 'confirm'], [9, 'start'], [1, 'back'], [12, 'up'], [13, 'down'], [14, 'left'], [15, 'right']];
 
 // Keyboard steering: full lock in about a tenth of a second, let go in half that.
@@ -162,7 +162,7 @@ export class Input {
 
   _menuKey(e) {
     const cmd = MENU[e.code];
-    if (!cmd) { if (e.code === 'KeyM' && !e.repeat) this.taps.add('mute'); return; }
+    if (!cmd) { if ((e.code === 'KeyM' || e.code === 'KeyT') && !e.repeat) this.taps.add(TAP[e.code]); return; }
     e.preventDefault();
     this.device = 'keyboard';
     if (e.repeat && !(cmd in STEER)) return;

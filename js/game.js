@@ -113,7 +113,7 @@ export class Game {
     this.state = 'boot'; this.chase = new Chase(bus); this.cinema = new Cinema(); this.replay = new Replay(bus);
     this.time = 1; this.bot = query.has('bot');
     this.saved = store.get('settings', {});
-    this.settings = { quality: 'auto', music: 0.7, effects: 0.8, muted: false, outfit: 0, keys: true, seed: 7, condition: 'bluebird', ...this.saved };
+    this.settings = { quality: 'auto', music: 0.7, effects: 0.8, muted: false, station: 'front', outfit: 0, keys: true, seed: 7, condition: 'bluebird', ...this.saved };
     this.bests = store.get('bests', {});      // by mountain, for free rides
     this.record = store.get('levels', {});    // by level: which goals were ever reached, and the best score
     this.known = store.get('moves', []);      // moves that need no teaching any more
@@ -121,6 +121,9 @@ export class Game {
     // ?level=night-shift opens a level, ?seed=12 any mountain, ?cond=0 to 2 any light.
     this.choose(query.has('level') ? levelOf(query.get('level')) : query.has('seed') || !ui.brief ? levelOf('free') : this.nextUp());
     audio.setVolume({ music: this.settings.music, sfx: this.settings.effects }); audio.setMuted(this.settings.muted);
+    this.settings.station = ui.dial.known(this.settings.station); ui.dial.turn(this.settings.station); audio.tune(this.settings.station);
+    audio.shelf.onChange = (none) => { ui.dial.write(none ? 'These files would not play' : audio.shelf.title); if (this.state === 'run' || none) ui.dial.show(); };
+    audio.onLost = () => { ui.dial.turn('front'); ui.dial.show(); };
     ui.wardrobe(OUTFITS); ui.onAction((name, value) => this.action(name, value));
     bus.on('finish', (r) => this.finished(r));
     bus.on('goal', ({ i }) => { this.entry().done[i] = true; this.store.set('levels', this.record); }); // at once: they may never reach the finish
@@ -344,7 +347,7 @@ export class Game {
 
   async action(name, value) {
     this.audio.unlock();
-    if (this.busy && !this.raising && !['mute', 'volume', 'keys'].includes(name)) return; // the loading picture has no other buttons
+    if (this.busy && !this.raising && !['mute', 'volume', 'keys', 'station', 'songs', 'shuffle'].includes(name)) return; // the loading picture has no other buttons
     if (name === 'start' && this.busy) this.eager = true; // drop in as soon as the mountain stands
     else if (name === 'start' || name === 'restart') this.drop();
     else if (name === 'resume') this.resume();
@@ -371,6 +374,16 @@ export class Game {
     else if (name === 'keys') { this.settings.keys = value; this.save(); }
     else if (name === 'mute') { this.settings.muted = value; this.audio.setMuted(value); this.save(); }
     else if (name === 'volume') { Object.assign(this.settings, value); this.audio.setVolume({ music: value.music, sfx: value.effects }); this.save(); }
+    else if (name === 'station') this.tune(value);
+    else if (name === 'songs') { this.ui.dial.stock(this.audio.shelf.fill(value)); this.tune('own'); if (!this.ui.dial.has) this.ui.dial.write('No songs in those files'); }
+    else if (name === 'shuffle') { this.audio.shelf.shuffle = value; this.audio.shelf.sort(); }
+  }
+
+  // The radio. What the player brought along is gone with the page, so the station before it is the one that is remembered.
+  tune(id) {
+    const { ui, audio } = this;
+    if (id !== 'own') { this.settings.station = id; this.save(); }
+    ui.sound('click'); ui.dial.turn(id); ui.dial.show(); audio.tune(id);
   }
 
   // A different tier means different shaders and meshes, so the picture is rebuilt on a fresh canvas.
@@ -448,6 +461,7 @@ export class Game {
   advance(dt, keys = this.input.poll()) {
     const { view, ui, audio } = this, on = (k) => keys.pressed.has(k);
     if (on('mute')) { this.settings.muted = !this.settings.muted; audio.setMuted(this.settings.muted); ui.setSettings({ muted: this.settings.muted }); ui.note(this.settings.muted ? 'Sound off' : 'Sound on'); this.save(); }
+    if (on('radio')) this.tune(ui.dial.next());
     if (this.recolour) { // takes a moment, so black first and the work a frame later
       if (this.dip > 0.99) { view.setCondition(this.recolour); this.recolour = null; }
       this.dip = 1 + dt * 2.6;

@@ -810,3 +810,51 @@ kbd.thumb { padding-inline: .8em; border-radius: 9em; gap: .35em; }
 .key li.on { background: var(--yellow); color: var(--ink); }
 .key svg { width: 1.9em; height: 1.9em; padding: .2em; background: var(--frost); }
 .key span { padding-top: .12em; }
+
+/* ---- The radio --------------------------------------------------------------------------------- */
+
+/* In the settings: a window with the station in it, and a knob on either side. */
+.option.loud > .radio { grid-column: 1 / -1; grid-row: 1; display: grid; grid-template-columns: max(44px, 46 * var(--u)) minmax(0, 1fr) max(44px, 46 * var(--u)); gap: calc(3 * var(--u)); padding: 0; }
+.radio .twist { background: var(--spruce-lit); display: grid; place-items: center; min-height: max(44px, 50 * var(--u)); }
+.radio .twist:hover, .radio .plain:hover { background: #276b56; }
+.radio .twist svg { width: max(13px, 16 * var(--u)); height: max(13px, 16 * var(--u)); margin: auto; fill: var(--snow); }
+.tuned { background: var(--ink); display: flex; align-items: center; gap: calc(14 * var(--u)); padding: calc(8 * var(--u)) calc(14 * var(--u)) calc(5 * var(--u)); min-width: 0; }
+.tuned b { font: 800 calc(24 * var(--u)) / 1 var(--display); color: var(--yellow); min-width: 2.6em; flex: none; padding-top: .1em; }
+.tuned > div { min-width: 0; }
+.tuned strong { display: block; white-space: nowrap; font-size: max(15px, 18 * var(--u)); line-height: 1.15; }
+.tuned small { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: max(12px, 14 * var(--u)); line-height: 1.2; color: var(--frost); }
+.shelf { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: calc(4 * var(--u)) calc(3 * var(--u)); }
+.shelf .plain { background: var(--spruce-lit); padding: calc(9 * var(--u)) calc(16 * var(--u)) calc(6 * var(--u)); font-size: max(14px, 16 * var(--u)); line-height: 1.2; }
+.shelf .plain[aria-checked="true"] { background: var(--yellow); color: var(--ink); }
+.option .shelf p { flex: 1 1 calc(180 * var(--u)); padding-left: calc(8 * var(--u)); font-size: max(12px, 14 * var(--u)); }
+
+/* On the ride: what is on, for two seconds. */
+.note.station { top: calc(var(--t) + 78 * var(--u)); z-index: 2; }
+.station .board { display: flex; align-items: stretch; padding: 0; }
+.station b { background: var(--yellow); color: var(--ink); display: grid; place-items: center; padding: .1em calc(14 * var(--u)) 0; font-size: max(20px, 26 * var(--u)); }
+.station .board > div { padding: calc(9 * var(--u)) calc(18 * var(--u)) calc(6 * var(--u)) calc(14 * var(--u)); }
+.station .board > div .let { font-size: max(18px, 23 * var(--u)); }
+.station p { font-size: max(12px, 15 * var(--u)); line-height: 1.2; color: var(--frost); max-width: calc(300 * var(--u)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* For a thumb: under the pause button, in the column that is kept free for it. */
+.tuner { position: absolute; top: calc(var(--t) + 50px); right: var(--r); width: 44px; height: 44px; background: var(--spruce); display: grid; place-items: center; }
+.tuner svg { width: 26px; height: 26px; fill: var(--snow); }
+.cs[data-still] .touch > .tuner { opacity: .25; }
+.cs[data-touch] .note.station { left: auto; right: calc(var(--r) + 47px); top: calc(var(--t) + 50px); } /* it slides out of the button that was pressed */
+.cs .note.station[data-beside] { left: auto; right: var(--r); top: var(--t); }
+.cs[data-touch] .station .board { min-height: 44px; }
+.cs[data-form="short"][data-touch] .tasks { right: var(--aside); }
+.cs[data-form="tall"] .tuned { gap: calc(9 * var(--u)); padding-inline: calc(9 * var(--u)); }
+.cs[data-form="tall"] .tuned b { font-size: calc(21 * var(--u)); }
+/* Ten more points of height would push the button off a laptop's screen. */
+.cs[data-form="wide"] .tuning > .loud { padding-block: calc(7 * var(--u)); row-gap: calc(3 * var(--u)); }
+.cs[data-form="wide"] .radio .twist { min-height: 38px; }
+.cs[data-form="wide"] .tuned { padding-block: calc(3 * var(--u)) calc(1 * var(--u)); }
+.cs[data-form="wide"] .shelf .plain { padding-block: calc(6 * var(--u)) calc(3 * var(--u)); }
+/* A low page has no height left for another line, but a whole half that nobody uses. */
+.cs[data-form="short"] .tuning > .loud { position: absolute; right: 0; bottom: var(--b); width: min(420 * var(--u), 100% - 460 * var(--u)); padding-block: calc(16 * var(--u)); row-gap: calc(16 * var(--u)); }
+@media (max-width: 760px) { .cs[data-form="short"] .tuned { flex-direction: column; align-items: flex-start; justify-content: center; gap: calc(3 * var(--u)); } }
+/* On a small phone the speed hangs a little lower, below the button. The sign of a new zone stays put and laps over its edge: lower, it would cover the trick. */
+.cs[data-form="tall"][data-touch] .motion { top: max(92 * var(--u), 97px); }
+.cs[data-form="tall"][data-touch] .gantry { z-index: 2; pointer-events: none; }
+.cs[data-form="pane"] .tuning > .board { align-content: start; }

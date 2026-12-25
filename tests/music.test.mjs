@@ -1,0 +1,193 @@
+// The radio: every song against its own rules, and then the real band playing each of them to a machine that hears nothing and writes everything down.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { ZONES } from '../js/levels.js';
+import { Bus } from '../js/bus.js';
+
+// ---- A sound card made of paper. Nodes take anything and do nothing, clocks are moved by hand. -----------------------------------------------
+const param = () => ({ value: 0, setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {}, setTargetAtTime() {}, cancelScheduledValues() {}, cancelAndHoldAtTime() {}, setValueCurveAtTime() {} });
+const PARAMS = ['gain', 'frequency', 'detune', 'playbackRate', 'Q', 'pan', 'delayTime', 'offset', 'threshold', 'knee', 'ratio', 'attack', 'release'];
+class AudioBuffer {
+  constructor({ length, numberOfChannels = 1, sampleRate = 48000 }) { Object.assign(this, { length, numberOfChannels, sampleRate, duration: length / sampleRate }); }
+  getChannelData(i) { return ((this.data ||= [])[i] ||= new Float32Array(this.length)); }
+  copyToChannel() {}
+}
+class Paper {
+  constructor(ch = 2, length = 1, rate = 8000) { this.sampleRate = rate; this.length = Math.ceil(length); this.ch = ch; this.currentTime = 0; this.state = 'running'; this.destination = this.node(); this.listener = {}; }
+  node() { const n = { connect: (to) => to, disconnect() {}, start() {}, stop() {}, setPeriodicWave() {}, getFloatTimeDomainData() {} }; for (const p of PARAMS) n[p] = param(); return n; }
+  createBuffer(numberOfChannels, length, sampleRate) { return new AudioBuffer({ numberOfChannels, length, sampleRate }); }
+  createPeriodicWave() { return {}; }
+  async startRendering() { return new AudioBuffer({ length: Math.min(this.length, 64), numberOfChannels: this.ch, sampleRate: this.sampleRate }); }
+}
+for (const k of ['Gain', 'Oscillator', 'BiquadFilter', 'BufferSource', 'StereoPanner', 'WaveShaper', 'Delay', 'DynamicsCompressor', 'ConstantSource', 'Convolver', 'ChannelSplitter', 'ChannelMerger', 'Analyser', 'Panner', 'MediaElementSource', 'IIRFilter'])
+  Paper.prototype[`create${k}`] = function () { return this.node(); };
+Object.assign(globalThis, { AudioBuffer, OfflineAudioContext: Paper, addEventListener() {} });
+
+const { songOf, GameAudio } = await import('../js/audio.js');
+const { STATIONS } = await import('../js/stations.js');
+const { Shelf } = await import('../js/radio.js');
+
+const PAGES = ['title', 'intro', 'dropin', 'build', 'fall', 'climb', 'glory', 'snowed', 'dig', 'summit', 'results'];
+const songs = STATIONS.map(({ id }) => songOf(id)), loud = songs.filter((s) => !s.SILENT), own = loud.filter((s) => s.PARTS);
+const N = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'], name = (m) => N[m % 12] + (Math.floor(m / 12) - 1);
+const where = (song, page) => `${song.id || 'front'}, ${page}`;
+
+const SHORT = new Set(['intro', 'dropin']); // these leave in the middle of a tune
+
+// Every note of every tune, with the chord it falls on.
+function* sung(song) {
+  for (const [page, sec] of Object.entries(song.SECTIONS)) for (const line of (sec.takes || []).flat()) for (const [i, n] of line.score.entries()) {
+    if (!n) continue; // nothing struck here
+    const at = i + (line.at || 0); if (i < (line.from || 0) || i >= (line.to || Infinity) || at < 0 || (SHORT.has(page) && at >= sec.chords.length * 16)) continue;
+    yield { page, sec, line, at, len: n.len, note: n.note + (line.up || 0) - (line.down || 0), chord: song.CHORDS[sec.chords[at >> 4]] };
+  }
+}
+
+test('the dial: seven places, the first is the old song, and each has a name and a line', () => {
+  assert.equal(STATIONS[0].id, 'front'); assert.equal(STATIONS.at(-1).id, 'own'); assert.ok(own.length >= 4);
+  assert.equal(new Set(STATIONS.map((s) => s.id)).size, STATIONS.length); assert.equal(new Set(STATIONS.map((s) => s.name)).size, STATIONS.length);
+  for (const s of STATIONS) assert.ok(s.name.length <= 18 && s.about.length <= 30 && s.freq, s.id);
+  assert.equal(new Set(loud.map((s) => s.BPM)).size, loud.length, 'no two at the same pace');
+});
+
+test('every song has something for every kind of country, and every page it names', () => {
+  for (const song of songs) {
+    for (const page of PAGES) assert.ok(song.SECTIONS[page], where(song, page));
+    for (const zone of [...Object.keys(ZONES), 'other']) {
+      const pages = song.PLAYLIST[zone]; assert.ok(pages?.length, where(song, zone));
+      for (const p of pages) assert.ok(song.SECTIONS[p]?.takes.length, `${where(song, zone)} wants ${p}`);
+    }
+    for (const [page, sec] of Object.entries(song.SECTIONS)) if (sec.then) assert.ok(song.SECTIONS[sec.then], where(song, page));
+  }
+});
+
+test('every chord, groove, part and instrument that is asked for exists', () => {
+  for (const song of songs) for (const [page, sec] of Object.entries(song.SECTIONS)) {
+    for (const c of sec.chords) assert.ok(song.CHORDS[c], `${where(song, page)}: chord ${c}`);
+    if (sec.groove) assert.ok(song.GROOVES[sec.groove], `${where(song, page)}: groove ${sec.groove}`);
+    for (const p of sec.parts || []) assert.ok(song.PARTS[p] && song.RECIPES[song.PARTS[p].on], `${where(song, page)}: part ${p}`);
+    if (song.RECIPES) for (const l of sec.takes.flat()) assert.ok(song.RECIPES[l.on], `${where(song, page)}: ${l.on}`);
+  }
+  for (const song of own) for (const k of Object.keys(song.RECIPES)) assert.ok(song.DESK[k], `${song.id}: ${k} has a place on the desk`);
+});
+
+test('bars are complete', () => {
+  for (const song of loud) {
+    for (const [k, g] of [...Object.entries(song.GROOVES), ...Object.entries(song.FILLS)]) for (const [lane, hits] of Object.entries(g)) if (lane !== 'chop') { // which slices of the break, not when
+      const bars = Array.isArray(hits[0]) || typeof hits[0] === 'string' ? hits.flat() : [...hits]; assert.equal(bars.length % 16, 0, `${song.id} ${k} ${lane}`);
+    }
+    for (const [page, sec] of Object.entries(song.SECTIONS)) {
+      assert.ok(sec.chords.length >= 1, where(song, page));
+      for (const [k, points] of Object.entries(sec.lanes || {})) assert.equal(points.length, sec.chords.length + 1, `${where(song, page)} lane ${k}`);
+    }
+  }
+  for (const song of own) for (const [k, part] of Object.entries(song.PARTS)) for (const b of part.bars) assert.equal(b.length, 16, `${song.id}: a bar of ${k}`);
+  for (const song of own) for (const { page, sec, at } of sung(song)) assert.ok(at < sec.chords.length * 16, `${where(song, page)}: a tune longer than its page`);
+});
+
+test('nothing leaves the range of its instrument, and tunes stay where they can be hummed', () => {
+  for (const song of own) {
+    for (const { page, line, note } of sung(song)) {
+      const { roots } = song.RECIPES[line.on]; assert.ok(note >= roots[0] - 5 && note <= roots.at(-1) + 5, `${where(song, page)}: ${line.on} has no ${name(note)}`);
+      assert.ok(note >= 48 && note <= 96, `${where(song, page)}: ${name(note)}`);
+    }
+    for (const [k, p] of Object.entries(song.PARTS)) if (p.low) {
+      const { roots } = song.RECIPES[p.on]; assert.ok(p.low[0] >= roots[0] - 5 && p.low[1] <= roots.at(-1) + 5 && p.low[1] - p.low[0] >= 9, `${song.id} ${k}`);
+    }
+  }
+});
+
+test('every note belongs to the key or to its chord, and no long one rubs', () => {
+  for (const song of own) for (const { page, line, note, len, chord } of sung(song)) {
+    const tones = new Set([chord.bass, chord.five, ...chord.pad].map((m) => m % 12)), pc = note % 12, said = `${where(song, page)}: ${line.on} ${name(note)}`;
+    assert.ok(song.KEY.includes(pc) || tones.has(pc), said);
+    if (len >= 4) assert.ok(tones.has(pc) || !tones.has((pc + 11) % 12), `${said} rubs`);
+  }
+});
+
+// ---- The real thing --------------------------------------------------------------------------------------------------------------------------
+const blank = () => ({ mode: 'ground', speed: 24, zone: 'other', time: 0, combo: { mult: 1 }, air: null, pos: { x: 0, y: 0, z: 0 }, vel: { x: 0, y: 0, z: 0 } });
+async function onAir(id) {
+  const bus = new Bus(), audio = new GameAudio(bus), ctx = new Paper(2, 1, 8000), heard = [];
+  await audio.attach(ctx); await audio.tuned(id); audio.band.onNote = (what, midi, t, hold, vel, to) => heard.push({ what, midi, t, vel, page: audio.band.name, chime: to === audio.mix.sting || to === audio.mix.line });
+  const R = blank(), ride = (seconds, each) => { for (let t = 0; t < seconds; t += 1 / 30) { ctx.currentTime += 1 / 30; R.time += 1 / 30; each?.(R); audio.update(R, 1 / 30); } };
+  return { bus, audio, ctx, heard, ride, R };
+}
+const MUSIC = new Set(['kick', 'snare', 'hat', 'pad', 'sub', 'reese', 'bell', 'voice']);
+
+test('every station plays a whole ride: all zones, an air, a crash, the finish and the board after it', async () => {
+  for (const { id } of STATIONS) {
+    const { bus, audio, heard, ride, R } = await onAir(id), song = audio.band.song, pages = new Set();
+    audio.setScene('run'); bus.emit('start', {});
+    const look = () => pages.add(audio.band.name);
+    ride(12, look);
+    for (const zone of Object.keys(ZONES)) { R.zone = zone; bus.emit('zone', { name: zone }); ride(14, look); }
+    bus.emit('takeoff', { big: true }); R.mode = 'air'; R.air = { big: true, eta: 1.6 }; ride(1.6, (r) => { r.air.eta = Math.max(0, r.air.eta - 1 / 30); });
+    R.mode = 'ground'; R.air = null; bus.emit('land', { quality: 'perfect', impact: 0.6 }); ride(4, look);
+    bus.emit('crash', {}); R.mode = 'crash'; ride(3, look); R.mode = 'ground'; bus.emit('respawn', {}); ride(8, look);
+    R.mode = 'finish'; bus.emit('finish', {}); ride(3, look); audio.setScene('results'); ride(20, look);
+    assert.equal(audio.errors, 0, `${id} ran into trouble`);
+    if (song.SILENT) { assert.deepEqual(heard.filter((n) => MUSIC.has(n.what) && !n.chime), [], `${id} is quiet`); continue; }
+    assert.ok(heard.length > 1200, `${id}: ${heard.length} notes`); assert.ok(pages.has('results') && pages.size >= 7, `${id}: ${[...pages]}`);
+    for (const n of heard) assert.ok(Number.isFinite(n.t) && n.vel >= 0 && n.vel < 3 && (n.midi === undefined || (n.midi >= 20 && n.midi <= 108)), `${id}: ${JSON.stringify(n)}`);
+  }
+});
+
+test('five minutes do not repeat themselves', async () => {
+  for (const { id = 'front' } of loud) {
+    const { audio, heard, ride, bus, R } = await onAir(id); audio.setScene('run'); bus.emit('start', {});
+    const zones = Object.keys(ZONES); ride(300, () => { R.zone = zones[Math.floor(R.time / 30) % zones.length]; });
+    // Three seconds at a time, as they were played, drums and all: how many different ones there are.
+    const { BAR } = audio.band.song, bar = BAR * Math.round(2.8 / BAR), bars = new Map(); for (const n of heard) { const k = Math.floor(n.t / bar); bars.set(k, `${bars.get(k) || ''} ${n.what}${n.midi ?? ''}`); }
+    assert.ok(new Set(bars.values()).size > bars.size * 0.6, `${id}: ${new Set(bars.values()).size} of ${bars.size} bars`);
+    assert.ok(new Set(heard.map((n) => n.page)).size >= 6, id);
+  }
+});
+
+test('turning the dial changes the song and leaves the place in it alone', async () => {
+  const { audio, ride, bus, R } = await onAir('front'); audio.setScene('run'); R.zone = 'Couloir'; bus.emit('start', {}); ride(20);
+  for (const { id } of STATIONS) {
+    await audio.tuned(id); ride(3);
+    assert.equal(audio.band.song, songOf(id)); assert.equal(audio.band.zone, 'Couloir'); assert.ok(!['title', 'results'].includes(audio.band.name), id);
+  }
+  await audio.tuned('front'); assert.equal(audio.errors, 0);
+});
+
+test('chimes stay in hearing, however high the score climbs', async () => {
+  for (const { id } of STATIONS.slice(1)) {
+    const { bus, audio, heard, ride } = await onAir(id); audio.setScene('run'); bus.emit('start', {});
+    for (let i = 0; i < 120; i++) { bus.emit(['goal', 'bank', 'trick', 'combo'][i % 4], { done: 1 + i % 3, of: 3, points: 5000, mult: 1 + i % 8, kind: 'spin' }); ride(1.3); }
+    const top = Math.max(...heard.filter((n) => n.chime && n.midi !== undefined).map((n) => n.midi)); assert.ok(top > 95 && top <= 115, `${id}: up to ${top}`);
+  }
+});
+
+test('instruments that could not be made are tried again', async () => {
+  const { audio } = await onAir('front'), { bank } = audio, { load } = bank;
+  bank.load = async () => { throw new Error('no memory'); }; await assert.rejects(bank.own(songOf('thaw')));
+  bank.load = load; await bank.own(songOf('thaw')); assert.ok(bank.got['thaw.kick']);
+});
+
+// ---- The player's own ------------------------------------------------------------------------------------------------------------------------
+test('the shelf takes songs, leaves the rest, and shuffles without losing any', () => {
+  const shelf = new Shelf(), file = (n, type = 'audio/mpeg') => ({ name: n, type });
+  assert.equal(shelf.fill([file('a_song.mp3'), file('notes.txt', 'text/plain'), file('b.flac', ''), file('c.ogg')]), 3);
+  assert.equal(shelf.title, 'a song'); shelf.shuffle = true; shelf.sort();
+  assert.deepEqual([...shelf.order].sort(), [0, 1, 2]); shelf.shuffle = false; shelf.sort(); assert.deepEqual(shelf.order, [0, 1, 2]);
+  assert.equal(shelf.fill([]), 0); assert.equal(shelf.title, '');
+});
+
+test('the choice is saved, and restored on the next visit; the files are not, so the station before them is', async () => {
+  globalThis.matchMedia ||= () => ({ matches: false });
+  const { Game } = await import('../js/game.js'), { Dial } = await import('../js/dial.js'), kept = {}, log = [];
+  const dial = { stations: STATIONS, id: 'front', has: 0, turn(id) { this.id = id; }, show() {}, known: Dial.prototype.known, next: Dial.prototype.next };
+  const game = { settings: { station: 'front' }, store: { set: (k, v) => { kept[k] = JSON.parse(JSON.stringify(v)); } }, save: Game.prototype.save, tune: Game.prototype.tune, ui: { dial, sound() {} }, audio: { tune: (id) => log.push(id) } };
+  game.tune(dial.next()); assert.equal(kept.settings.station, 'thaw'); assert.equal(dial.id, 'thaw'); assert.deepEqual(log, ['thaw']);
+  game.tune('own'); assert.equal(kept.settings.station, 'thaw'); assert.equal(dial.id, 'own');
+  assert.equal(dial.known(kept.settings.station), 'thaw'); assert.equal(dial.known('own'), 'front'); assert.equal(dial.known('a station that closed'), 'front'); assert.equal(dial.known(undefined), 'front');
+});
+
+test('on the ride the knob goes all the way round, and past the shelf while it is empty', async () => {
+  const { Dial } = await import('../js/dial.js'), round = (has) => { const d = { stations: STATIONS, id: 'front', has, next: Dial.prototype.next }, seen = []; do { d.id = d.next(); seen.push(d.id); } while (d.id !== 'front' && seen.length < 20); return seen; };
+  assert.equal(round(0).length, STATIONS.length - 1); assert.ok(!round(0).includes('own')); assert.equal(round(3).length, STATIONS.length);
+  const d = { stations: STATIONS, id: 'front', has: 0, next: Dial.prototype.next }; assert.equal(d.next(-1, true), 'own'); d.id = 'own'; assert.equal(d.next(), 'front');
+});

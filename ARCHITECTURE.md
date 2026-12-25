@@ -36,7 +36,9 @@ no per-frame garbage in hot loops, no `texture()` with implicit derivatives insi
 | `game.js` `main.js` | Loading, screens, the frame loop, the resolution governor |
 | `hud.js` `plates.js` `runmap.js` `ui.css` | Everything on top of the canvas; whatever is painted on its boards; the map in the briefing, drawn from the course itself |
 | `moves.js` `input.js` | The sixteen moves and how to do them; keyboard, gamepad, touch |
-| `audio.js` | Music and sound, all synthesised |
+| `audio.js` | Music and sound, all synthesised: the band, the desk, the first station's song |
+| `stations.js` `song-*.js` | The radio: which stations there are, and a song for each |
+| `radio.js` `dial.js` `strings.js` | The hiss between stations and the player's own files; choosing on the screen; plucked strings for the songs |
 
 ## The loop (`game.js`)
 
@@ -52,6 +54,16 @@ tools can ride a run without drawing it.
   has not. When even the lowest resolution is too slow it drops a quality tier, but only behind the title, never during a run.
 - Quality tiers (`low`, `medium`, `high`) change shaders, meshes and texture sizes, so changing one rebuilds the picture on a fresh canvas.
 - `pace()` slows time a little at the top of a big jump and after a crash. The ride and the spray get the slowed time, menus and music the real one.
+
+### The radio
+
+- `STATIONS` (`stations.js`) is the dial, in order. A station is `{ id, freq, name, about, write }`; `write` returns its song when it is first asked for, and the
+  comment at the top of `stations.js` says what is in a song. `front` is the first song and lives in `audio.js`; `none` is silence; `own` is the player's files.
+- To add a station: a `song-name.js`, a line in `STATIONS`. `tests/music.test.mjs` plays it through and says what is missing. Listen in `dev/audio.html`.
+- `audio.tune(id)` hisses, makes the instruments of that song if it is the first time (they stay), and comes in on a downbeat in the section that suits the ride.
+  Nothing of the other stations is made while loading. `Bank.own(song)` caches; `Mixer.desk(song)` builds the channels of one station and drops those of the last.
+- `game.tune(id)` is the one way in for keys, pad, thumb and settings: it saves `settings.station`, tells `ui.dial` and then the sound. `own` is never saved,
+  because the files (`audio.shelf`) are gone with the page. They are played from where they are and go through the same tape as the band.
 
 ## Rider state `R`
 
@@ -94,7 +106,7 @@ R = {
   jump,                 // held: crouch. released: pop
   grab,                 // null | 'indy' | 'melon' | 'mute' | 'tail', held
   boost,                // held
-  pressed }             // Set of one-shot actions: 'confirm' 'pause' 'reset' 'camera' 'mute'
+  pressed }             // Set of one-shot actions: 'confirm' 'pause' 'reset' 'camera' 'mute' 'radio'
 ```
 
 ## Events (`bus.emit(name, data)`)
