@@ -134,6 +134,8 @@ const CRASH = {
   tree: ['Hit a tree', 'Hold {down} to slow down where they stand close.'],
   rock: ['Hit a rock', 'Steer round it, or jump over it.'],
   post: ['Hit something solid', 'Steer round it.'], // a lift tower, a building, the groomer, a sign
+  bear: ['Ran into a bear', 'Give them room. They were here first.'],
+  rider: ['Ran into another rider', 'Whoever is in front has the right of way.'],
   gap: ['Fell in the crevasse', 'Hold {boost} on the way in, and let go of {jump} right at the edge.'],
   sideways: ['Landed sideways', 'Let go of the spin a little sooner.'],
   over: ['Flipped too far', 'Let go of the flip a little sooner.'],
@@ -142,7 +144,7 @@ const CRASH = {
   ground: ['Bad landing'],
 };
 const LANDING = { perfect: 'Perfect landing', clean: 'Clean landing', sketchy: 'Sketchy landing' };
-const NEAR = { tree: 'Tree', rock: 'Rock' };
+const NEAR = { tree: 'Tree', rock: 'Rock', bear: 'Bear', rider: 'Rider' };
 const CONDITIONS = { dawn: 'First light', bluebird: 'Bluebird', aurora: 'Northern lights' };
 
 // A goal where there is little room: '15 gates', 'Backflip', '130 km/h'. Three of a kind share the last one's word.

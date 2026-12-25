@@ -662,10 +662,12 @@ void main(){
 }`;
 
 export class Rider {
-  constructor({ quality = 'high', clay = false } = {}) {
-    this.low = quality === 'low';
-    this.main = new Program('rider', VS, FS, { CLAY: clay });
-    this.shadow = new Program('rider-shadow', VS, SHADOW_FS, { SHADOW: 1 });
+  // like: a rider that has been built already. Whoever is made like them shares their body and shaders, which take a while to make, and
+  // has a pose and clothes of their own. shrink: halvings of the artwork on the board, for people who are only seen from a distance.
+  constructor({ quality = 'high', clay = false, like = null, shrink = 0 } = {}) {
+    this.like = like; this.low = like ? like.low : quality === 'low'; this.shrink = shrink + (this.low ? 1 : 0);
+    this.main = like ? like.main : new Program('rider', VS, FS, { CLAY: clay });
+    this.shadow = like ? like.shadow : new Program('rider-shadow', VS, SHADOW_FS, { SHADOW: 1 });
     this.pose = new Pose();
     this.points = this.pose.points;
     this.snowed = 0; this.dust = 0.3;
@@ -691,9 +693,12 @@ export class Rider {
     this.setOutfit(this.wear);
     if (tick) await tick(1);
   }
+  // One of the outfits, by its number, or any other of the same make.
   setOutfit(i) {
-    this.wear = ((i % OUTFITS.length) + OUTFITS.length) % OUTFITS.length;
-    const o = OUTFITS[this.wear], c = document.createElement('canvas'); c.width = ART.w >> +this.low; c.height = ART.h >> +this.low;
+    if (typeof i !== 'object') i = ((i % OUTFITS.length) + OUTFITS.length) % OUTFITS.length;
+    this.wear = i;
+    const o = typeof i === 'object' ? i : OUTFITS[i], c = document.createElement('canvas'); c.width = ART.w >> this.shrink; c.height = ART.h >> this.shrink;
+    this.cut = o.cut;
     ROLES.forEach((r, k) => this.pal.set(linear(o[r]), k * 3));
     this.art?.free();
     this.art = new Tex({ data: paintArt(c, o), ifmt: gl.SRGB8_ALPHA8, fmt: gl.RGBA, type: gl.UNSIGNED_BYTE, mips: true, aniso: true });
@@ -711,8 +716,8 @@ export class Rider {
   }
   draw(pass) {
     const { pose } = this, main = pass === 'main', p = (main ? this.main : this.shadow).use();
-    if (main) p.set(shared()).set({ uPal: this.pal, uCut: OUTFITS[this.wear].cut, uArt: this.art, uSnow: this.snow, uFold: this.fold, uBody: pose.balls }); else p.set({ uVP: pass.viewProj });
+    if (main) p.set(shared()).set({ uPal: this.pal, uCut: this.cut, uArt: this.art, uSnow: this.snow, uFold: this.fold, uBody: pose.balls }); else p.set({ uVP: pass.viewProj });
     p.set({ uBones: pose.m, uOrg: pose.origin, uFlex: this.flex, uWind: this.wind });
-    this.mesh.draw();
+    (this.like || this).mesh.draw();
   }
 }

@@ -7,6 +7,7 @@
 //   posts                   x, y at the snow, z, radius: lift towers, buildings, the groomer, floodlights, the legs of arches and masts, as solid as trunks
 //   gates, signs            what stands along the run to read and to ride through, see ARCHITECTURE.md
 //   groomer                 { x, y, z, yaw } or null
+//   movers                  who else is out here, see ARCHITECTURE.md: { kind, x, y, z, r, tall, vx, vz, throws, hit? }, kept up to date by whoever moves them
 import { rng, clamp, lerp, sat, smooth, DEG, TAU } from './math.js';
 import { Noise } from './noise.js';
 import { D0, MAP_H } from './course.js';
@@ -127,7 +128,7 @@ export async function buildWorld(plan, field, region, tick = async () => {}) {
   return {
     plan, field, region,
     heightAt, terrainAt, normalAt, deckAt, lineX,
-    kickers, rails, gates, signs, groomer, trees, rocks, posts,
+    kickers, rails, gates, signs, groomer, trees, rocks, posts, movers: [],
     treesNear: near(trees), rocksNear: near(rocks),
   };
 }

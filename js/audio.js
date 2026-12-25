@@ -1669,7 +1669,7 @@ class Band {
 // What each kind of rail sounds like. Kinked rails are tubes too, and a rainbow is a bent box.
 const MADE_OF = { rail: 'steel', kink: 'steel', box: 'box', rainbow: 'box', log: 'log' };
 // The first knock of a crash: what, how loud and how fast. A lift tower, a wall or a parked groomer is as hard as rock, but bigger.
-const KNOCK = { tree: ['crack', 0.7, 0.85], rock: ['clack', 0.7, 0.85], post: ['clack', 1.3, 0.6], ground: ['slap', 0.7, 0.85] };
+const KNOCK = { tree: ['crack', 0.7, 0.85], rock: ['clack', 0.7, 0.85], post: ['clack', 1.3, 0.6], ground: ['slap', 0.7, 0.85], bear: ['slap', 1, 0.6], rider: ['slap', 0.9, 0.95] };
 
 class Mountain {
   constructor(ctx, mix, bank, band) {

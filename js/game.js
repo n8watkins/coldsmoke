@@ -128,6 +128,10 @@ export class Game {
     bus.on('respawn', () => { this.dip = 1; });
     for (const b of [bus, this.demoBus]) b.on('brush', (e) => { if ((e.what || 'tree') === 'tree') this.forest.shake(e.x, e.y, e.z, e.strength); });
     this.taps = [];
+    // Whatever else lives on the hill. Each of them may have: setWorld(world, level) when a mountain has been raised, reset(R) when somebody new
+    // sets off down it or the picture cuts elsewhere, step(dt, R, game) every frame, and warm(R) to stand in front of the camera once before
+    // anybody looks, see warm(). What they draw they hang up in the view themselves.
+    this.life = [];
     this.still = matchMedia('(prefers-reduced-motion: reduce)'); // then: no shake, no motion blur, no slow motion
     addEventListener('resize', () => { this.sized = false; });
     document.addEventListener('visibilitychange', () => { this.seen = performance.now(); if (document.hidden && this.state === 'run') this.pause(); });
@@ -203,6 +207,7 @@ export class Game {
     await say(0.37, 'Growing trees'); await this.forest.bake(view.tex);
     await say(0.42, 'Building the park'); await this.props.bake(view.tex); this.signs.bake();
     await say(0.45, 'Waxing the board'); this.trails.bake(view.tex); this.particles.bake(view.tex); await this.rider.build((p) => say(0.45 + 0.1 * p, 'Waxing the board'));
+    this.life.length = 0;
     view.casters.push(this.rider, this.forest, this.props, this.signs); view.solids.push(this.rider, this.signs, this.props, this.forest); view.clouds.push(this.particles);
     for (const off of this.taps) off(); this.taps.length = 0;
     for (const b of [this.bus, this.demoBus]) { this.particles.connect({ on: (name, fn) => this.taps.push(b.on(name, fn)) }); this.taps.push(this.signs.connect(b)); }
@@ -230,6 +235,7 @@ export class Game {
     await say(0.97, 'Opening the gate');
     this.ride = new Physics(world, this.bus); this.demo = new Physics(world, this.demoBus); this.pilot = new Autopilot(world, { seed });
     this.chase.setWorld(world); this.cinema.setWorld(world); this.trails.reset(); this.R = this.demo.state;
+    for (const l of this.life) l.setWorld?.(world, level);
     this.mountain = mountainName(seed);
     if (!this.query.has('film')) await this.warm();
     this.on = level; this.busy = false; this.canvas.style.opacity = '';
@@ -256,6 +262,7 @@ export class Game {
         demo.step(STILL, 1 / 60); this.moved = 1 / 60;
         if (i) { trails.splat(this.R.pos[0], this.R.pos[2], 1, 0.5, 1, 0, 0.5, 0.5, 1); demoBus.emit('land', { quality: 'clean', impact: 9, air: 2, height: 3 }); }
         this.rider.update(this.R, 1 / 60, this.world); trails.update(this.R, 1 / 60, this.world); this.signs.update(this.R, 1 / 60); this.particles.update(this.R, 1 / 60, this.world, view);
+        for (const l of this.life) l.warm?.(this.R);
         this.paint(this.chase.update(this.R, 1 / 60));
       }
       gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); // wait for the driver to have done it
@@ -273,7 +280,7 @@ export class Game {
     if (d) { this.demo.start(); this.demo.respawn(d); }
     this.fresh();
   }
-  fresh() { this.trails.reset(); this.particles.reset(); this.signs.reset(); this.cinema.reset(); this.chase.reset(); this.dip = 1; }
+  fresh() { this.trails.reset(); this.particles.reset(); this.signs.reset(); this.cinema.reset(); this.chase.reset(); for (const l of this.life) l.reset?.(this.R); this.dip = 1; }
   // Behind the menus somebody rides the mountain of the chosen level, as soon as it stands.
   title() {
     const was = this.state; this.state = 'title'; this.eager = false; this.quiet(); this.audio.setScene('title'); this.time = 1;
@@ -467,6 +474,7 @@ export class Game {
       }
       this.rider.update(this.R, t, this.world);
       this.trails.update(this.R, t, this.world); this.signs.update(this.R, t);
+      for (const l of this.life) l.step?.(t, this.R, this);
     }
 
     R = this.R;

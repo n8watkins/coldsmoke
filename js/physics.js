@@ -83,6 +83,7 @@ export const RIDE = {
   hitSpeed: 6.5, hitSquare: 0.68,  // slower than this into a trunk, or more of a glance (1 = head on), and you slide off it
   glance: 0.3,                     // how far a fast one turns you, from not at all to right along it (1)
   postTall: 9,                     // no post, arch or tower is higher than this: above it you are flying over
+  body: 0.3, bodySquare: 0.45,     // metres you are wide to somebody who moves, and how square you have to run into them to be thrown at all
   pad: 0.4, padSpeed: 10, padSquare: 0.85, shove: 3.2, // posts thinner than this are the padded legs of signs. It takes a fast square hit on
                                    // one to crash, otherwise it knocks you aside this hard, m/s
   crashTime: 1.85, skipTime: 0.9, respawnSpeed: 9, immunity: 2,
@@ -144,7 +145,7 @@ function blankState() {
     q: qid(), n: [0, 1, 0],
     d: 0, u: 0, altitude: 0, groundY: 0, height: 0,
     edge: 0, toe: 0, carve: 0, slip: 0, crouch: 0, absorb: 0, tuck: 0, brake: 0,
-    isSwitch: false, surface: 'powder', powder: 1,
+    isSwitch: false, rest: null, surface: 'powder', powder: 1,
     air: { t: 0, eta: 0, apex: 0, spin: 0, flip: 0, spinRate: 0, flipRate: 0, grab: null, big: false, free: false, asked: false, now: null, lands: { half: 0, flips: 0 }, off: null, landing: [0, 0, 0] },
     grind: { kind: null, t: 0, style: '50-50', balance: 0, left: 0 },
     crash: { t: 0, what: null, impact: 0, spin: 0 },
@@ -184,9 +185,11 @@ export class Physics {
     this.impact = 0; this.doomed = false; // of the landing ahead, see predict()
     this.path = { clear: new Float32Array(200), n: 0, eta: 0 }; // and how far above the snow the way there is, every STRIDE seconds
     this.passed = new Int32Array(24).fill(-1); this.passedAt = 0; // close calls already counted
+    this.met = new Map(); // and when we last went close by somebody, in seconds of the run
     Object.assign(this, findRim(world)); this.gully = { deep: 0, off: 0, way: 0 }; this.bend = this.turnIn = 0; // see inGully(), dropIn(), bankRound()
     this.gates = world.gates || []; this.gateDone = new Uint8Array(this.gates.length); this.was = [0, 0, 0]; // see passGates()
-    this.hit = { kind: null, x: 0, z: 0, deep: 0 };
+    this.hit = { kind: null, x: 0, z: 0, deep: 0, who: null };
+    this.movers = world.movers || []; this.self = null; // who else is out here, and which of them we are, if we are one: nobody runs into themselves
     this.ahead = { vh: 0, turn: 0, secs: 0, t: 0, need: 0 }; this.nudge = 0; // see instinct()
     // Bound once so the queries never allocate.
     this.onTree = (i, q) => this.touchTree(i, q);
@@ -214,7 +217,7 @@ export class Physics {
       rail: null, railA: 0, railSpeed: 0, noRail: null, noRailT: 0, slideTo: 0, slideV: 0, jolt: 0, lineD: 0, stopD: 0, pushing: 0,
     });
     this.off.t = 9; this.turning.fill(0);
-    this.passed.fill(-1);
+    this.passed.fill(-1); this.met.clear();
     this.legs.set(0);
     R.mode = 'ready'; R.t = R.time = 0;
     R.edge = R.toe = R.carve = R.slip = R.crouch = R.absorb = R.tuck = R.brake = R.wobble = R.immune = 0;
@@ -1061,12 +1064,14 @@ export class Physics {
   // --- Things to hit ---------------------------------------------------------------------------------------
   obstacles(h) {
     const { hit, world: w, state: R, v } = this, body = R.mode === 'air' ? this.c : this.p;
-    hit.kind = null; hit.deep = 0;
+    hit.kind = null; hit.deep = 0; hit.who = null;
     this.footY = R.mode === 'air' ? this.c[1] - T.com : this.p[1];
     w.treesNear(body[0], body[2], 0.9, this.onTree);
     w.rocksNear(body[0], body[2], 4.4, this.onRock);
     this.touchPosts(body);
+    this.touchMovers(body);
     if (!hit.kind) return false;
+    if (hit.who) return this.meet(body);
 
     let nx = body[0] - hit.x, nz = body[2] - hit.z;
     const l = Math.hypot(nx, nz) || 1; nx /= l; nz /= l;
@@ -1109,9 +1114,33 @@ export class Physics {
     this.brushT = 0.25;
     if (R.immune <= 0) { R.wobble = 1; if (speed > 3) this.thump(); }
   }
-  touch(kind, x, z, deep) {
+  touch(kind, x, z, deep, who = null) {
     const { hit } = this;
-    if (deep > hit.deep) { hit.kind = kind; hit.x = x; hit.z = z; hit.deep = deep; }
+    if (deep > hit.deep) { hit.kind = kind; hit.x = x; hit.z = z; hit.deep = deep; hit.who = who; }
+  }
+  touchMovers(body) {
+    for (const m of this.movers) {
+      const dx = m.x - body[0], dz = m.z - body[2], r = m.r + T.body;
+      if (m !== this.self && dx < r && dx > -r && dz < r && dz > -r && this.footY < m.y + m.tall && this.footY > m.y - 2) this.touch(m.kind, m.x, m.z, r - Math.hypot(dx, dz), m);
+    }
+  }
+  // Ran into somebody, or they into us: what counts is how fast we closed in on each other. `throws` is how much of that it takes to be
+  // knocked down, anything less and both step aside. They hear of it through hit(), whichever it was.
+  meet(body) {
+    const { hit, v, state: R } = this, m = hit.who, dx = body[0] - hit.x, dz = body[2] - hit.z, l = Math.hypot(dx, dz) || 1, nx = dx / l, nz = dz / l;
+    const wx = v[0] - m.vx, wz = v[2] - m.vz, into = -(wx * nx + wz * nz), speed = Math.hypot(v[0], v[2]), first = this.brushT <= 0;
+    const thrown = R.immune <= 0 && into > m.throws && into > T.bodySquare * Math.hypot(wx, wz);
+    if (into > 0 && (first || thrown)) m.hit?.(this, into, thrown);
+    if (thrown) { this.crash(m.kind, into, nx, nz); return true; }
+    if (first && into > 0) this.hold(9);
+    body[0] += nx * hit.deep; body[2] += nz * hit.deep;
+    if (into <= 0) return false;
+    const out = into * 0.6 + 0.8;
+    v[0] += nx * out; v[2] += nz * out;
+    if (v[2] > 0) v[2] *= 0.3;
+    if (speed > 1) this.faceTravel();
+    if (first) { this.brushT = 0.25; if (R.immune <= 0) { R.wobble = Math.max(R.wobble, 0.8); if (into > 2) this.bus.emit('brush', { x: hit.x, y: this.footY + 1.2, z: hit.z, strength: 1, what: m.kind }); } }
+    return false;
   }
   touchTree(i, q) {
     const D = this.world.trees.data, o = i * 8, tall = D[o + 3];
@@ -1149,6 +1178,15 @@ export class Physics {
     this.behind = Math.max(1.6, R.speed * dt * 1.3);
     this.world.treesNear(body[0], body[2], 3.4, this.onNearTree);
     this.world.rocksNear(body[0], body[2], 5.5, this.onNearRock);
+    for (const m of this.movers) if (m !== this.self) this.passMover(m);
+  }
+  // Going by somebody who is out here too. Not again for a while: they may be going the same way.
+  passMover(m) {
+    if (this.state.time - (this.met.get(m) ?? -9) < 4 || Math.abs(m.x - this.p[0]) > 8 || Math.abs(m.z - this.p[2]) > 8 || this.footY > m.y + m.tall + 1) return;
+    const gap = this.goingPast(m.x, m.z, m.r + 0.2);
+    if (gap < 0 || gap > (m.near ?? 1.6)) return;
+    this.met.set(m, this.state.time);
+    this.tricks.near(m.kind, gap, this.sideOf, this.state.speed);
   }
   seen(i) { for (let k = 0; k < this.passed.length; k++) if (this.passed[k] === i) return true; return false; }
   remember(i) { this.passed[this.passedAt] = i; this.passedAt = (this.passedAt + 1) % this.passed.length; }
@@ -1217,7 +1255,7 @@ export class Physics {
     const up = qrot(R.q, UP), speed = Math.hypot(v[0], v[1], v[2]);
     for (let i = 0; i < 3; i++) c[i] = R.pos[i] + up[i] * T.com;
     this.tumbleQ = R.q.slice();
-    if (what === 'tree' || what === 'rock' || what === 'post') { // stopped dead, thrown off to one side
+    if (nx || nz) { // ran into something: stopped dead, thrown off to one side
       const vn = v[0] * nx + v[2] * nz;
       v[0] = (v[0] - nx * vn) * 0.55 - nx * vn * 0.22; v[2] = (v[2] - nz * vn) * 0.55 - nz * vn * 0.22;
       v[1] = Math.max(v[1] * 0.3, 0) + 2 + Math.min(speed * 0.07, 2.4);

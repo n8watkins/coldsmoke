@@ -70,6 +70,7 @@ R = {
   carve, slip,          // 0..1 how hard the edge bites; how sideways the board is moving (skid)
   crouch, absorb,       // 0..1 loading a jump; -1..1 legs, + compressed by terrain or a landing
   tuck, brake,          // 0..1
+  rest,                 // null | 'stand' | 'sit' | 'kneel': stopped on purpose, and how they wait. On the ground only, and they stay until they choose to go on
   isSwitch,             // tail-first: travel is along the board's -x
   surface, powder,      // 'powder' | 'groomed' | 'ice' | 'metal' | 'wood'; 0..1 snow depth
   air:   { t, eta, apex, spin, flip, spinRate, flipRate, grab, big, now, off }, // spin/flip accumulated radians; eta = s to landing; now, off: see Levels
@@ -220,6 +221,25 @@ and never on a level that teaches. `world.groomer` is `{ x, y, z, yaw }`, or nul
 From the plan: `plan.gap.edge(x)` gives `[uphill lip d, downhill lip d, depth]` of the crevasse at world x (the heightfield already drops away
 1 to 2.3 m outside those lips; the ice walls are a mesh); `plan.lift` is a straight chairlift line (`at(d)` = world x, `towers` = list of d);
 `plan.village` is a list of building plots `{ x, d, w, l, h?, floors, yaw, kind, r }`. Trees keep clear of both.
+
+## Who else is out there
+
+Things that live on the hill hang themselves up in `game.life` when the picture is built (`load`). Each may have `setWorld(world, level)`, called when a
+mountain has been raised; `reset(R)`, when somebody sets off down it or the picture cuts elsewhere; `step(dt, R, game)`, every frame, in the slowed time
+of the ride; and `warm(R)`, which puts one of them in front of the camera before anybody looks. They add what they draw to the lists of `view` themselves.
+
+`world.movers` is who can be run into and is not nailed down: a plain array of `{ kind, x, y, z, r, tall, vx, vz, throws, near?, hit? }`, kept up to date
+by whoever moves them. `kind` is what the crash is called (`'bear'`, `'rider'`), `r` and `tall` are metres round and high from the snow at `y`, `vx, vz`
+how fast they are going, `throws` how fast the two have to close in on each other, m/s, before it is a crash: slower and both step aside. `near` is how
+close is a close call (1.6 m). `hit(physics, into, thrown)` tells them that somebody ran into them. A `Physics` that stands in the list itself says which
+one it is with `physics.self`.
+
+Whoever has a `Physics` of their own can be told to wait beside the run: `physics.sit(how)` puts them at rest where they are, `how` as in `R.rest`, and
+`physics.go(way)` sends them off again, `way` -1..1 to the left or right.
+
+`Rider({ like })` is another person made like one that has been built: same body, same shaders, a pose and an outfit of their own.
+
+`levels.js` says how many there are: `company` other riders and `bears` bears.
 
 ## Tests and tools
 

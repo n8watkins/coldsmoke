@@ -411,6 +411,38 @@ test('trees: square on is a crash, a clip is a wobble, a near miss is worth some
   assert.equal(a.count('crash'), 0, 'saplings bend'); assert.equal(a.count('brush'), 1);
 });
 
+// Somebody standing or moving on the slope, `x` to the right and `d` down it.
+const somebody = (w, x, d, o = {}) => { const m = { kind: 'bear', x, y: w.heightAt(x, -d), z: -d, r: 0.6, tall: 1.4, vx: 0, vz: 0, throws: 6, met: [], hit(who, into, thrown) { this.met.push({ into, thrown }); }, ...o }; w.movers.push(m); return m; };
+
+test('somebody in the way: square on throws you, a slow bump does not, going close counts once', () => {
+  const meet = (x, o = {}, start = {}) => {
+    const w = { ...slope(20), movers: [] }, m = somebody(w, x, 40, o), a = rider(w, { speed: 22, ...start });
+    a.reckless(); a.go(2.5); return { ...a, m };
+  };
+  const square = meet(0);
+  assert.equal(square.heard('crash')[0]?.what, 'bear'); assert.equal(square.m.met.length, 1); assert(square.m.met[0].thrown && square.m.met[0].into > 15);
+  const slow = meet(0, {}, { speed: 3, d: 36 });
+  assert.equal(slow.count('crash'), 0); assert.equal(slow.m.met[0]?.thrown, false); assert(slow.R.d > 41, `stuck at ${slow.R.d.toFixed(1)} m`);
+  const close = meet(1.9);
+  assert.equal(close.count('crash') + close.count('brush'), 0); assert.equal(close.count('near'), 1); assert.equal(close.heard('near')[0].what, 'bear'); between(close.heard('near')[0].dist, 0.7, 1.4, 'metres between you');
+  assert.equal(meet(6).count('near'), 0);
+});
+
+test('somebody going the same way hits you no harder than you catch them up', () => {
+  const w = { ...slope(20), movers: [] }, m = somebody(w, 0, 26, { kind: 'rider', vz: -17 }), a = rider(w, { speed: 22 }); a.reckless();
+  a.go(3, () => { m.z += m.vz / 60; m.y = w.heightAt(m.x, m.z); return REST; });
+  assert.equal(a.count('crash'), 0); assert(m.met.length > 0 && m.met[0].into < 8, JSON.stringify(m.met));
+});
+
+test('nobody runs into themselves, and over somebody low you can jump', () => {
+  const w = { ...slope(20), movers: [] }, a = rider(w, { speed: 22 }), me = somebody(w, 0, 20, { kind: 'rider' }); a.ph.self = me;
+  a.go(2, (R) => { me.x = R.pos[0]; me.y = R.pos[1]; me.z = R.pos[2]; return REST; });
+  assert.equal(a.count('crash') + a.count('near') + me.met.length, 0);
+  const b = { ...slope(20), movers: [] }; somebody(b, 0, 52, { tall: 0.7 });
+  const over = rider(b, { speed: 22 }); over.reckless(); over.go(0.75, { jump: true }); over.go(1.5);
+  assert.equal(over.count('crash'), 0);
+});
+
 test('rocks: a crash at speed, but you can jump a small one', () => {
   const w = slope(20, { rocks: [[0, 60, 1]] });
   let a = rider(w, { speed: 22 }); a.reckless(); a.go(2.5);
