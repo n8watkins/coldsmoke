@@ -418,6 +418,18 @@ const PLAYLIST = {
   Glades: ['glades', 'open', 'fall', 'glades', 'sunrise'],
   'The creek': ['glades', 'open', 'glades'],
   Deadfall: ['glades', 'fall', 'glades'],
+  'Big timber': ['glades', 'open', 'fall', 'glades', 'sunrise'],
+  'Dark timber': ['glades', 'fall', 'open', 'glades'],
+  'Left and right': ['boulders', 'glades', 'boulders', 'open'], // its bass darts from side to side
+  Zigzag: ['boulders', 'couloir', 'boulders', 'fall'],
+  'The roots': ['gully', 'open', 'gully'],
+  'Root canal': ['gully', 'fall', 'gully'],
+  Windfall: ['glades', 'fall', 'glades'],
+  'Close timber': ['boulders', 'fall', 'glades', 'boulders'],
+  'Breathing space': ['open', 'sunrise', 'open'],
+  'The split': ['boulders', 'fall', 'boulders'],
+  'The squeeze': ['boulders', 'couloir', 'boulders'],
+  Matchsticks: ['couloir', 'boulders', 'couloir', 'boulders'],
   'Terrain park': ['sunrise', 'fall', 'open', 'couloir'],
   'Jib yard': ['couloir', 'fall', 'sunrise', 'open'],
   'The pipe': ['gully', 'open', 'gully'], // wall to wall, like the gully

@@ -11,14 +11,16 @@ the mountains, trees, rider, snow, music and every sound are made in code while 
 
 ## The levels
 
-Six runs, and all of them are open from the start. Each has three goals: reach one for bronze, two for silver, all three for gold.
+Eight runs, and all of them are open from the start. Each has three goals: reach one for bronze, two for silver, all three for gold.
 
 | | | |
 | --- | --- | --- |
 | **First Tracks** | Learn every move, one at a time | Boards on the way say what to press and when to let go, and the world waits until you have done it |
 | **Old Growth** | Gates through tight trees | A forest at dawn, a creek to ride in, fallen trunks to slide along |
+| **Elbow Room** | No gates, just trees. Pick your own way | Big timber at dawn: it starts wide open and closes in, with roots to bank off and fallen trunks to jump or slide |
 | **Night Shift** | Jumps and rails under the lights | A park at night: rails, a halfpipe, a line of kickers and three seconds in the air off the big one |
 | **The Needle** | Straight down, four cliffs to drop | A couloir that gets steeper and narrower until it is eight metres wide |
+| **No Elbow Room** | Steep, and the trees close in | Black timber: a zigzag, a split round a rock, a squeeze, a gully between the roots. Ride it without the brake if you can |
 | **Top to Bottom** | The whole mountain, crevasse and all | 3.4 km from a summit above the clouds to a village in the valley |
 | **Free Ride** | A new mountain every time | Every seed is a different mountain with its own name, at first light, on a bluebird day or under the northern lights |
 

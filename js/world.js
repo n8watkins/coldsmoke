@@ -8,6 +8,7 @@
 //   gates, signs            what stands along the run to read and to ride through, see ARCHITECTURE.md
 //   groomer                 { x, y, z, yaw } or null
 //   movers                  who else is out here, see ARCHITECTURE.md: { kind, x, y, z, r, tall, vx, vz, throws, hit? }, kept up to date by whoever moves them
+import { planted } from './thicket.js';
 import { rng, clamp, lerp, sat, smooth, DEG, TAU } from './math.js';
 import { Noise } from './noise.js';
 import { D0, MAP_H } from './course.js';
@@ -315,22 +316,30 @@ async function plantTrees({ plan, terrainAt, steepness, blocked, reserved, lineX
   // The great trees first: they stand where the course wants them, right beside the gates, and the rest keep out of their way.
   const giants = plan.giants.map(({ d, u, h }) => ({ x: at(plan.cx, d) + u, d, h })).filter((g) => !blocked(g.x, g.d, 0.6));
   for (const { x, d, h } of giants) put(x, terrainAt(x, -d), -d, h, TREE.TALL, Math.min(steepness(x, -d, 1.5), 1));
-  const crowded = (x, d) => giants.some((g) => Math.abs(g.d - d) < 3.4 && Math.hypot(g.x - x, g.d - d) < 3.4);
+  // Where the trees are the game every one of them stands where it was put (thicket.js), and the wild ones begin at the edge of the run.
+  const hand = (plan.wood?.trees || []).map(({ d, u, h, v }) => ({ x: at(plan.cx, d) + u, d, h, v })).filter((t) => !blocked(t.x, t.d, 0.6)), rowsOf = new Map();
+  for (const t of hand) {
+    const s = Math.min(steepness(t.x, -t.d, 1.5), 1);
+    put(t.x, terrainAt(t.x, -t.d), -t.d, t.h, t.v, s);
+    for (let i = Math.floor((t.d - 3.4) / 8); i <= Math.floor((t.d + 3.4) / 8); i++) if (t.v !== TREE.SAPLING) rowsOf.has(i) ? rowsOf.get(i).push(t) : rowsOf.set(i, [t]);
+  }
+  const close = (x, d) => (g) => Math.abs(g.d - d) < 3.4 && Math.hypot(g.x - x, g.d - d) < 3.4;
+  const crowded = (x, d) => giants.some(close(x, d)) || !!rowsOf.get(Math.floor(d / 8))?.some(close(x, d));
 
   // The run and its walls, on a 5 m grid thinned by a density field.
   const CELL = 5;
   let rows = 0;
   for (let d = D0 + 8; d < 3955; d += CELL) {
-    const c = at(plan.cx, d), w = at(plan.W, d), dIn = at(plan.treeIn, d), dOut = at(plan.treeOut, d), old = at(plan.old, d), lane = at(plan.room, d);
+    const c = at(plan.cx, d), w = at(plan.W, d), dIn = at(plan.treeIn, d), dOut = at(plan.treeOut, d), old = at(plan.old, d), lane = at(plan.room, d), byHand = plan.wood && planted(plan, d);
     if (dIn + dOut > 0.01) for (let gx = -MAP_EDGE + 1; gx < MAP_EDGE; gx += CELL) {
       const roll = r(), x = gx + r.range(-1.75, 1.75), z = -(d + r.range(-1.75, 1.75));
-      const u = x - c, edge = Math.abs(u) - (w + N.n2(z / 23, u > 0 ? 3 : 90) * 9);
+      const u = x - c, edge = Math.abs(u) - (w + (byHand ? 7 : N.n2(z / 23, u > 0 ? 3 : 90) * 9));
       const clump = sat(0.55 + N.fbm(x / 34, z / 34, 3) * 1.75);
       let p, open = 0;
       if (edge > 0) {
         // Tight at the edge of the run, a natural wall, then thinner where nobody will look closely.
         p = dOut * lerp(0.93, 0.36, smooth(26, 72, edge)) * lerp(0.72, 1, clump);
-      } else if (dIn > 0) {
+      } else if (dIn > 0 && !byHand) {
         const off = Math.abs(x - lineX(-z)), room = lane * (1 + N.n2(z / 17, 41) * 0.177);
         if (off < room) continue;
         open = 1 - clump;

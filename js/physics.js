@@ -370,7 +370,7 @@ export class Physics {
     this.yaw += (turn + this.nudge) * h;
     const idle = 1 - sat(Math.abs(steer) * 2.2), stall = sat((8 - speed) / 4) * sat(F[1] * 5); // running out of speed up a bank
     if (idle > 0 || stall > 0) {
-      const x0 = w.lineX(d), x1 = w.lineX(d + 14), line = Math.atan((x1 - x0) / 14) + clamp((x1 - p[0]) * 0.012, -0.3, 0.3);
+      const x0 = w.lineX(d), x1 = w.lineX(d + 14), line = (Math.atan((x1 - x0) / 14) + clamp((x1 - p[0]) * 0.012, -0.3, 0.3)) * (plan.help ?? 1);
       const fall = Math.atan2(N[0], -N[2]), steep = sat(Math.hypot(N[0], N[2]) * 3.5);
       const want = clamp(lerp(line, fall, Math.max(0.5, stall) * steep), -1.1, 1.1);
       this.yaw += (want - this.yaw) * ease(Math.max(T.settle * idle, T.comeRound * stall), h);
@@ -593,7 +593,8 @@ export class Physics {
     const { v, p, world: w, ahead } = this, R = this.state, { steer } = this.input, vh = Math.hypot(v[0], v[2]);
     this.nudge = 0;
     if (R.mode !== 'ground' || vh < 6) return;
-    const idle = 1 - sat(Math.abs(steer) * 2.5);
+    // With your hands off it looks further ahead and leans harder, enough to thread a whole wood by itself. Not where dodging is the game.
+    const help = w.plan.help ?? 1, idle = (1 - sat(Math.abs(steer) * 2.5)) * sat(help * 2 - 1);
     ahead.vh = vh; ahead.turn = R.edge * T.turn / (T.turnSpeed + R.speed);
     ahead.t = ahead.secs = lerp(T.wary, T.waryIdle, idle); ahead.need = 0;
     const half = ahead.secs * 0.5, x = p[0] + v[0] * half, z = p[2] + v[2] * half;
@@ -601,7 +602,7 @@ export class Physics {
     w.rocksNear(x, z, vh * half + 4, this.onRockAhead);
     const P = w.posts, far = vh * ahead.secs + 2;
     for (let i = 0; i < P.length; i += 4) if (Math.abs(P[i + 2] - p[2]) < far) this.dodge(P[i], P[i + 2], P[i + 3] + 0.75);
-    if (ahead.need) { this.nudge = this.lean(ahead.need, ahead.t, lerp(T.dodge, T.dodgeIdle, idle)); return; }
+    if (ahead.need) { this.nudge = this.lean(ahead.need, ahead.t, lerp(T.dodge, T.dodgeIdle, idle) * help); return; }
 
     for (const k of w.kickers) {
       const half = k.w * 0.5 - 1; // the big one looks further out and tries harder: the only other way on is over the crevasse
@@ -1334,9 +1335,25 @@ export class Physics {
     set(this.was, p); this.gates.forEach((g, i) => { if (g.d < d + 1) this.gateDone[i] = 1; }); // carried past them: neither ridden nor missed
     this.bus.emit('respawn', { d });
   }
+  // Among trees nowhere is wide open. Good enough is a spot on the easy line, facing a gap: nothing within ROOM of straight ahead for 18 m, and a little less beyond.
+  clearing(d) {
+    const { world: w } = this, D = w.trees.data, ROOM = 1.7;
+    let best = d, most = -9;
+    for (let i = 0; i < 24; i++, d += 1.5) {
+      const x = w.lineX(d), a = Math.atan((w.lineX(d + 8) - x) / 8), s = Math.sin(a), c = Math.cos(a);
+      let room = w.deckAt(x, -d) < 0 ? 9 : 0;
+      const pass = (tx, tz, r) => { const f = (tx - x) * s - (tz + d) * c; if (f > -1.5 && f < 30) room = Math.min(room, Math.abs((tx - x) * c + (tz + d) * s) - r + Math.max(0, f - 18) * 0.1); };
+      w.treesNear(x + s * 14, -d - c * 14, 17, (i) => { if (D[i * 8 + 5] !== TREE.SAPLING) pass(D[i * 8], D[i * 8 + 2], trunkRadius(D[i * 8 + 3])); });
+      w.rocksNear(x + s * 14, -d - c * 14, 19, (i) => { const K = w.rocks.data; pass(K[i * 8], K[i * 8 + 2], K[i * 8 + 3]); });
+      if (room > most) { most = room; best = d; }
+      if (room > ROOM) break;
+    }
+    return best;
+  }
   safeSpot(d) {
     const { world: w } = this, { plan } = w, { mega, finish } = plan.marks, { gap } = plan;
     d = clamp(d, 4, finish + 40);
+    if (plan.wood && w.plan.at(plan.stand, d) > 0) return this.clearing(d);
     let clear;
     const tree = (i, q) => { if (q < 9) clear = false; }, rock = (i, q) => { if (Math.sqrt(q) < w.rocks.data[i * 8 + 3] + 1.4) clear = false; };
     for (let i = 0; i < 24; i++, d += 5) {

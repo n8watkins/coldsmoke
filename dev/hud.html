@@ -113,6 +113,9 @@ const cards = LEVELS.map(({ id, n, name, grade, about, light, goals }, i) => {
   const done = goals.map((_, k) => ticks[i]?.[k] === '1'), many = done.filter(Boolean).length;
   return { id, n, name, grade, about, light, goals: goals.map((g, k) => ({ ...describeGoal(g), done: done[k] })), medal: medalFor(many), best: many * 9150 + (many && 3400) };
 });
+// More levels than there are, to see how the list copes: &many=10
+for (let i = cards.length; i < +(q.get('many') || 0); i++) cards.splice(-1, 0, { ...cards[2 + i % 4], id: `extra${i}`, name: ['Pipe Dream', 'Park Avenue', 'Lost Property'][i % 3] });
+cards.forEach((c, i) => { c.n = i + 1; });
 const conditions = [{ id: 'dawn', name: 'First light' }, { id: 'bluebird', name: 'Bluebird' }, { id: 'aurora', name: 'Northern lights' }];
 const title = { levels: cards, level: (cards.find((c) => c.medal !== 'gold') || cards.at(-1)).id, settings: { quality: 'auto', music: 0.6, effects: 0.85, muted: false } };
 const brief = (id = level.id, more = {}) => { const card = cards.find((c) => c.id === id); return { level: card, goals: card.goals, plan: null, conditions, condition: card.light || cond, mountain: q.get('name') || mountainName(levelOf(id).seed || seed), seed: levelOf(id).seed || seed, best: card.best, ...more }; };

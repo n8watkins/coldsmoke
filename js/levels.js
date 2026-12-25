@@ -5,6 +5,7 @@
 // are and what each can be told. `zone` hangs up an arch where another kind of country begins, `teach` makes the part a lesson in that
 // move. A level without a course is the whole mountain.
 //
+// `help` is how much the rider steers round things unasked, 1 unless it says otherwise: where the trees are the game, that is your job.
 // `company` is how many other riders are out on it, `bears` how many of those live along it. Neither is there on a level that says nothing.
 //
 // A goal is { kind, ... }: see goals.js for what each kind asks. Three to a level, and a medal for each: reach all three for gold.
@@ -33,7 +34,20 @@ export const LEVELS = [
     goals: [{ kind: 'gates', n: 24 }, { kind: 'near', n: 20 }, { kind: 'clean' }],
   },
   {
-    id: 'night-shift', n: 3, name: 'Night Shift', grade: 'blue', about: 'Jumps and rails under the lights',
+    id: 'elbow-room', n: 3, name: 'Elbow Room', grade: 'blue', about: 'No gates, just trees. Pick your own way',
+    seed: 52, light: 'dawn', company: 2, bears: 5, help: 0.35,
+    course: [
+      { part: 'timberline', top: 1040, zone: 'Big timber', stand: 12, slope: 9.5 }, { part: 'stand', secs: 9, to: 10, slope: 10.5 },
+      { part: 'rows', zone: 'Left and right', n: 7, beat: 1.4, gap: 10, slope: 10.5 }, 'clearing',
+      { part: 'stand', secs: 7, from: 9.5, to: 8.5, slope: 10 }, { part: 'roots', zone: 'The roots' },
+      { part: 'windfall', zone: 'Windfall', n: 3 }, { part: 'clearing', h: 1.3 },
+      { part: 'stand', zone: 'Close timber', secs: 7, from: 8.5, to: 7.5, slope: 10.5 }, { part: 'rows', n: 6, beat: 1.2, gap: 8.5, slope: 10.5 }, { part: 'pinch', gap: 6.5 },
+      { part: 'stand', secs: 4, from: 7.5, to: 8, slope: 10 }, { part: 'home', chalets: 4, beyond: 28, reach: 95, lift: 14 },
+    ],
+    goals: [{ kind: 'near', n: 30 }, { kind: 'row', n: 10 }, { kind: 'clean' }],
+  },
+  {
+    id: 'night-shift', n: 4, name: 'Night Shift', grade: 'blue', about: 'Jumps and rails under the lights',
     seed: 88, light: 'aurora', company: 3,
     course: [
       { part: 'hill', top: 980 }, { ...LINE, n: 1, air: 1.4, run: 0.35 }, { ...LINE, air: 1.4, grow: 0.15 },
@@ -45,7 +59,7 @@ export const LEVELS = [
     goals: [{ kind: 'grind', n: 4 }, { kind: 'flip', way: 'back' }, { kind: 'score', n: 60000 }],
   },
   {
-    id: 'the-needle', n: 4, name: 'The Needle', grade: 'black', about: 'Straight down, four cliffs to drop',
+    id: 'the-needle', n: 5, name: 'The Needle', grade: 'black', about: 'Straight down, four cliffs to drop',
     seed: 64, light: 'dawn', company: 2,
     course: [
       { part: 'cornice', top: 1580, edge: 7, steep: 45, land: 44, W: 22, wallH: 44, wallW: 32, rocky: 1 }, 'needle', 'eye', { part: 'boulders', secs: 6, slope: 18 },
@@ -54,13 +68,27 @@ export const LEVELS = [
     goals: [{ kind: 'drops', n: 4 }, { kind: 'speed', kmh: 160 }, { kind: 'time', s: 55 }],
   },
   {
-    id: 'top-to-bottom', n: 5, name: 'Top to Bottom', grade: 'double', about: 'The whole mountain, crevasse and all',
+    id: 'no-elbow-room', n: 6, name: 'No Elbow Room', grade: 'black', about: 'Steep, and the trees close in',
+    seed: 77, light: 'bluebird', company: 2, bears: 5, help: 0.25,
+    course: [
+      { part: 'timberline', top: 1240, zone: 'Dark timber', W: 26, stand: 9, slope: 13, drop: 24 }, { part: 'stand', secs: 7, to: 6, slope: 15.5 },
+      { part: 'pinch', gap: 4.6, slope: 15 }, { part: 'clearing', zone: 'Breathing space', h: 1.5, steep: 25, slope: 13 },
+      { part: 'rows', zone: 'Zigzag', n: 9, beat: 1, gap: 6.4, slope: 15.5 }, { part: 'island', zone: 'The split', slope: 15 },
+      { part: 'stand', zone: 'The squeeze', secs: 7, from: 6, to: 5, slope: 16.5 }, { part: 'alley', gap: 4.4, slope: 16 }, { part: 'clearing', zone: 'Breathing space', h: 1.7, steep: 26, slope: 13 },
+      { part: 'roots', zone: 'Root canal', n: 6, beat: 1.4, slope: 14 }, { part: 'windfall', zone: 'Windfall', n: 3, beat: 1.8, slope: 13 },
+      { part: 'stand', zone: 'Matchsticks', secs: 5, from: 5.5, to: 4.6, slope: 16.5 }, { part: 'rows', n: 8, beat: 0.9, gap: 5.6, slope: 16.5 }, { part: 'pinch', gap: 4.2, slope: 16 }, { part: 'stand', secs: 3, from: 5, to: 5, slope: 14 },
+      { part: 'home', chalets: 3, beyond: 28, reach: 95, last: 1.4 },
+    ],
+    goals: [{ kind: 'near', n: 70 }, { kind: 'row', n: 30 }, { kind: 'brakeless' }],
+  },
+  {
+    id: 'top-to-bottom', n: 7, name: 'Top to Bottom', grade: 'double', about: 'The whole mountain, crevasse and all',
     seed: 7, light: 'bluebird', company: 3, bears: 3,
     goals: [{ kind: 'gap' }, { kind: 'spin', deg: 1080 }, { kind: 'score', n: 75000 }],
   },
   {
     // Any mountain, any light. The same course as Top to Bottom, on a seed of its own.
-    id: 'free', n: 6, name: 'Free Ride', grade: 'double', about: 'A new mountain every time',
+    id: 'free', n: 8, name: 'Free Ride', grade: 'double', about: 'A new mountain every time',
     seed: 0, light: null, company: 3, bears: 3,
     goals: [{ kind: 'score', n: 6000 }, { kind: 'score', n: 32000 }, { kind: 'score', n: 75000 }],
   },
@@ -80,6 +108,18 @@ export const ZONES = {
   Glades: { code: 'blue', tip: 'Follow the gates through the trees' },
   'The creek': { code: 'blue', tip: 'Ride up its banks' },
   Deadfall: { code: 'black', tip: 'Slide the fallen trees' },
+  'Big timber': { code: 'blue', tip: 'No gates: ride where you like' },
+  'Dark timber': { code: 'black', tip: 'Look for the gaps, not the trees' },
+  'Left and right': { code: 'blue', tip: 'Every gap leads to a tree. Swing' },
+  Zigzag: { code: 'black', tip: 'Left, right, left. Turn early' },
+  'The roots': { code: 'blue', tip: 'Let the banks carry you round' },
+  'Root canal': { code: 'black', tip: 'Let the banks carry you round' },
+  Windfall: { code: 'blue', tip: 'Jump or slide the fallen trees' },
+  'Close timber': { code: 'black', tip: 'Look two trees ahead' },
+  'Breathing space': { code: 'blue', tip: 'Take a breath, take the jump' },
+  'The split': { code: 'black', tip: 'Wide and slow, or tight and fast' },
+  'The squeeze': { code: 'double', tip: 'It only gets tighter' },
+  Matchsticks: { code: 'double', tip: 'Do not blink' },
   'Terrain park': { code: 'park', tip: 'Hit the jumps, ride the rails' },
   'Jib yard': { code: 'park', tip: 'Whatever your line, it has a rail' },
   'The pipe': { code: 'park', tip: 'Jump at the top of each wall' },

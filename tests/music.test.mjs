@@ -1,7 +1,7 @@
 // The radio: every song against its own rules, and then the real band playing each of them to a machine that hears nothing and writes everything down.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ZONES } from '../js/levels.js';
+import { LEVELS, ZONES } from '../js/levels.js';
 import { Bus } from '../js/bus.js';
 
 // ---- A sound card made of paper. Nodes take anything and do nothing, clocks are moved by hand. -----------------------------------------------
@@ -133,14 +133,25 @@ test('every station plays a whole ride: all zones, an air, a crash, the finish a
   }
 });
 
+const MOUNTAIN = ['Bunny slope', 'Summit bowl', 'The gully', 'Boulder field', 'Couloir', 'The throat', 'Glades', 'The creek', 'Deadfall', 'Terrain park'];
+const fresh = (heard, song) => { // three seconds at a time, as they were played, drums and all: how many there are, and how many different ones
+  const { BAR } = song, bar = BAR * Math.round(2.8 / BAR), bars = new Map(); for (const n of heard) { const k = Math.floor(n.t / bar); bars.set(k, `${bars.get(k) || ''} ${n.what}${n.midi ?? ''}`); }
+  return [new Set(bars.values()).size, bars.size];
+};
 test('five minutes do not repeat themselves', async () => {
   for (const { id = 'front' } of loud) {
     const { audio, heard, ride, bus, R } = await onAir(id); audio.setScene('run'); bus.emit('start', {});
-    const zones = Object.keys(ZONES); ride(300, () => { R.zone = zones[Math.floor(R.time / 30) % zones.length]; });
-    // Three seconds at a time, as they were played, drums and all: how many different ones there are.
-    const { BAR } = audio.band.song, bar = BAR * Math.round(2.8 / BAR), bars = new Map(); for (const n of heard) { const k = Math.floor(n.t / bar); bars.set(k, `${bars.get(k) || ''} ${n.what}${n.midi ?? ''}`); }
-    assert.ok(new Set(bars.values()).size > bars.size * 0.6, `${id}: ${new Set(bars.values()).size} of ${bars.size} bars`);
+    ride(300, () => { R.zone = MOUNTAIN[Math.floor(R.time / 30) % MOUNTAIN.length]; });
+    const [news, all] = fresh(heard, audio.band.song); assert.ok(news > all * 0.6, `${id}: ${news} of ${all} bars`);
     assert.ok(new Set(heard.map((n) => n.page)).size >= 6, id);
+  }
+});
+
+test('the levels made of trees have something new to hear all the way down, on every station', async () => {
+  for (const level of LEVELS.filter((l) => l.course?.some((p) => p.stand))) for (const { id = 'front' } of loud) {
+    const { audio, heard, ride, bus, R } = await onAir(id), zones = level.course.map((p) => p.zone).filter(Boolean); audio.setScene('run'); bus.emit('start', {});
+    ride(100, () => { R.zone = zones[Math.min(zones.length - 1, Math.floor(R.time / 100 * zones.length))]; });
+    const [news, all] = fresh(heard, audio.band.song); assert.ok(news > all * 0.7, `${id} on ${level.id}: ${news} of ${all} bars`);
   }
 });
 

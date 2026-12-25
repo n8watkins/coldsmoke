@@ -7,12 +7,14 @@ import { TAU, clamp, sat, lerp, smooth, damp, wrapPi, sign, rng } from './math.j
 import { D0, MAP_H } from './course.js';
 import { trunkRadius, TREE } from './world.js';
 import { RIDE } from './physics.js';
+import { wayThrough } from './thicket.js';
 
 const LOOK = 0.95;          // seconds ahead of the board it steers at
 const THUMB = 11;           // stick travel per second
 const RESPONSE = 0.42;      // seconds it takes to correct a heading error
 const HORIZON = 1.9, SLICE = 0.1, SLICES = Math.round(HORIZON / SLICE);
 const SIDESTEPS = [0, -1.4, 1.4, -2.8, 2.8, -4.4, 4.4, -6.4, 6.4, -9, 9];
+const WEAVES = [-6, -4.4, -2.8, -1.4, 1.4, 2.8, 4.4, 6]; // among trees also: over to one side and straight back to the line
 const WAYS_BACK = [0.4, 0.65, 0.85, 1, 1.2, 1.45]; // when far off the line: ways of working back to it, as a share of how far off
 const MAX_NEAR = 160;       // obstacles considered at once
 // Boost: how much of the meter, how many seconds of open run and how little speed it takes to light one. Once lit it burns
@@ -27,7 +29,7 @@ const MENU = [
 
 export class Autopilot {
   constructor(world, { tricks = true, skill = 1, seed = 1 } = {}) {
-    this.world = world; this.tricks = tricks; this.skill = skill;
+    this.world = world; this.tricks = tricks; this.skill = skill; this.seed = seed;
     this.rand = rng(world.plan.seed * 977 + seed * 31 + 5);
     this.out = { steer: 0, pitch: 0, jump: false, grab: null, boost: false, pressed: new Set() };
     this.near = new Float32Array(MAX_NEAR * 3); this.nNear = 0;
@@ -97,6 +99,10 @@ export class Autopilot {
     // One x for every metre: the flow line where nothing is planned, straight through each pick, easing between.
     const line = this.line = new Float32Array(MAP_H);
     for (let i = 0; i < MAP_H; i++) line[i] = w.lineX(i + D0);
+    if (plan.wood) { // no lane to follow: everybody picks their own way between the trees, past the logs and jumps they fancy
+      const way = this.way ??= wayThrough(plan, { seed: this.seed, via: picks.flatMap((p) => [[p.from + 18, p.x], [p.d, p.x], [p.d + 10, p.x1 ?? p.x]].map(([d, x]) => [d, x - cx(d)])) });
+      for (let i = 0; i < MAP_H; i++) { const d = i + D0; if (d > way.from && d < way.to) line[i] = lerp(line[i], cx(d) + way.at(d), smooth(way.to, way.to - 40, d)); }
+    }
     const along = (p, d) => lerp(p.x, p.x1 ?? p.x, sat((d - p.d) / Math.max(p.to - p.d, 1)));
     const EASE = 58, { glade, gladeEnd, finish } = plan.marks, turn = { at: r() * TAU, long: 110, wide: 5 };
     for (let i = 0; i < MAP_H; i++) {
@@ -296,12 +302,13 @@ export class Autopilot {
     w.rocksNear(R.pos[0] + Math.sin(yaw) * ahead, R.pos[2] - Math.cos(yaw) * ahead, ahead + 8, this.addRock);
     let best = Infinity, choice = 0;
     const off = R.pos[0] - this.lineAt(R.d), lost = Math.abs(off) > 7 ? WAYS_BACK.length : 0;
-    for (let c = 0; c < SIDESTEPS.length + lost; c++) {
-      const side = c < SIDESTEPS.length ? SIDESTEPS[c] : off * WAYS_BACK[c - SIDESTEPS.length];
+    const plain = SIDESTEPS.length + lost, weaves = w.plan.wood ? WEAVES.length : 0;
+    for (let c = 0; c < plain + weaves; c++) {
+      const weave = c >= plain, side = c < SIDESTEPS.length ? SIDESTEPS[c] : weave ? WEAVES[c - plain] : off * WAYS_BACK[c - SIDESTEPS.length];
       let cost = Math.abs(side) * 0.55 + Math.abs(side - this.sidestep) * 0.35;
       let x = R.pos[0], d = R.d, h = yaw, e = R.edge;
       for (let k = 1; k <= SLICES && cost < best; k++) {
-        e += (this.aim(x, d, h, v, side) - e) * 0.36; // stick, thumb and edge together take about a quarter of a second
+        e += (this.aim(x, d, h, v, weave && k > SLICES * 0.35 ? 0 : side) - e) * 0.36; // stick, thumb and edge together take about a quarter of a second
         h += e * RIDE.turn / (RIDE.turnSpeed + v) * SLICE;
         x += Math.sin(h) * v * SLICE; d += Math.cos(h) * v * SLICE;
         for (let i = 0; i < this.nNear; i++) {

@@ -3,6 +3,7 @@
 
 const COUNT = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
 const points = (n) => Math.round(n).toLocaleString('en-US');
+const cap = (s) => s[0].toUpperCase() + s.slice(1);
 export const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
 export const MOVES = ['steer', 'jump', 'spin', 'flip', 'grab', 'grind'];
@@ -31,6 +32,15 @@ const KINDS = {
   near: {
     text: (g) => `Skim past ${g.n} trees or rocks`, short: () => 'Near misses', tip: () => 'Closer than an arm’s length, without touching.', move: 'near',
     of: (g) => g.n, hear: (s, name) => (name === 'near' ? s.at + 1 : undefined),
+  },
+  row: {
+    text: (g) => `${cap(COUNT[g.n] || String(g.n))} near misses in one combo`, short: () => 'In a row', tip: () => 'Skim a tree every two seconds.', move: 'near',
+    of: (g) => g.n, hear: (s, name) => (name === 'near' ? s.at + 1 : ['bank', 'comboLost', 'crash', 'respawn'].includes(name) ? 0 : undefined),
+  },
+  brakeless: { // a crash counts too: whoever does nothing at all never brakes either
+    text: () => 'Never brake and never crash', short: () => 'Flawless', tip: () => 'Look two trees ahead, turn early.', move: 'steer',
+    look(s, R) { if (!s.fault && R.mode === 'ground' && R.brake > 0.3) { s.lost = true; s.fault = 'You braked'; } },
+    hear(s, name) { if (name === 'crash') s.lost = true; return name === 'finish' && !s.lost ? 1 : undefined; },
   },
   clean: {
     text: () => 'Finish without a crash', short: () => 'No crash', tip: () => 'Lean back to brake when it gets tight.', move: 'brake',
@@ -87,7 +97,7 @@ export class Goals {
     this.list = goals.map((goal, i) => ({ goal, kind: KINDS[goal.kind], ...describeGoal(goal), i, done: !!done[i], fresh: false, s: null }));
     for (const g of this.list) this.clear(g);
   }
-  clear(g) { g.s = { at: 0, seen: new Set(), lost: false, used: 0, up: Infinity }; g.fresh = false; g.shown = 0; g.over = false; g.reached = false; }
+  clear(g) { g.s = { at: 0, best: 0, seen: new Set(), lost: false, fault: '', used: 0, up: Infinity }; g.fresh = false; g.shown = 0; g.over = false; g.reached = false; }
   // A new run: counts go back to nothing, ticks stay.
   start(R) { this.R = R; this.on = true; for (const g of this.list) { g.done ||= g.fresh; this.clear(g); } }
   stop() { this.on = false; }
@@ -102,7 +112,7 @@ export class Goals {
 
   count(g, at) {
     const { s } = g;
-    if (at !== undefined) s.at = Math.min(at, g.of);
+    if (at !== undefined) { s.at = Math.min(at, g.of); s.best = Math.max(s.best, s.at); }
     // Report steps a reader can follow: every one of a count, whole seconds, every 5 km/h.
     const shown = g.unit === 's' ? Math.floor(s.used) : g.unit === 'km/h' ? Math.floor(s.at / 5) * 5 : s.at;
     const now = s.at >= g.of && !g.reached, news = now || shown !== g.shown || s.lost !== g.over;
@@ -115,8 +125,8 @@ export class Goals {
   // How many are reached, now or on an earlier run.
   get done() { let n = 0; for (const g of this.list) if (g.done || g.fresh) n++; return n; }
   get medal() { return medalFor(this.done); }
-  // For the briefing, the ride and the results.
+  // For the briefing, the ride and the results. A row that broke off still counts here for as long as it was. fault: what lost it, if not a crash.
   report() {
-    return this.list.map(({ text, short, tip, move, of, unit, done, fresh, s }) => ({ text, short, tip, move, of, unit, at: unit === 's' ? s.used : s.at, done: done || fresh, fresh, lost: s.lost && !done && !fresh }));
+    return this.list.map(({ text, short, tip, move, of, unit, done, fresh, s }) => ({ text, short, tip, move, of, unit, fault: s.fault, at: unit === 's' ? s.used : s.best, done: done || fresh, fresh, lost: s.lost && !done && !fresh }));
   }
 }

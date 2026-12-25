@@ -158,19 +158,19 @@ function stands({ short, unit, of, at = 0, done, lost }) {
   return [short, unit === 'count' && of === 1 ? '' : `${num(at)}/${num(of)}${unit === 'km/h' ? ' km/h' : ''}`];
 }
 // And once the run is over: what was missing.
-function missed({ unit, of, at = 0, lost }, r) {
+function missed({ unit, of, at = 0, lost, fault }, r) {
   if (unit === 'points') return `${num(of - Math.min(r.score, of))} to go`;
   if (unit === 's') { const over = Math.max(1, Math.ceil(r.time - of)); return `${over < 60 ? `${over} s` : clock(over)} too slow`; }
   if (unit === 'km/h') return `${num(at)} km/h`;
   if (of > 1) return `${num(at)} of ${num(of)}`;
-  return lost ? (count(r.crashes) === 1 ? '1 crash' : `${count(r.crashes)} crashes`) : 'Not yet';
+  return lost ? fault || (count(r.crashes) === 1 ? '1 crash' : `${count(r.crashes)} crashes`) : 'Not yet';
 }
 // From 0 to 1: how close it was.
-function nearly({ unit, of, at = 0, lost }, r) {
+function nearly({ unit, of, at = 0, lost, fault }, r) {
   if (unit === 's') return clamp(1 - (r.time - of) / of * 2, 0, 1);
   if (unit === 'km/h') return clamp((at / of - 0.5) * 2, 0, 1);
   if (of > 1) return clamp((unit === 'points' ? r.score : at) / of, 0, 1);
-  return lost && count(r.crashes) === 1 ? 0.8 : 0;
+  return lost && !fault && count(r.crashes) === 1 ? 0.8 : 0;
 }
 const low = (text) => text[0].toLowerCase() + text.slice(1), high = (text) => text[0].toUpperCase() + text.slice(1);
 const alike = (goals) => goals.length > 1 && goals.every((g) => g.tip === goals[0].tip);
@@ -284,6 +284,7 @@ export class UI {
     }
     this._raise('title', { keep: opening ? [this.mark] : [] });
     this._menu(this.sign, chosen || this._run(level));
+    this._sight();
   }
 
   // What a level asks for, with a map of its run. It is up at once: `plan` is null until the mountain stands, then the game calls again.
@@ -473,6 +474,7 @@ export class UI {
     this.stepName = new Text(); this.stepDone = new Text();
     this.step = h('div', 'board snow small step', { role: 'status' }, h('span', '', this.stepName), h('b', '', this.stepDone));
     this.runs = h('div', 'runs', { role: 'group', 'aria-label': 'Levels' });
+    this.runs.addEventListener('scroll', () => this._long(), { passive: true });
     const title = h('section', 'sheet front', { 'aria-label': 'Coldsmoke' }, this.mark, this.step,
       h('p', 'board snow small rule', 'Every level has three goals. Reach all three for gold.', picture(medalDisc('gold'))), this.runs, gap(),
       h('div', 'row more', learn('Moves'), button('', 'Settings', (e) => this._settings(e))));
@@ -564,6 +566,13 @@ export class UI {
   }
   _pick(id) { this.info.condition = id; for (const t of this.tiles.children) t.setAttribute('aria-checked', t.value === id); }
 
+  // The one that is up next, or the one just looked at, in sight with a bit of the list above it.
+  _sight() {
+    const { runs } = this, up = runs.contains(document.activeElement) ? document.activeElement : runs.querySelector('.finger');
+    if (up) { const from = up.offsetTop, to = from + up.offsetHeight, edge = Math.min(up.offsetHeight, Math.max(0, (runs.clientHeight - up.offsetHeight) / 2)); if (from - edge < runs.scrollTop || to + edge > runs.scrollTop + runs.clientHeight) runs.scrollTop = from - edge; }
+    this._long();
+  }
+  _long() { flag(this.runs, 'more', this._scrolls(this.runs, 1)); flag(this.runs, 'less', this._scrolls(this.runs, -1)); }
   _run(id) { return [...this.runs.children].find((b) => b.value === id); }
   _runs(levels, next) {
     const { letters } = this, begun = levels.some((l) => l.medal || l.best);
@@ -691,6 +700,7 @@ export class UI {
     const under = (el) => sign.offsetTop + el.offsetTop + el.offsetHeight, over = (el) => sign.offsetTop + el.offsetTop, past = (el) => (sign.offsetLeft + el.offsetLeft + el.offsetWidth) / width;
     const band = (right, from, to) => [right, 1 - (from + to) / height, Math.max(to - from, 0) / height];
     if (this.screen === 'title') {
+      this._sight();
       const rule = this.runs.previousSibling;
       this.opening = upright ? band(0, under(this.mark), over(rule)) : band(past(this.runs), 0, this.form === 'short' ? over(rule) : height);
     } else if (this.screen === 'brief') {
@@ -767,9 +777,12 @@ export class UI {
     if (!seen && !across) return;
     const from = at.getBoundingClientRect(), mid = (r) => [(r.left + r.right) / 2, (r.top + r.bottom) / 2], [x, y] = mid(from);
     let best = null, least = Infinity;
-    for (const el of this.open.querySelectorAll('button, input, summary, [tabindex="0"]')) {
+    const list = this.runs.getBoundingClientRect(), inside = this.runs.contains(at);
+    if (inside && !across) best = way > 0 ? at.nextSibling : at.previousSibling; // the list scrolls: its next one can be behind what stands below
+    if (!best) for (const el of this.open.querySelectorAll('button, input, summary, [tabindex="0"]')) {
       if (el === at || !el.getClientRects().length) continue;
       const r = el.getBoundingClientRect(), [cx, cy] = mid(r);
+      if (!inside && el.parentNode === this.runs && (cy < list.top || cy > list.bottom)) continue;
       const along = (across ? cx - x : cy - y) * way, off = across ? Math.max(0, r.top - from.bottom, from.top - r.bottom) : Math.max(0, r.left - from.right, from.left - r.right);
       if (along < 6 || (across && off)) continue;
       const cost = along + off * 4 + Math.abs(across ? cy - y : cx - x) * 0.05;

@@ -192,7 +192,14 @@ kbd.thumb { padding-inline: .8em; border-radius: 9em; gap: .35em; }
 .sign[data-on="title"] { width: calc(500 * var(--u)); }
 .rule { display: flex; align-items: center; justify-content: space-between; text-wrap: balance; gap: calc(12 * var(--u)); }
 .rule svg { width: 1.7em; height: 1.7em; margin-block: -.4em; flex: none; }
-.runs { display: grid; gap: calc(4 * var(--u)); }
+/* It scrolls inside itself when there are more levels than room, fading where it goes on. The padding is for what sticks out: the point, the ring. */
+.runs { --out: calc(10 * var(--u)); --point: calc(44 * var(--u)); display: grid; gap: calc(4 * var(--u)); position: relative; margin: calc(-1 * var(--out)) calc(-1 * var(--point)) calc(-1 * var(--out)) calc(-1 * var(--out)); padding: var(--out) var(--point) var(--out) var(--out); }
+.cs:is([data-form="pane"], [data-form="tall"]) .runs { --point: var(--out); }
+.sheet > .runs { flex: 0 1 auto; min-height: calc(190 * var(--u)); overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: none; scroll-padding-block: calc(46 * var(--u)); touch-action: pan-y; }
+.runs::-webkit-scrollbar { display: none; }
+.runs:is([data-more], [data-less]) { --from: 0px; --to: 0px; pointer-events: auto; -webkit-mask-image: linear-gradient(transparent, #000 var(--from), #000 calc(100% - var(--to)), transparent); mask-image: linear-gradient(transparent, #000 var(--from), #000 calc(100% - var(--to)), transparent); }
+.runs[data-more] { --to: calc(44 * var(--u)); }
+.runs[data-less] { --from: calc(44 * var(--u)); }
 .run { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-auto-columns: auto; grid-auto-flow: column; padding: 0; line-height: 1.2; }
 .run:hover { z-index: 1; }
 .run .code, .plate .code { width: calc(52 * var(--u)); display: grid; place-content: center; justify-items: center; gap: calc(3 * var(--u)); background: var(--snow); color: var(--ink); font: 700 max(11px, 13.5 * var(--u)) / 1 var(--text); }
@@ -200,11 +207,11 @@ kbd.thumb { padding-inline: .8em; border-radius: 9em; gap: .35em; }
 .run .code svg { height: calc(25 * var(--u)); width: auto; }
 .run .what { display: grid; align-content: center; gap: calc(3 * var(--u)); padding: calc(7 * var(--u)) calc(12 * var(--u)) calc(5 * var(--u)) calc(13 * var(--u)); }
 .run .let { padding-top: 0; }
-.run .asks { display: flex; gap: calc(12 * var(--u)); font-size: max(11.5px, 14.5 * var(--u)); white-space: nowrap; color: var(--frost); }
+.run .asks { display: flex; gap: calc(9 * var(--u)); font-size: max(11.5px, 14.5 * var(--u)); white-space: nowrap; color: var(--frost); }
 .asks > span { display: flex; align-items: center; gap: .36em; padding-top: .1em; }
 .tick { flex: none; width: 1.2em; height: 1.2em; margin-top: -.1em; }
 .run > svg { width: calc(36 * var(--u)); height: calc(36 * var(--u)); margin: 0 calc(10 * var(--u)) 0 0; align-self: center; }
-.run .sky { position: relative; width: calc(78 * var(--u)); overflow: hidden; }
+.run .sky { position: relative; width: calc(66 * var(--u)); overflow: hidden; }
 .sky svg { position: absolute; inset: 0; width: 100%; height: 100%; }
 /* On small boards the medal hangs on the picture of the light. */
 .cs:is([data-form="tall"], [data-form="short"]) .run > .sky { grid-area: 1 / 3; }
@@ -216,7 +223,7 @@ kbd.thumb { padding-inline: .8em; border-radius: 9em; gap: .35em; }
 .run.finger .what { gap: calc(5 * var(--u)); padding: calc(18 * var(--u)) calc(12 * var(--u)) calc(9 * var(--u)) 0; }
 .run.finger .sky { margin-block: calc(12 * var(--u)); }
 .run.finger .asks { color: inherit; font-size: max(12px, 15.5 * var(--u)); }
-.run.finger .about { font-size: max(12.5px, 16.5 * var(--u)); }
+.run.finger .about { font-size: max(12.5px, 16.5 * var(--u)); text-wrap: balance; }
 .tab { position: absolute; left: calc(76 * var(--u)); top: calc(-15 * var(--u)); padding: calc(6 * var(--u)) calc(12 * var(--u)) calc(3 * var(--u)); background: var(--ink); color: var(--snow); font: 700 max(12px, 15 * var(--u)) / 1.1 var(--text); transform: rotate(-2deg); }
 
 /* The briefing: what the level asks for on the left, its run on the right. */
@@ -619,8 +626,8 @@ kbd.thumb { padding-inline: .8em; border-radius: 9em; gap: .35em; }
 .cs[data-form="tall"] .sheet > .mark { margin-bottom: auto; }
 .cs[data-form="tall"] .go { margin-right: 0; }
 .cs[data-form="tall"] .run .code { width: calc(44 * var(--u)); }
-.cs[data-form="tall"] .run .asks { gap: calc(8 * var(--u)); font-size: max(11.5px, 13.5 * var(--u)); }
-.cs[data-form="tall"] .run .sky { width: calc(50 * var(--u)); }
+.cs[data-form="tall"] .run .asks { gap: calc(5.5 * var(--u)); font-size: max(11.5px, 13.2 * var(--u)); }
+.cs[data-form="tall"] .run .sky { width: calc(44 * var(--u)); }
 .cs[data-form="tall"] .run.finger { margin-right: 0; --tip: calc(28 * var(--u)); padding-right: calc(28 * var(--u)); }
 .cs[data-form="tall"] .run.finger .code { width: calc(64 * var(--u)); }
 .cs[data-form="tall"] .tab { left: calc(58 * var(--u)); }
@@ -750,6 +757,7 @@ kbd.thumb { padding-inline: .8em; border-radius: 9em; gap: .35em; }
 .cs[data-form="short"] .sheet:is(.front, .brief) > * { width: calc(460 * var(--u)); }
 .cs[data-form="short"] .front > :is(.rule, .more) { position: absolute; right: 0; bottom: var(--b); width: max-content; }
 .cs[data-form="short"] .front > .rule { bottom: calc(var(--b) + 44 * var(--u)); max-width: calc(100% - 510 * var(--u)); }
+.cs[data-form="short"] .front > .runs { width: calc(514 * var(--u)); }
 .cs[data-form="short"] .run .what { gap: calc(1 * var(--u)); padding-block: calc(5 * var(--u)) calc(3 * var(--u)); }
 .cs[data-form="short"] .run .code svg { height: calc(20 * var(--u)); }
 .cs[data-form="short"] .run.finger .what { padding-block: calc(14 * var(--u)) calc(6 * var(--u)); }

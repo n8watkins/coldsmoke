@@ -24,6 +24,7 @@ no per-frame garbage in hot loops, no `texture()` with implicit derivatives insi
 | `levels.js` | The runs you can choose from, and the kinds of country they go through. Pure data |
 | `goals.js` `lessons.js` | What a level asks of you, and how First Tracks teaches the moves |
 | `course.js` | Slope profile, centreline, features, 1 m heightfield, for a seed and a level |
+| `thicket.js` | Levels made of trees: the parts of a wood, where every tree stands, and the way through |
 | `region.js` | 16 km of mountains around the run (GPU, read back) |
 | `world.js` | Kicker surfaces, rail lines, tree and rock placement, collision queries |
 | `physics.js` `tricks.js` `autopilot.js` | The ride, scoring, and a bot that rides it |
@@ -178,6 +179,24 @@ Screens: `title` (choose a level) -> `brief` (what it asks, with the map of the 
 | `progress` | `i, at, of, lost`: goal number `i` moved on, such as 2 of 3. `lost`: out of reach for the rest of this run |
 | `goal` | `i, text, done, of`: goal number `i` is reached, the level now stands at `done` of `of` |
 | `lesson` | `id, n, of, state, way` (null, or which key: `'left' 'right' 'back'`): `'next'` it is coming up, `'now'` do it (time is slowed), `'hold'` keep holding, `'release'` let go to land, `'done'`, `'again'` missed, another chance is coming; `id` null: nothing to say |
+
+## Levels made of trees (`thicket.js`)
+
+Elbow Room and No Elbow Room have no gates and no groomed road: the trees are the course. Their parts (`WOODS`, among the other `PARTS` of `course.js`) are `timberline`
+(the start), `stand`, `rows`, `pinch`, `alley`, `windfall` (logs to grind), `roots` (a gully round the trunks), `clearing` (a lip and room to land) and `island` (rocks, an easy and a tight side).
+
+- `stand` is a key of the ground like `slope` or `W`: metres between trees. Above 2.5 the wood is planted by hand there; 0 everywhere else.
+- `plan.wood` is `{ trees: [{ d, u, h, v }], bare, via, d0, d1, W }`, or missing on a level without one. Parts set the trees that matter, keep some snow `bare`, and say where the easy
+  line comes by (`via`); `plantWood`, last thing in `planCourse`, fills in the rest and leads `plan.flow` through. `world.js` plants exactly these and grows its own only outside.
+  A tree with another close below it is tall with a bare foot, so that nobody is hit by what they could not see.
+- `wayThrough(plan, { seed, via })` searches from the top for the cheapest way a board can turn, about 25 ms. A `seed` gives it a taste of its own: every `Autopilot` in a wood has one, so
+  riders with different seeds take different lines.
+- `help` of a level (default 1, as `plan.help`) is how much `instinct()` in `physics.js` steers clear for you. Put it low where dodging is the game. At 0.5 and under it also
+  loses the longer look ahead that a rider with hands off gets elsewhere: with that, the board threads a whole wood by itself.
+- `respawn` in a wood looks for a gap (`clearing`) instead of open snow, and never moves you on by more than 36 m.
+- Goals: `{ kind: 'row', n }` near misses while one combo lives; `{ kind: 'brakeless' }` down without leaning back and without a crash.
+
+The list on the title scrolls inside itself (`_sight`, `_long` in `hud.js`), with the next level in view: levels can be added without touching the layout. `dev/hud.html?screen=title&many=12` shows it with more.
 
 ## Forward pass contract (anything drawn into the scene)
 

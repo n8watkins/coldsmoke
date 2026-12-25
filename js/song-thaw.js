@@ -96,6 +96,9 @@ export default ({ note, chord, tune, kit, list, NEVER, NODRUMS, NEED, shot, loop
     PLAYLIST: {
       'Bunny slope': ['fall', 'sunrise', 'glades'], 'Summit bowl': ['fall', 'sunrise', 'open'], 'The gully': ['glades', 'sunrise', 'glades', 'open'], 'Boulder field': ['couloir', 'fall'],
       Couloir: ['couloir', 'open', 'couloir', 'sunrise'], 'The throat': ['couloir', 'fall'], Glades: ['glades', 'open', 'fall', 'sunrise'], 'The creek': ['glades', 'open', 'sunrise'], Deadfall: ['glades', 'couloir'],
+      'Big timber': ['glades', 'open', 'fall', 'sunrise'], 'Dark timber': ['glades', 'couloir', 'open', 'glades'], 'Left and right': ['couloir', 'glades', 'fall'], Zigzag: ['couloir', 'fall', 'couloir'],
+      'The roots': ['glades', 'open', 'sunrise'], 'Root canal': ['couloir', 'glades', 'couloir'], Windfall: ['glades', 'fall', 'glades'], 'Close timber': ['couloir', 'glades', 'fall'], 'Breathing space': ['open', 'sunrise', 'open'],
+      'The split': ['couloir', 'fall'], 'The squeeze': ['couloir', 'fall', 'couloir'], Matchsticks: ['couloir', 'fall', 'couloir'],
       'Terrain park': ['sunrise', 'fall', 'open', 'couloir'], 'Jib yard': ['fall', 'couloir', 'sunrise'], 'The pipe': ['glades', 'open', 'sunrise'], 'Kicker line': ['couloir', 'sunrise', 'fall'],
       'The big one': ['climb', 'glory'], 'The gap': ['climb', 'glory'], 'Home run': ['glory'], other: ['fall', 'sunrise', 'glades', 'open', 'couloir'],
     },

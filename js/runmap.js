@@ -3,6 +3,7 @@
 import { clamp, lerp, rng } from './math.js';
 import { h, picture, codeSvg, codeOf, CODE_COLOUR } from './plates.js';
 import { moveOf } from './moves.js';
+import { KIND } from './thicket.js';
 
 const WIDE = 720, BACK = 118, TAIL = 14, FOOT = 24; // the picture, the back of the mountain, the flat beyond the finish, the ground below it
 const POLE = 24, APART = 3;                         // from the run up to the lowest name, and between two names
@@ -21,10 +22,11 @@ const THINGS = {
   jump: { box: '-13 -13 24 16', words: ['jump', 'jumps'], art: (on) => `<path fill="${on ? '#ffc21a' : '#f4f8fb'}" stroke="#0b211b" stroke-width="1.7" stroke-linejoin="round" d="M-11 1C-3 0 2-4 5-10h4V1z"/>` },
   rail: { box: '-12.5 -12 25 16', words: ['rail', 'rails'], art: (on) => `<path d="M-6.5 1v-6M6.5 1v-6" stroke="#0b211b" stroke-width="1.7"/><path fill="${on ? '#ffc21a' : '#f0741f'}" stroke="#0b211b" stroke-width="1.2" d="M-10.5-8.4h21v3.6h-21z"/>` },
   cliff: { box: '-13 -6 18 21', words: ['cliff', 'cliffs'], art: (on) => `<path fill="#0b211b" d="M-11-2.6H3V13l-5-3-3 2-6-7z"/><path fill="none" stroke="${on ? '#ffc21a' : '#f4f8fb'}" stroke-width="2.4" d="M-10-3.4H3.2"/>` },
+  tree: { box: '-9 -17 18 20', words: ['tree', 'trees'], art: (on) => `<path fill="${on ? '#ffc21a' : '#2b6b57'}" stroke="#0b211b" stroke-width="1.5" stroke-linejoin="round" d="M0-15.5 7 0H1.4v2.6h-2.8V0H-7z"/>` },
   gap: { box: '-11 -7 22 24', words: ['crevasse', 'crevasses'], art: (on) => `<path fill="${on ? '#ffc21a' : '#1f66ad'}" stroke="#0b211b" stroke-width="1.6" stroke-linejoin="round" d="M-6-5 6-2 3 10l1 8-5 9-2-10z"/>` },
 };
 // Which of them a goal is about, by the move that it asks for.
-const ASKS = { gates: 'gate', grind: 'rail', flip: 'jump', spin: 'jump', jump: 'cliff', boost: 'gap' };
+const ASKS = { gates: 'gate', grind: 'rail', flip: 'jump', spin: 'jump', jump: 'cliff', boost: 'gap', near: 'tree' };
 const icon = (kind) => `<svg viewBox="${THINGS[kind].box}" aria-hidden="true">${THINGS[kind].art(false, 0)}</svg>`;
 
 // One entry for things side by side: you can only take one of them.
@@ -45,13 +47,15 @@ export class RunMap {
     this.y = (x) => { const f = clamp((x - BACK) / (end * scale), 0, 1) * n, i = Math.min(n - 1, f | 0); return lerp(ys[i], ys[i + 1], f - i); };
     this.plan = plan; this.drop = ys[n]; this.wanted = new Set(moves.map((m) => ASKS[m]).filter(Boolean)); this.light = light;
     this.zones = plan.zones.filter((z) => z.d1 > 0 && z.d0 < end).map((z) => ({ name: z.name, d0: Math.max(z.d0, 0), d1: Math.min(z.d1, end) }));
+    this.named = this.zones.filter((z, i, all) => all.findIndex((o) => o.name === z.name) === i); // every name hangs there once: a phone has no room for more
 
     const { gates, cliffs, gap } = plan;
-    this.things = { gate: gates.map((g) => g.d), jump: spots([...plan.kickers, ...plan.lips]), rail: plan.rails.map((r) => r.d), cliff: spots(cliffs), gap: gap ? [(gap.d0 + gap.d1) / 2] : [] };
+    this.things = { gate: gates.map((g) => g.d), jump: spots([...plan.kickers, ...plan.lips]), rail: plan.rails.map((r) => r.d), cliff: spots(cliffs), gap: gap ? [(gap.d0 + gap.d1) / 2] : [],
+      tree: plan.wood ? plan.wood.trees.filter((t) => t.v !== KIND.SAPLING && t.d > 0 && t.d < end && Math.abs(t.u) < plan.at(plan.W, t.d)).map((t) => t.d) : [] }; // only where they are the game
     // What is asked for comes first.
     const kinds = Object.keys(THINGS).filter((k) => this.things[k].length).sort((a, b) => this.wanted.has(b) - this.wanted.has(a));
     this.key.replaceChildren(...kinds.map((k) => { const many = this.things[k].length; return h('li', this.wanted.has(k) ? 'on' : '', picture(icon(k)), h('span', '', `${many} ${THINGS[k].words[+(many !== 1)]}`)); }));
-    this.names.replaceChildren(...this.zones.map((z) => h('div', '', h('i'), h('b', '', picture(codeSvg(codeOf(z.name))), h('span', '', z.name)))));
+    this.names.replaceChildren(...this.named.map((z) => h('div', '', h('i'), h('b', '', picture(codeSvg(codeOf(z.name))), h('span', '', z.name)))));
     this.lessons = plan.lessons || [];
     this.taught.replaceChildren(...this.lessons.map((l) => h('div', '', h('i'), h('b', '', moveOf(l.id)?.tag || moveOf(l.id)?.name || l.id))));
     this.drawn = 0;
@@ -69,7 +73,7 @@ export class RunMap {
     const k = WIDE / wide, plates = [...this.names.children].map((el) => el.lastChild), size = plates.map((b) => [b.offsetWidth * k, b.offsetHeight * k]), low = POLE * Math.max(1, k * 0.62);
     const set = [];
     for (let i = plates.length - 1; i >= 0; i--) {
-      const [w, tall] = size[i], pole = this.x(this.zones[i].d0);
+      const [w, tall] = size[i], pole = this.x(this.named[i].d0);
       // The first one hangs on the other side of its pole, over the back of the mountain.
       let x = i ? Math.min(pole - 1, WIDE - w - 4) : Math.max(4, pole - w + 1), foot = (i ? this.y(x) : 0) - low;
       for (const s of set) if (x < s.x + s.w + 3 && x + w + 3 > s.x) foot = Math.min(foot, s.y - APART);
@@ -103,7 +107,7 @@ export class RunMap {
     const { plan, sky, tall, x, y, zones, things, wanted } = this, end = plan.marks.finish, c = PAINT[this.light] || PAINT.bluebird, r = rng(plan.seed + 5), foot = tall - sky;
     const line = (a, b, dy = 0) => { const n = Math.max(2, Math.ceil((b - a) / 5)); return Array.from({ length: n + 1 }, (_, i) => { const q = lerp(a, b, i / n); return `${q.toFixed(1)} ${(y(q) + dy).toFixed(1)}`; }).join('L'); };
     const flank = `0 ${Math.min(150, foot)}L16 128 38 112 50 80 72 62 82 34 100 20 ${BACK} 0`, far = foot - this.drop * 0.62;
-    let back = '', front = '';
+    let back = '', front = '', wood = '';
 
     // Trees where there are trees, thickest where you ride among them.
     const tree = (px, py, s) => `<path fill="${r.pick(c.tree)}" d="M${px.toFixed(1)} ${(py - s * 2.3).toFixed(1)}l${(s * 0.62).toFixed(1)} ${(s * 2.4).toFixed(1)}h${(-s * 1.24).toFixed(1)}z"/>`;
@@ -112,6 +116,12 @@ export class RunMap {
       if (r() < inn * 0.5 + out * 0.28) back += tree(px, y(px) + 2, r.range(5, 8.5) * k);
       if (r() < inn * 0.55 + out * 0.4) { const py = y(px) + r.range(17, 24 + 62 * out); if (py < foot - 4) front += tree(px, py, r.range(4.5, 7.5) * k); }
     }
+    // Where they are the run itself they stand along it as they do on the mountain, the ones to ride past in yellow.
+    if (things.tree.length) { let last = -99, i = 0; for (const d of [...things.tree].sort((a, b) => a - b)) {
+      const px = x(d), gone = clamp(4.6 / plan.at(plan.stand, d), 0.35, 1); if (px - last < 5.2 * k / gone) continue;
+      last = px; const s = r.range(4.6, 7.4) * k, near = i++ % 2 === 0;
+      const t = `<g transform="translate(${px.toFixed(1)} ${(y(px) + (near ? 9 : 0)).toFixed(1)}) scale(${(s / 6.4).toFixed(2)})">${THINGS.tree.art(wanted.has('tree') && i % 5 === 0, i)}</g>`; if (near) wood += t; else back += t;
+    } }
     // Rock where the walls close in.
     for (let d = 0; d < end; d += 11 / k) {
       const px = x(d), rocky = plan.at(plan.rocky, d);
@@ -126,7 +136,7 @@ export class RunMap {
 ${back}<path fill="${c.snow}" d="M${flank}L${line(BACK, WIDE)}V${foot}H0z"/>
 <path fill="${c.shade}" d="M${flank}L112 30 118 52 96 84 104 104 70 142 60 176 30 190 0 ${Math.min(236, foot)}z"/>${front}
 <g fill="none" stroke-width="13"><path stroke="${c.snow}" d="M${line(BACK, WIDE, 4)}"/></g><g fill="none" stroke-width="5.4">${runs}</g>
-${mark('cliff', 10)}${mark('gap', 1)}${mark('rail', 12)}${mark('jump', 13)}${mark('gate', 4.6)}
+${mark('cliff', 10)}${mark('gap', 1)}${mark('rail', 12)}${mark('jump', 13)}${mark('gate', 4.6)}${wood}
 <path stroke="#0b211b" stroke-width="2" d="M${x(end)} ${this.drop + 1}v-24"/><path fill="#cf2e24" stroke="#0b211b" stroke-width="1.2" d="M${x(end)} ${this.drop - 23}h-17v11h17z"/></svg>`;
   }
 }

@@ -6,6 +6,7 @@
 // puts on it what belongs there. It knows nothing of the others, so they can come in any order: see PARTS.
 import { rng, smooth, lerp, clamp, sat, sign, DEG, TAU } from './math.js';
 import { Noise } from './noise.js';
+import { WOODS, plantWood } from './thicket.js';
 
 export const MAP_W = 512, MAP_H = 4096; // 1 m texels
 export const D0 = -128, X0 = -256;
@@ -16,8 +17,9 @@ const FULL = ['cornice', 'gully', 'lip', 'boulders', 'rollers', 'fork', 'couloir
 // What a part can set about the ground. It holds until a later part says otherwise. W is half the width of the run, wallH and wallW
 // the height and width of its walls, trough the depth of the gully and pipe how far from its bottom the walls are steepest, weave how
 // many metres the easy line swings, room how far from it the trees begin. The rest are 0 to 1: rock in the walls, lumps in the snow,
-// grooming, trees on the run and beside it, how old the forest is, and how much the run winds.
-const GROUND = { W: 34, wallH: -10, wallW: 90, trough: 0, pipe: 12.5, weave: 0, room: 6.2, rocky: 0, rough: 0.7, groom: 0, treeIn: 0, treeOut: 0, old: 0, bend: 0 };
+// grooming, trees on the run and beside it, how old the forest is, and how much the run winds. stand is the odd one out: metres between
+// the trees where each of them is placed by hand (thicket.js), 0 elsewhere.
+const GROUND = { W: 34, wallH: -10, wallW: 90, trough: 0, pipe: 12.5, weave: 0, room: 6.2, rocky: 0, rough: 0.7, groom: 0, treeIn: 0, treeOut: 0, old: 0, bend: 0, stand: 0 };
 const MARKS = ['chute', 'chuteEnd', 'glade', 'gladeEnd', 'park', 'parkEnd', 'mega', 'finish']; // from the top down
 const JIBS = ['rail', 'box', 'kink', 'rainbow'];
 const VALLEY = 95; // about how high its floor lies (region.js)
@@ -155,6 +157,8 @@ function lipFor(t, v, len, near, steep) {
 // --- The parts -----------------------------------------------------------------------------------
 // c is the run so far. What follows is what a level can ask for, and what it gets if it does not say.
 const PARTS = {
+  ...WOODS, // levels made of trees
+
   // The gate stands on a ledge that carries on while the mountain falls away beneath it, and breaks off. Two seconds in you are in the air.
   cornice(c, { top = 1500, edge = 7.5, steep = 39, land = 46, W = 42, wallH = 0, wallW = 90, rocky = 0 }) {
     c.top = top;
@@ -565,7 +569,7 @@ const PARTS = {
     const { plan } = c;
     c.zone('Home run', { arch: 34 });
     c.mark('gladeEnd');
-    c.shape({ rough: 0.08, groom: 1, bend: 0.4, W: 58, wallH: 5, wallW: 70 }, 170); c.shape({ treeIn: 0 }, 30);
+    c.shape({ rough: 0.08, groom: 1, bend: 0.4, W: 58, wallH: 5, wallW: 70 }, 170); c.shape({ treeIn: 0 }, 30); c.shape({ stand: 0 }, 1);
     if (last) {
       c.slope(28, 14);
       c.lip({ len: 15, h: last, w: 14 }); c.calm(c.d - 60, c.d + 70);
@@ -593,7 +597,7 @@ export function planCourse(seed, level) {
     if (teach) c.lesson(teach, from);
   }
   for (let i = MARKS.length - 1; i >= 0; i--) plan.marks[MARKS[i]] ??= plan.marks[MARKS[i + 1]]; // no such part: both its ends in one place
-  if (level) plan.level = level.id;
+  if (level) { plan.level = level.id; plan.help = level.help ?? 1; } // see instinct() in physics.js
 
   // --- The profile: slopes ease into each other over a few metres -----------------------------------
   const P = new Float32Array(MAP_H), slope = new Float32Array(MAP_H);
@@ -635,6 +639,7 @@ export function planCourse(seed, level) {
   for (const k of plan.cliffs) if (k.hold) k.h = ledge(plan, k, k.d);
   for (const fn of c.later) fn(plan);
   plan.gates.sort((a, b) => a.d - b.d);
+  if (plan.wood) plantWood(plan);
   return plan;
 }
 
