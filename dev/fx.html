@@ -3,7 +3,7 @@
 <canvas id="c"></canvas>
 <script type="module">
 // A scripted rider drives the spray and the tracks along the real mountain, then contact sheets are rendered.
-//   ?sheet=main (the tour)  or one of: carve skid land tracks summit night crash grind sparks tree straight groomed ice ridge atlas perf
+//   ?sheet=main (the tour)  or one of: carve chase skid land pop tracks summit night crash grind sparks tree straight groomed ice none
 //   &only=2,4 picks views from a sheet   &cond=0..2 &q=high|medium|low &w=640&h=360&cols=3 &d=1480 (where) &v=19 (speed)
 //   &props &forest &rider bring in the real ones instead of an empty slope and a mannequin
 import { stage, query, num } from './stage.js';
@@ -139,12 +139,18 @@ try {
     tracks: () => [go({ ...carve, events: [at(2.6, (r) => { r.skid = { edge: 0.9, yaw: -1.4, t: r.t }; })] }, 3.6, above(16, 11, -9)), go(carve, 3.4, { back: 9, up: 3.2, ahead: -2 }), go({ ...carve, surface: 'groomed', powder: 0, d: num('d', 2060) }, 3.4, { back: 9, up: 3, ahead: -2 }), go(crash, 2.6, above(9, 8, -5))],
     summit: () => [go({ d: 120, speed: 14, amp: 4, wave: 14 }, 2.2), go(null, 2.6, { back: 3, up: 0.6, right: -5, ahead: 30, lift: 1.5 }), go(null, 3.0, { back: -6, up: 1.6, right: 3, ahead: -14, lift: 6 }), go({ d: 360, speed: 18, amp: 4, wave: 14 }, 2.4), go({ d: 330, speed: 16 }, 1, { back: 4, up: 1.6, right: 0, ahead: 40, lift: 22 }), go(null, 1.4, { back: 0, up: 1.8, right: 2, ahead: 4, lift: 3 })],
     night: () => [go(carve, 2.35), go(null, 3.05), go(null, 3.6, front), go(leap, ['land', 0.4])],
-    crash: () => [go(crash, 1.05), go(null, 1.4), go(null, 2.0), go(crash, 1.4, { ...frontR, back: -7 })],
+    crash: () => [go(crash, 1.05), go(null, 1.4), go(null, 2.0), go(null, 2.6), go(crash, 1.4, { ...frontR, back: -7 }), go(null, 2.4, { back: 9, up: 1.2, right: 0, ahead: 8, lift: 5 })],
     grind: () => [go(slide(['log']), 0.4), go(null, 0.55, { back: 2.6, up: 0.7, right: 2.2, ahead: 0, lift: 0.5 }), go(slide(['rail', 'kink']), 0.5), go(null, 0.8, { back: 2.6, up: 0.7, right: 2.2, ahead: 0, lift: 0.5 })],
     sparks: () => [go(slide(['rail', 'kink']), 0.6), go(null, 0.8, { back: 2.6, up: 0.7, right: 2.2, ahead: 0, lift: 0.5 })],
-    tree: () => { const T = world.trees, n = T.n, D8 = T.data, k = D8.length / n; let b = 0, best = 1e9; for (let i = 0; i < n; i++) { const o = i * k, d = -D8[o + 2], e = Math.abs(D8[o] - plan.at(plan.cx, d)) + Math.abs(d - num('d', 1420)) * 0.5; if (d > 1300 && d < 1800 && e < best) { best = e; b = o; } }
-      const x = D8[b], z = D8[b + 2], y = world.heightAt(x, z), r = { d: -z - 16, u: x - 1.3 - plan.at(plan.cx, -z - 16), speed: 13, events: [at(16 / 13 * 0.92, (q) => q.bus.emit('brush', { x, y: y + 1.6, z, strength: 1 }))] };
-      return [0.1, 0.35, 0.8, 1.5].map((t, i) => go(i ? null : r, 16 / 13 * 0.92 + t, i < 2 ? null : { pos: [x - 5.5, y + 2.2, z + 6.5], dir: norm([5.5, -0.5, -6.5]), fov: 58 * DEG })); },
+    tree: () => { // a grown tree, then a sapling: brushed, seen from behind and from outside
+      const T = world.trees, D8 = T.data, k = 8, d0 = num('d', 1420), visit = (ok, off, times) => {
+        let b = 0, best = 1e9; for (let o = 0; o < T.n * k; o += k) { const d = -D8[o + 2], e = Math.abs(D8[o] - plan.at(plan.cx, d)) + Math.abs(d - d0) * 0.5; if (d > d0 - 120 && d < d0 + 380 && e < best && ok(D8[o + 5], D8[o + 3])) { best = e; b = o; } }
+        const x = D8[b], z = D8[b + 2], y = world.heightAt(x, z), tall = Math.min(6, D8[b + 3]), t0 = 16 / 13 * 0.92, r = { d: -z - 16, u: x - off - plan.at(plan.cx, -z - 16), speed: 13, events: [at(t0, (q) => q.bus.emit('brush', { x, y: y + 1.6, z, strength: 1 }))] };
+        // Look at it from uphill, from wherever the neighbours leave the most room.
+        let eye = null, room = -1; for (let a = -1.2; a <= 1.2; a += 0.1) { const ex = x + Math.sin(a) * 9, ez = z + Math.cos(a) * 9; let q = 1e9; for (let o = 0; o < T.n * k; o += k) if (o !== b) for (const f of [0, 0.35, 0.7]) q = Math.min(q, Math.hypot(D8[o] - ex + (ex - x) * f, D8[o + 2] - ez + (ez - z) * f)); if (q > room) { room = q; eye = [ex, world.heightAt(ex, ez) + 1.7, ez]; } }
+        return times.map((t, i) => go(i ? null : r, t0 + t, i ? { pos: eye, dir: norm(sub([x, y + tall * 0.42, z], eye)), fov: 58 * DEG } : null));
+      };
+      return [...visit((v, h) => v < 3 && h > 6, 1.3, [0.1, 0.35, 0.9, 1.8]), ...visit((v) => v === 3, 0.2, [0.05, 0.35])]; },
     straight: () => [go({ d: D, speed: num('v', 25) }, 1.6), go(null, 2.0, front), go(null, 2.4, { back: 1.5, up: 1.0, right: 6, ahead: -2.5 }), go(null, 2.8, { back: -7, up: 1.5, right: 0.5, ahead: 0, lift: 0.6 })],
     groomed: () => { const g = { ...carve, surface: 'groomed', powder: 0, d: num('d', 2060) }; return [go(g, 2.35), go(null, 3.05), go(null, 3.6, front), go({ ...skid, surface: 'groomed', powder: 0, d: num('d', 2060) }, 1.3), go(null, 1.6), go(null, 2.0)]; },
     ice: () => [go({ ...carve, surface: 'ice', powder: 0 }, 2.35), go(null, 3.6, front)],
@@ -156,7 +162,7 @@ try {
   if (only.length) { const out = []; let pending = []; for (const v of list) { if (v.skip) { pending.push(v); continue; } const p = pending; pending = []; out.push({ ...v, before: async (o) => { for (const q of p) q.before({}); v.before(o); } }); } list = out; }
   const t1 = performance.now(); await st.sheet(list, { cols: num('cols', 3), w: num('w', 640), h: num('h', 360) });
   if (has('tau')) stats.push(list[list.length - 1].after());
-  if (ride) window.__log = `bake ${bake.toFixed(0)} ms, sheet ${(performance.now() - t1).toFixed(0)} ms, particles ${(ride.ms / ride.steps).toFixed(3)} ms (worst ${ride.worst.toFixed(1)}), trails ${(ride.tms / ride.steps).toFixed(3)} ms, cover ${P.cover.toFixed(2)}, puffs/grains ${stats.join(' ')}`;
+  if (ride) window.__log = `bake ${bake.toFixed(0)} ms, sheet ${(performance.now() - t1).toFixed(0)} ms, particles ${(ride.ms / ride.steps).toFixed(3)} ms (worst ${ride.worst.toFixed(1)}), trails ${(ride.tms / ride.steps).toFixed(3)} ms, cover ${P.cover.toFixed(2)} near ${P.near.toFixed(1)}${P.soft ? ' half' : ''}, puffs/grains ${stats.join(' ')}`;
 } catch (e) { window.__error = e.stack || String(e); }
 window.__ready = true;
 </script>

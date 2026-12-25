@@ -8,6 +8,7 @@ const MODES = [
   { id: 'far', back: 8.4, clear: 2.8, fov: 52, place: 0.30 },
 ];
 const CHEST = 0.95; // what the camera tracks: metres above the board
+const SINK = 0.05;  // how far below their place in the picture they may fall, in half pictures
 
 // The point a camera follows: where the board would be if the rider stood straight up. In a flip the body turns about its own
 // middle and swings the board round it, and only that middle flies a smooth curve.
@@ -93,8 +94,11 @@ export class Chase {
       pitch = Math.min(pitch, Math.max(see, Math.atan2(dy, dist) - Math.atan(0.34 * Math.tan(half))));
     }
     pitch = clamp(pitch, -58 * DEG, 24 * DEG);
-    this.ease = cut ? 9 : damp(this.ease, flying ? 3.2 : 9, flying ? 20 : 2.5, dt);
+    if (flying && !this.flew) this.ease = 1; // set off gently: the landing they are to look at comes up all at once
+    this.flew = flying; this.ease = cut ? 9 : damp(this.ease, flying ? 3.6 : 9, flying ? 5 : 2.5, dt);
     this.pitch = cut ? pitch : damp(this.pitch, pitch, this.ease, dt);
+    // Off a cliff the rider drops faster than that. They may sink this far and no further, or they would be behind the keys.
+    const tilt = under(this.pitch, Math.atan2(dy, dist) + Math.atan((this.place + SINK) * Math.tan(half)), 3 * DEG);
     const aim = Math.atan2(dx, -dz);
 
     // Edge lean, landing thump, and a trace of vibration at speed.
@@ -102,13 +106,16 @@ export class Chase {
     this.roll = cut ? 0 : damp(this.roll, roll, 4, dt);
     this.trauma = Math.max(0, this.trauma - dt * 1.7);
     const s = this.calm ? 0 : this.trauma * this.trauma, buzz = this.calm ? 0 : (flying ? 0.15 : 1) * smooth(16, 40, v) * 0.0019, k = s * 0.045 + buzz, r = s * 0.05;
-    const a = aim + wob(this.t, 1) * k, p = this.pitch + wob(this.t * 1.1, 2) * k, ro = this.roll + wob(this.t, 3) * r;
+    const a = aim + wob(this.t, 1) * k, p = tilt + wob(this.t * 1.1, 2) * k, ro = this.roll + wob(this.t, 3) * r;
     aimAt(cam, a, p, ro);
     cam.fov = this.fov * DEG; cam.cut = cut;
     this.fresh = false;
     return cam;
   }
 }
+
+// x, but never above `top`. It bends towards it over the last `soft` instead of bumping into it.
+function under(x, top, soft) { const k = clamp((x - top) / soft, -1, 1); return Math.min(x, top) - soft * (1 - Math.abs(k)) ** 2 / 4; }
 
 // yaw 0 looks straight down the hill, + right; pitch + up; roll + clockwise.
 function aimAt(cam, yaw, pitch, roll) {

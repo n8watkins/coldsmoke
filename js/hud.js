@@ -6,6 +6,7 @@
 import { rng, clamp, lerp } from './math.js';
 import { stickSteer, stickPitch } from './input.js';
 import { MEDALS } from './tricks.js';
+import { MOVES, SCENE, moveOf, scene, tile } from './moves.js';
 
 const FONTS = 'https://fonts.googleapis.com/css2?family=Anybody:wdth,wght@50..150,800&family=Overpass:wght@600..700&display=swap';
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
@@ -140,7 +141,17 @@ const bump = (el, by = 1.16) => calm.matches || el.animate([{ transform: `scale(
 
 // ---- Words and pictures -------------------------------------------------------------------------
 
-const CRASH = { tree: 'Hit a tree', rock: 'Hit a rock', ground: 'Bad landing', gap: 'Fell in the gap' };
+// What went wrong, and what to do about it next time.
+const CRASH = {
+  tree: ['Hit a tree', 'Hold {down} to slow down where they stand close.'],
+  rock: ['Hit a rock', 'Steer round it, or jump over it.'],
+  gap: ['Fell in the crevasse', 'Hold {boost} on the way in, and let go of {jump} right at the edge.'],
+  sideways: ['Landed sideways', 'Let go of the spin a little sooner.'],
+  over: ['Flipped too far', 'Let go of the flip a little sooner.'],
+  short: ['Not all the way round', 'Let go sooner, or save the flip for a bigger jump.'],
+  hard: ['Landed too hard', 'Brake a little before you take off.'],
+  ground: ['Bad landing'],
+};
 const LANDING = { perfect: 'Perfect landing', clean: 'Clean landing', sketchy: 'Sketchy landing' };
 const NEAR = { tree: 'Tree', rock: 'Rock' };
 const CONDITIONS = { dawn: 'First light', bluebird: 'Bluebird', aurora: 'Northern lights' };
@@ -153,7 +164,9 @@ const CODE_SHAPE = {
   double: '<path d="M18 1l16 19-16 19L2 20zM50 1l16 19-16 19-16-19z"/>', park: '<ellipse cx="27" cy="20" rx="25" ry="15"/>',
 };
 const CODE_WIDTH = { double: 68, park: 54 };
-const codeSign = (name) => { const c = CODES[name] || 'blue'; return `<svg viewBox="0 0 ${CODE_WIDTH[c] || 40} 40" fill="${CODE_COLOUR[c]}" aria-hidden="true">${CODE_SHAPE[c]}</svg>`; };
+const GRADE = { green: 'Easy', blue: 'Medium', black: 'Hard', double: 'Very hard' };
+const codeSvg = (c) => `<svg viewBox="0 0 ${CODE_WIDTH[c] || 40} 40" fill="${CODE_COLOUR[c]}" aria-hidden="true">${CODE_SHAPE[c]}</svg>`;
+const codeSign = (name) => codeSvg(CODES[name] || 'blue');
 
 // The conditions, as enamel pictograms: one ridge under three skies.
 const RIDGE = ['M-4 64 22 34 33 42 53 14 71 40 80 34 112 64Z', 'M-4 64 22 34 20 46 27 52 21 64ZM53 14 49 34 57 41 52 52 60 64H36L45 46ZM80 34 78 47 86 64H72Z'];
@@ -182,6 +195,23 @@ function medalDisc(m) {
 const ARROW = { left: 'M9 0v10L0 5z', right: 'M1 0v10l9-5z', up: 'M0 9h10L5 0z', down: 'M0 1h10L5 10z' };
 const key = (k) => h('kbd', '', ARROW[k] ? picture(`<svg viewBox="0 0 10 10" aria-label="${k} arrow"><path d="${ARROW[k]}"/></svg>`) : k);
 const ARROWS = ['left', 'right', 'up', 'down'];
+// Where each control is. A stick, on a pad or under a thumb, is drawn as one that is pushed that way.
+const LEFT_HAND = { left: 'A', right: 'D', up: 'W', down: 'S', indy: 'J', melon: 'K', mute: 'L', tail: 'I' };
+const ON_ARROWS = { indy: 'Z', melon: 'X', mute: 'C', tail: 'V' };
+const ON_PAD = { jump: 'A', boost: 'RT', indy: 'X', melon: 'RB', mute: 'B', tail: 'Y' };
+const UNDER_THUMB = { jump: 'Jump', boost: 'Boost', indy: 'left', melon: 'down', mute: 'right', tail: 'up' };
+const PUSH = { left: [-4.5, 0, 0], right: [4.5, 0, 180], up: [0, -4.5, 90], down: [0, 4.5, 270] };
+const stickCap = (way) => { const [x, y, turn] = PUSH[way]; return h('kbd', 'stick-cap', picture(`<svg viewBox="-11 -11 22 22" role="img" aria-label="stick ${way}"><circle r="11"/><circle cx="${x}" cy="${y}" r="6"/><path transform="translate(${x} ${y}) rotate(${turn})" d="M2-3.4v6.8L-3.6 0z"/></svg>`)); };
+
+// The landing light, and the signs drivers already know: a round one to go, a triangle to beware, eight corners to stop.
+const LIGHTS = {
+  perfect: { word: 'Perfect', face: '#1c8a48', mark: '#fff', shape: '<circle cx="20" cy="20" r="18"/>', sign: '<path d="M20 7l3.9 8.3 9.1 1.1-6.7 6.2 1.8 9L20 27.2 11.9 31.6l1.8-9L7 16.4l9.1-1.1z"/>' },
+  clean: { word: 'Clean', face: '#1c8a48', mark: '#fff', shape: '<circle cx="20" cy="20" r="18"/>', sign: '<path d="M8.7 21.4l4-4 4.9 4.9L27.6 12l4 4-14 14.2z"/>' },
+  sketchy: { word: 'Sketchy', face: '#ffc21a', mark: '#0b211b', shape: '<path d="M20 5 36 33.5H4z" stroke-width="5" stroke-linejoin="round"/>', sign: '<path d="M17.3 12.5h5.4l-1 11.5h-3.4zM17.3 26.3h5.4v5h-5.4z"/>' },
+  crash: { word: 'Crash', face: '#cf2e24', mark: '#fff', shape: '<path d="M12.5 2h15L38 12.5v15L27.5 38h-15L2 27.5v-15z"/>', sign: '<path d="M10.4 14.2l3.8-3.8L20 16.2l5.8-5.8 3.8 3.8L23.8 20l5.8 5.8-3.8 3.8L20 23.8l-5.8 5.8-3.8-3.8 5.8-5.8z"/>' },
+};
+// On its own a lamp is coloured; on a board of its colour the two change places.
+const lamp = (state, swap) => { const l = LIGHTS[state], [face, mark] = swap ? [l.mark, l.face] : [l.face, l.mark]; return picture(`<svg class="lamp" viewBox="0 0 40 40" data-lamp="${state}" role="img" aria-label="${l.word}"><g fill="${face}" stroke="${face}" stroke-width="0">${l.shape}</g><g fill="${mark}">${l.sign}</g></svg>`); };
 
 // The loading picture: a trail map painted for the wall of a lift station, and the run down it.
 const RUN = 'M905 196C900 236 948 250 940 292S868 338 884 384s74 40 66 88-96 40-92 92 92 34 90 86-104 42-98 96 84 32 100 78';
@@ -236,14 +266,18 @@ export class UI {
   constructor(root, bus, input) {
     Object.assign(this, { root, bus, input });
     root.classList.add('cs');
-    this.settings = { quality: 'auto', music: 0.7, effects: 0.8, muted: false };
+    this.settings = { quality: 'auto', music: 0.7, effects: 0.8, muted: false, keys: true };
     this.info = { mountain: '', conditions: [], condition: null, best: 0 };
     this.fn = () => {};
     this.open = null;            // the menu that has the keys, or null while riding
+    this.aside = null;           // 'settings' or 'moves', while one of them covers the menu it was opened from
     this.leaving = [];           // boards on their way down
     this.opening = [0, 0];       // the middle of what the menu leaves uncovered, -1 to 1 right and up: a place to frame a subject
-    if (!document.querySelector(`link[href="${FONTS}"]`)) document.head.append(h('link', '', { rel: 'stylesheet', href: FONTS }));
     this.letters = new Signwriter(root);
+    // Cut the lettering again once the real typeface is here. If it never comes, the fallback is already up. (Asked for by name:
+    // Safari never fires `loadingdone`.)
+    const recut = () => document.fonts?.load('800 50px Anybody').then((f) => { if (f.length) this.letters.recut(); }, () => {});
+    if (!document.querySelector(`link[href="${FONTS}"]`)) document.head.append(h('link', '', { rel: 'stylesheet', href: FONTS, onload: recut })); else recut();
     // Room for lettering on a signpost board, in sign units.
     this.column = () => ({ wide: 440, short: 420, tall: this.room, pane: (this.room - 12) / 2 })[this.form] - 40;
 
@@ -255,8 +289,6 @@ export class UI {
 
     this.fitTo(root.clientWidth || innerWidth, root.clientHeight || innerHeight);
     new ResizeObserver(([e]) => this.fitTo(e.contentRect.width, e.contentRect.height)).observe(root);
-    // Cut the lettering again once the real typeface is here. If it never comes, the fallback is already up.
-    document.fonts?.addEventListener('loadingdone', (e) => { if (e.fontfaces.some((f) => f.family.includes('Anybody'))) this.letters.recut(); });
 
     input.onDevice = () => this._device();
     root.addEventListener('pointerover', (e) => { if (e.pointerType === 'mouse' && e.target.closest?.('button') !== this._over) { this._over = e.target.closest('button'); if (this._over) this.sound('hover'); } });
@@ -325,12 +357,14 @@ export class UI {
 
   pause(show) {
     if (show === (this.screen === 'pause')) return;
+    this._shut();
     if (show) {
       this.screen = 'pause';
       this.rideHud.el.hidden = true;
       this._device();
       this._raise('pause');
       this._menu(this.sign, this.resume);
+      if (this.input.out.pressed.has('moves')) { this._moves(); this.brisk = true; } // asked for in mid-run: closing it rides on
     } else {
       this._lower();
       this.screen = 'ride';
@@ -403,15 +437,17 @@ export class UI {
 
   // Keep the switches honest when something else changes a setting, such as the M key.
   setSettings(s) {
-    const { quality, music, effects, muted, outfit } = Object.assign(this.settings, s);
-    for (const b of this.qualities) b.setAttribute('aria-checked', b.value === quality);
-    for (const b of this.sounds) b.setAttribute('aria-checked', b.value === (muted ? 'off' : 'on'));
+    const { quality, music, effects, muted, outfit, keys } = Object.assign(this.settings, s), check = (buttons, value) => { for (const b of buttons) b.setAttribute('aria-checked', b.value === value); };
+    check(this.qualities, quality); check(this.sounds, muted ? 'off' : 'on'); check(this.airKeys, keys === false ? 'off' : 'on');
     for (const b of this.outfits.children) { const on = +b.value === (outfit || 0); b.setAttribute('aria-checked', on); if (on) this.wearing.textContent = b.getAttribute('aria-label'); }
     for (const [el, v] of [[this.music, music], [this.effects, effects]]) { el.value = Math.round(v * 100); el.style.setProperty('--at', v); }
+    // The rider on the plates wears what the player wears.
+    const o = this.clothes?.[outfit || 0];
+    if (o) for (const [part, colour] of Object.entries({ ink: o.ink, jacket: o.main, pants: o.pant, boots: o.boot, mitts: o.mitt, helmet: o.shell, lens: o.lensA, top: o.board[0], base: o.board[3] })) this.root.style.setProperty(`--fig-${part}`, colour);
   }
 
   // What there is to wear: a list of names with their colours.
-  wardrobe(list) { this.outfits.replaceChildren(...list.map(this._outfit)); this.setSettings({}); }
+  wardrobe(list) { this.clothes = list; this.outfits.replaceChildren(...list.map(this._outfit)); this.setSettings({}); }
 
   // A line of news that belongs to no screen: note('Sound off').
   note(text) {
@@ -422,13 +458,14 @@ export class UI {
   // ---- Building the signpost --------------------------------------------------------
 
   _sheets() {
-    const L = this.letters, mark = (tag, cls, text, size, opt) => { const t = h('span', 'let'), el = h(tag, `board ${cls}`, t); this._later.push(() => L.paint(t, text, this.column, size, opt)); return el; };
+    const L = this.letters, mark = (tag, cls, text, size, opt, width = this.column) => { const t = h('span', 'let'), el = h(tag, `board ${cls}`, t); this._later.push(() => L.paint(t, text, width, size, opt)); return el; };
     this._later = [];
     const button = (cls, text, onclick) => h('button', `board small ${cls}`, { type: 'button', onclick }, text);
     const cut = (size, low) => () => (this.form === 'short' ? low : size);  // lettering is lower where the page is
-    const go = (text, onclick) => { const t = h('span', 'let'); this._later.push(() => L.paint(t, text, () => this.column() - 24, cut(54, 48), { max: 128 })); return h('button', 'finger go', { type: 'button', onclick }, t); };
+    const go = (text, onclick, width = this.column) => { const t = h('span', 'let'); this._later.push(() => L.paint(t, text, () => width() - 24, cut(54, 48), { max: 128 })); return h('button', 'finger go', { type: 'button', onclick }, t); };
     const act = (name, value, sound = 'click') => () => { this.sound(sound); this.fn(name, value); };
     const gap = () => h('div', 'gap');
+    const learn = (text) => h('button', 'board small learn', { type: 'button', onclick: (e) => this._moves(null, e.currentTarget) }, h('span', '', text), key('H'));
 
     // Title, which is also the loading screen: the wordmark goes up first and stays up.
     this.mark = mark('h1', 'mark', 'Coldsmoke', cut(96, 74));
@@ -441,21 +478,25 @@ export class UI {
     this.controls = h('dl', 'board keys');
     const title = h('section', 'sheet front', { 'aria-label': 'Coldsmoke' }, this.mark, this.step,
       h('h2', 'board snow name', this.nameText), h('div', 'row here', this.bestText, button('', 'New mountain', act('reroll', 'title'))),
-      gap(), this.tiles, gap(), this.go, gap(), this.controls, h('div', 'row more', button('', 'Settings', (e) => this._settings(e))));
+      gap(), this.tiles, gap(), this.go, gap(), this.controls, h('div', 'row more', learn('Moves'), button('', 'Settings', (e) => this._settings(e))));
 
     this.resume = go('Resume', act('resume'));
     this.allControls = h('dl', 'board keys');
     const pause = h('section', 'sheet halted', { 'aria-label': 'Paused' }, mark('h2', 'mark', 'Paused', cut(74, 60), { max: 120 }), gap(), this.resume, gap(),
-      h('div', 'row more', button('', 'Restart', act('restart', 'pause')), button('', 'Settings', (e) => this._settings(e)), button('', 'Leave the run', act('quit', 'pause', 'back'))), gap(), this.allControls);
+      h('div', 'row more', button('', 'Restart', act('restart', 'pause')), button('', 'Settings', (e) => this._settings(e)), button('', 'Leave the run', act('quit', 'pause', 'back'))), gap(), learn('How to do every move'), this.allControls);
 
-    const settings = h('section', 'sheet tuning', { 'aria-label': 'Settings' }, mark('h2', 'mark', 'Settings', cut(74, 60), { max: 120 }), gap(), ...this._options(), gap(), go('Done', () => this._closeSettings()));
+    const settings = h('section', 'sheet tuning', { 'aria-label': 'Settings' }, mark('h2', 'mark', 'Settings', cut(74, 60), { max: 120 }), gap(), ...this._options(), gap(), go('Done', () => this._return()));
+
+    this.book = new Book(this);
+    const beside = () => (this.form === 'pane' ? 250 : this.column()); // the plates are a narrower column there
+    const moves = h('section', 'sheet book', { 'aria-label': 'Moves' }, mark('h2', 'mark', 'Moves', () => (this.form === 'short' || this.form === 'tall' ? 52 : 74), { max: 120 }, beside), gap(), this.book.plates, gap(), go('Done', () => this._return(), beside), this.book.page);
 
     this.trouble = h('div', 'board');
     this.reload = go('Reload', () => location.reload());
     const error = h('section', 'sheet trouble', { 'aria-label': 'Problem', role: 'alert' }, mark('h1', 'mark red', 'Game stopped', cut(74, 60), { max: 120 }), this.trouble, gap(), this.reload);
 
-    this.sheets = { title, pause, settings, error };
-    this.sign = h('div', 'sign', h('div', 'post'), title, pause, settings, error);
+    this.sheets = { title, pause, settings, moves, error };
+    this.sign = h('div', 'sign', h('div', 'post'), ...Object.values(this.sheets));
     this.painting = h('div', 'painting', picture(trailMap()), h('div', 'reveal', h('div', '', picture(trail))));
     this.painting.style.setProperty('--p', 0);
 
@@ -489,14 +530,15 @@ export class UI {
     this.sounds = [['on', 'On'], ['off', 'Off']].map(([v, t]) => choice(v, t, () => set({ muted: v === 'off' }, 'mute', v === 'off')));
     this.music = slider('music', 'Music volume');
     this.effects = slider('effects', 'Effects volume');
+    this.airKeys = [['on', 'On'], ['off', 'Off']].map(([v, t]) => choice(v, t, () => set({ keys: v === 'on' }, 'keys', v === 'on')));
     // New shaders and meshes mean starting the picture again, and a run does not survive that.
     this.warning = h('p', '', 'Changing this ends the run');
-    const row = (label, ...control) => h('div', 'board option', h('div', '', ...[label].flat()), ...control);
+    const row = (cls, label, ...control) => h('div', `board option ${cls}`, h('div', '', ...[label].flat()), ...control);
     const group = (label, kids) => h('div', 'choices', { role: 'radiogroup', 'aria-label': label }, ...kids);
     this.outfits = group('Outfit', []); this.wearing = h('span');
     this._outfit = (o, i) => { const b = choice(i, picture(bust(o)), () => set({ outfit: i }, 'outfit', i)); b.setAttribute('aria-label', o.name); return b; };
-    const sound = row('Sound', group('Sound', this.sounds)); sound.classList.add('flat');
-    return [row(['Outfit', this.wearing], this.outfits), row('Graphics', group('Graphics quality', this.qualities), this.warning), row('Music', this.music), row('Effects', this.effects), sound];
+    return [row('wear', ['Outfit', this.wearing], this.outfits), row('picture', 'Graphics', group('Graphics quality', this.qualities), this.warning),
+      row('loud', 'Music', this.music, h('div', '', 'Effects'), this.effects), row('flat hear', 'Sound', group('Sound', this.sounds)), row('flat help', 'Keys in the air', group('Keys in the air', this.airKeys))];
   }
 
   _conditions(list) {
@@ -506,18 +548,44 @@ export class UI {
   }
   _pick(id) { this.info.condition = id; for (const t of this.tiles.children) t.setAttribute('aria-checked', t.value === id); }
 
-  _settings(e) {
+  // Settings and moves cover the menu they were opened from, and give it back when they are done.
+  _cover(name, opener, first) {
     this.sound('click');
-    this._opener = e.currentTarget;
-    this.warning.hidden = this.screen !== 'pause';
-    this._raise('settings');
-    this._menu(this.sign, this.sheets.settings.querySelector('[aria-checked="true"]'));
+    this._opener = opener;
+    this.aside = name;
+    this._raise(name);
+    this._menu(this.sign, first);
   }
-  _closeSettings() {
+  _shut() { if (this.aside === 'moves') this.book.stop(); this.aside = null; this.brisk = false; }
+  _return() {
+    const brisk = this.brisk;
     this.sound('back');
+    if (brisk) return this.fn('resume');
+    this._shut();
     this._raise(this.screen, { without: [this.step] });
     this._menu(this.sign, this._opener);
   }
+  _settings(e) {
+    this.warning.hidden = this.screen !== 'pause';
+    this._cover('settings', e.currentTarget, this.sheets.settings.querySelector('[aria-checked="true"]'));
+  }
+  _moves(id, opener = document.activeElement) {
+    if (this.aside === 'moves') return this._return();
+    if (this.aside || !this.sheets[this.screen]) return;
+    this._cover('moves', opener, this.book.open(id));
+    this.book.centre(true);
+  }
+
+  // The control for something the rider does, on whatever the player is holding.
+  cap(what) {
+    const { device, wasd } = this.input;
+    if (what in PUSH && device !== 'keyboard') return stickCap(what);
+    if (device === 'gamepad') { const k = key(ON_PAD[what]); k.className = 'round'; return k; }
+    if (device === 'touch') { const k = key(UNDER_THUMB[what]); if (what in ON_ARROWS) k.prepend('Grab '); k.className = `thumb ${what}`; return k; }
+    return key({ jump: 'Space', boost: 'Shift' }[what] || (wasd ? LEFT_HAND : ON_ARROWS)[what] || what);
+  }
+  // A line with controls in it, such as 'Hold {jump}', ready to go on a board.
+  words(text) { return text.split(/\{(\w+)\}/).flatMap((part, i) => (i % 2 ? [LIGHTS[part] ? lamp(part) : this.cap(part)] : part ? [part] : [])); }
 
   _air(r) { return `${(r.bigAir || 0).toFixed(1)} s${r.bigHeight ? `, ${Math.round(r.bigHeight)} m up` : ''}`; }
 
@@ -544,20 +612,15 @@ export class UI {
   _raise(name, { only, without = [], keep = [] } = {}) {
     for (const a of this.leaving) a.cancel();
     this.sign.hidden = false;
-    let i = 0;
-    for (const key in this.sheets) {
-      const sheet = this.sheets[key];
-      sheet.hidden = key !== name;
-      if (key !== name) continue;
-      for (const part of sheet.children) {
-        part.hidden = only ? !only.includes(part) : without.includes(part);
-        for (const a of part.getAnimations()) a.cancel();
-        if (part.hidden || part.className === 'gap' || keep.includes(part)) continue;
-        slam(part, i * 38, i ? 0.3 : 0.5, i % 2 ? -1 : 1);
-        i++;
-      }
+    flag(this.sign, 'full', name === 'moves');
+    for (const key in this.sheets) this.sheets[key].hidden = key !== name;
+    const parts = [...this.sheets[name].children];
+    for (const part of parts) {
+      part.hidden = only ? !only.includes(part) : without.includes(part);
+      for (const a of part.getAnimations()) a.cancel();
     }
-    this._settle();
+    this._settle(); // before they are thrown: a board in the air reaches over the edge of its sheet
+    parts.filter((p) => !p.hidden && p.className !== 'gap' && !keep.includes(p)).forEach((p, i) => slam(p, i * 38, i ? 0.3 : 0.5, i % 2 ? -1 : 1));
   }
 
   // After anything that moves boards about. Every form has room for its boards, but for a page smaller than any of them the
@@ -592,6 +655,7 @@ export class UI {
     this.rideHud.el.hidden = true;
     this.resultsEl.hidden = true;
     if (!keepPainting) this.painting.hidden = true;
+    this._shut();
     if (this.screen === 'title' || this.screen === 'pause') { this.open = null; this._lower(); } else if (!keepPainting) this.sign.hidden = true;
   }
 
@@ -610,6 +674,7 @@ export class UI {
     const at = this.open.contains(document.activeElement) ? document.activeElement : null, seen = 'keys' in this.root.dataset;
     flag(this.root, 'keys', true);
     if (cmd === 'back') return this._back();
+    if (cmd === 'moves') return this._moves();
     if (cmd === 'confirm') return (at || this.first)?.click();
     if (!at) return this.first?.focus();
     const across = cmd === 'left' || cmd === 'right', way = cmd === 'right' || cmd === 'down' ? 1 : -1;
@@ -633,7 +698,7 @@ export class UI {
   _scrolls(el, way) { return way > 0 ? el.scrollTop + el.clientHeight < el.scrollHeight - 2 : el.scrollTop > 2; }
 
   _back() {
-    if (!this.sheets.settings.hidden && !this.sign.hidden) return this._closeSettings();
+    if (this.aside) return this._return();
     if (this.screen === 'pause') { this.sound('back'); this.fn('resume'); }
     if (this.screen === 'results') { this.sound('back'); this.fn('quit', 'results'); }
   }
@@ -659,7 +724,9 @@ export class UI {
     flag(this.root, 'narrow', w < 820);
     for (const [el, size] of [[this.root, u], [this.sign, menu], [this.resultsEl, sums]]) el.style.setProperty('--u', `${size.toFixed(4)}px`);
     // On ultrawide screens the ride's signs come in from the far edges, to stay in sight.
-    this.root.style.setProperty('--in', `${Math.max(0, Math.round((w - h * 2) / 2))}px`);
+    const inset = Math.max(0, Math.round((w - h * 2) / 2));
+    this.root.style.setProperty('--in', `${inset}px`);
+    this.rideHud.hands.place(form, u, (w - 2 * (inset + { wide: 28 * u, pane: 22, tall: 12, short: 14 }[form])) / u);
     if (this._later) { for (const f of this._later) f(); this._later = null; } else this.letters.repaint();
     this._settle();
     this._more();
@@ -669,9 +736,12 @@ export class UI {
   _device() {
     const touch = this.input.device === 'touch', riding = this.screen === 'ride';
     flag(this.root, 'touch', touch);
+    this.root.dataset.device = this.input.device;
     if (this.thumbs) this.thumbs.show(touch && riding);
     this._explain();
     this.rideHud?.coach.reword();
+    this.rideHud?.hands.label();
+    if (this.aside === 'moves') this.book.reword();
   }
 }
 
@@ -702,10 +772,11 @@ class Ride {
       return { el, a, b };
     }) }));
     this.coachBox = h('div', 'coach');
+    this.hands = new Hands(ui);
     this.el = h('div', '', { hidden: true }, h('div', 'hud',
       h('div', 'earn', this.score, this.pot, this.nowBox, this.past), h('div', 'gantry', this.zoneSign), this.map,
       h('div', 'motion', this.speedBoard, h('div', 'stake', this.level), this.ready),
-      ...this.nears.flatMap((n) => n.slots.map((s) => s.el)), this.coachBox));
+      ...this.nears.flatMap((n) => n.slots.map((s) => s.el)), this.hands.el, this.coachBox));
     this.coach = new Coach(ui, this.coachBox);
 
     const on = (name, fn) => ui.bus.on(name, (e) => { if (ui.screen === 'ride') fn.call(this, e || {}); });
@@ -723,7 +794,7 @@ class Ride {
     this.x = -99;
     this.nowBox.replaceChildren(); this.past.replaceChildren();
     for (const a of this.el.getAnimations({ subtree: true })) a.cancel();
-    this.coach.reset();
+    this.coach.reset(); this.hands.reset();
   }
 
   start(plan) {
@@ -754,6 +825,7 @@ class Ride {
     this.flight(R);
     this.age(dt);
     this.coach.update(R, dt);
+    this.hands.update(R, !!this.coach.now);
   }
 
   roll(score, dt) {
@@ -819,15 +891,19 @@ class Ride {
     else this.bad('Combo lost', total);
   }
 
-  crash({ what }) { this.bad(CRASH[what] || 'Crashed', this.lastLost && this.lastLost.age < 0.6 ? this.lastLost.total : 0); }
+  // `why` and `by` (radians, + past a good landing, - short of it) say what was wrong with a landing.
+  crash({ what, why, by = 0 }) {
+    const [title, advice] = CRASH[what === 'ground' && why ? (why === 'upside' ? (by > 0 ? 'over' : 'short') : why) : what] || ['Crashed'];
+    this.bad(title, this.lastLost && this.lastLost.age < 0.6 ? this.lastLost.total : 0, advice);
+  }
 
   // Over the line. Let the last trick have its moment first.
   finish({ time = 0 }) { this.finale = { wait: this.up ? 1 : 0.3, time }; }
 
-  bad(title, lost) {
-    const line = h('div', 'board line', h('span', '', lost ? `${num(lost)} points lost` : ''));
+  bad(title, lost, advice) {
+    const line = h('div', 'board line', h('span', '', lost ? `${num(lost)} points lost` : '')), help = advice && h('div', 'board line snow advice', h('p', '', ...this.ui.words(advice)));
     line.hidden = !lost;
-    this.post('red', [...this.cut(title, 'red'), line], 1.9, 0.8);
+    this.post('red', [...this.cut(title, 'red'), help, line].filter(Boolean), advice ? 3.2 : 1.9, 0.8);
     this.up.line = line;
   }
 
@@ -1017,15 +1093,15 @@ class Coach {
   }
 
   update(R, dt) {
-    const done = this.done, air = R.mode === 'air' ? R.air : null, touch = this.ui.input.device === 'touch';
+    const done = this.done, air = R.mode === 'air' ? R.air : null, touch = this.ui.input.device === 'touch', shown = !touch && this.ui.settings.keys !== false;
     if (air && !done.spin && (Math.abs(air.spin) > 2.6 || Math.abs(air.flip) > 2.6)) this.learn('spin');
     if (touch && !done.steer && Math.abs(R.edge || 0) > 0.4) this.learn('steer');
     let want = null;
-    if (air) { if (air.t + (air.eta || 0) > 0.7) want = !done.spin ? 'spin' : !done.grab ? 'grab' : null; }
+    if (air) { if (!shown && air.t + (air.eta || 0) > 0.7) want = !done.spin ? 'spin' : !done.grab ? 'grab' : null; }
     else if (R.mode === 'ground' && R.speed > 4) want = touch && !done.steer ? 'steer' : !done.jump ? 'jump' : !done.boost && R.boost > 0.35 && !R.boosting ? 'boost' : null;
     // Airs are short: leave a hint up long enough to read, even if the board is back on the snow.
     this.held -= dt;
-    if (want !== this.now && (this.held <= 0 || !this.now)) this.say(want);
+    if (want !== this.now && (this.held <= 0 || !this.now || (air && shown))) this.say(want);
   }
 
   say(lesson) {
@@ -1042,24 +1118,170 @@ class Coach {
   reword() { if (this.now) this.box.firstChild?.replaceChildren(...this.words(this.now)); }
 
   words(lesson) {
-    const { device, wasd } = this.ui.input, keys = (...k) => k.map(key);
-    const say = {
-      keyboard: {
-        jump: ['Hold', ...keys('Space'), 'then let go to jump'],
-        spin: wasd ? [...keys('A', 'D'), 'to spin', ...keys('W', 'S'), 'to flip'] : [...keys('left', 'right'), 'to spin', ...keys('up', 'down'), 'to flip'],
-        grab: ['Hold', ...(wasd ? keys('J', 'K', 'L', 'I') : keys('Z', 'X', 'C', 'V')), 'to grab the board'],
-        boost: ['Hold', ...keys('Shift'), 'to boost'],
-      },
-      gamepad: {
-        jump: ['Hold', ...keys('A'), 'then let go to jump'], spin: ['Push the left stick to spin and flip'],
-        grab: ['Hold', ...keys('X', 'Y', 'B', 'RB'), 'to grab the board'], boost: ['Hold', ...keys('RT'), 'to boost'],
-      },
-      touch: {
-        steer: ['Slide your left thumb to steer'], jump: ['Hold Jump, then let go'], spin: ['Slide your left thumb to spin and flip'],
-        grab: ['Hold Grab, slide to pick one'], boost: ['Hold Boost to go faster'],
-      },
-    }[device][lesson];
-    return (say || []).map((w) => (typeof w === 'string' ? h('span', '', w) : w));
+    const { device } = this.ui.input, text = {
+      steer: 'Slide your left thumb to steer', jump: device === 'touch' ? 'Hold {jump}, then let go' : 'Hold {jump}, then let go to jump', boost: 'Hold {boost} to go faster',
+      spin: { keyboard: '{left} {right} to spin, {up} {down} to flip', gamepad: 'Push the left stick to spin and flip', touch: 'Slide your left thumb to spin and flip' }[device],
+      grab: { keyboard: 'Hold {indy} {melon} {mute} {tail} to grab the board', gamepad: 'Hold {indy} {tail} {mute} {melon} to grab the board', touch: 'Hold Grab, slide to pick one' }[device],
+    }[lesson];
+    return this.ui.words(text).filter((w) => w !== ' ').map((w) => (typeof w === 'string' ? h('span', '', w.trim()) : w));
+  }
+}
+
+// ---- What the keys do right now -----------------------------------------------------------------------
+
+// Laid out the way the hands lie on the keys. Up in the air each key says what it does, a held one lights up, and between the hands
+// is the landing light: how it would go if the player let go of everything this instant. On the snow, a word on jump and boost.
+const HANDS = {
+  turns: [['left', 'Spin left'], ['up', 'Front flip'], ['down', 'Backflip'], ['right', 'Spin right']],
+  grabs: [['indy', 'Indy'], ['melon', 'Melon'], ['mute', 'Mute'], ['tail', 'Tail']],
+  rail: [['left right', 'Slide sideways'], ['up', 'On the nose'], ['down', 'On the tail'], ['jump', 'Jump off']],
+  snow: [['jump', 'Jump'], ['boost', 'Boost']],
+  fallen: [['jump', 'Get up']],
+};
+const BITS = ['left', 'right', 'up', 'down', 'jump', 'boost', 'indy', 'melon', 'mute', 'tail'], bit = (id) => 1 << BITS.indexOf(id);
+class Hands {
+  constructor(ui) {
+    this.ui = ui;
+    this.acts = [];
+    const set = (name) => HANDS[name].map(([ids, text]) => {
+      const caps = h('span'), word = new Text(text), el = h('div', 'board act', caps, h('b', '', word)), act = { el, caps, word, text, ids: ids.split(' '), mask: ids.split(' ').reduce((m, id) => m | bit(id), 0), on: false };
+      this.acts.push(act);
+      return act;
+    });
+    this.turns = set('turns'); this.grabs = set('grabs');
+    const rail = set('rail'), snow = set('snow'), fallen = set('fallen'), row = (name, acts) => h('div', name, ...acts.map((a) => a.el));
+    this.jump = snow[0];
+    this.left = h('div', 'side'); this.right = h('div', 'side');
+    this.go = h('span', '', 'Let go: '); this.lead = new Text('Landing'); this.word = new Text('');
+    this.light = h('div', 'light', h('div', 'lamps', ...Object.keys(LIGHTS).map((k) => lamp(k, true))), h('div', '', h('p', '', this.go, this.lead), h('div', 'let', this.word)));
+    this.el = h('div', 'hands', h('div', 'aloft', this.left, this.light, this.right), row('rail', rail), row('snow', snow), row('fallen', fallen));
+    this.reset();
+  }
+
+  reset() { this.show('none'); this.bits = -1; this.now = null; this.told = null; }
+
+  // `room` is the length of the bottom edge in sign units. The speed has the right end of it: beside it if that can be, else above.
+  place(form, u, room) {
+    const LONG = 756, SPEED = 232, STAKE = 26, beside = form === 'short' || (form === 'wide' && room - SPEED >= LONG), taken = beside ? SPEED : STAKE;
+    flag(this.el, 'above', !beside);
+    this.el.style.setProperty('--clear', beside && room - 2 * SPEED >= LONG ? '0px' : `${(taken * u).toFixed(1)}px`);
+    const size = u * (form === 'tall' ? 1 : Math.min(1, (room - taken) / LONG));
+    flag(this.el, 'small', size < 0.72);
+    this.el.style.setProperty('--u', `${size.toFixed(4)}px`);
+  }
+
+  // The caps, for whatever the player is holding. Grabs go under the left hand when the right one is on the arrow keys.
+  label() {
+    const { input } = this.ui, { device, wasd } = input, order = device === 'gamepad' ? [0, 3, 2, 1] : [0, 1, 2, 3];
+    this.device = device; this.wasd = wasd;
+    for (const a of this.acts) a.caps.replaceChildren(...a.ids.map((id) => this.ui.cap(id)));
+    const turns = this.turns.map((a) => a.el), grabs = order.map((i) => this.grabs[i].el), arrows = device === 'keyboard' && !wasd;
+    this.left.replaceChildren(...(arrows ? grabs : turns)); this.right.replaceChildren(...(arrows ? turns : grabs));
+  }
+
+  show(what) { if (this.what === what) return; this.what = what; this.el.dataset.show = what; this.ui.thumbs?.aloft(what === 'aloft'); }
+
+  update(R, hushed) {
+    const { input, settings } = this.ui, k = input.out, air = R.mode === 'air' ? R.air : null;
+    if (input.wasd !== this.wasd || input.device !== this.device) this.label();
+    let what = 'none';
+    if (settings.keys !== false) {
+      // In the air only with time to do something. Then it stays until the board is down.
+      if (air) what = this.what === 'aloft' || (air.free !== false && air.eta > 0.55) ? 'aloft' : 'none';
+      else if (R.mode === 'grind') what = 'rail';
+      else if (R.mode === 'crash') what = R.crash?.t > 0.9 && !hushed ? 'fallen' : 'none';
+      else if (R.mode === 'ground' && !hushed) what = 'snow';
+    }
+    this.show(what);
+
+    const bits = (k.steer < -0.3 ? 1 : 0) | (k.steer > 0.3 ? 2 : 0) | (k.pitch > 0.3 ? 4 : 0) | (k.pitch < -0.3 ? 8 : 0) | (k.jump ? 16 : 0) | (k.boost ? 32 : 0) | (k.grab ? bit(k.grab) : 0);
+    if (bits !== this.bits) {
+      this.bits = bits;
+      for (const a of this.acts) { const on = (bits & a.mask) !== 0; if (on !== a.on) flag(a.el, 'on', a.on = on); }
+      this.jump.word.data = bits & 16 ? 'Let go at the edge' : 'Jump';
+      this.ui.thumbs?.lit(bits);
+    }
+    if (what !== 'aloft') return;
+    const now = air.now || null, { half = 0, flips = 0 } = air.lands || {}, held = (bits & ~48) !== 0, told = (now !== 'crash') * (half * 16 + flips + 8) * 2 + held;
+    if (told !== this.told) {
+      this.told = told;
+      // What it would be: '360', 'backflip', 'flip + 360'. Nothing much yet, or nothing good, and it says whose landing this is.
+      const n = Math.abs(flips), flip = n > 1 ? `${n} flips` : half ? 'flip' : flips < 0 ? 'backflip' : 'front flip';
+      const what = now === 'crash' ? '' : [n && flip, half && half * 180].filter(Boolean).join(' + ');
+      this.go.hidden = !held || !what || (n && half);
+      this.lead.data = what || (held ? 'If you let go' : 'Landing');
+    }
+    if (now !== this.now) { this.now = now; this.light.dataset.now = now || 'none'; this.word.data = now ? LIGHTS[now].word : ''; }
+  }
+}
+
+// ---- The book of moves --------------------------------------------------------------------------------
+
+// A plate for every move, and beside them how the chosen one is done: acted out, with the controls lighting up as they are needed.
+class Book {
+  constructor(ui) {
+    this.ui = ui;
+    const plate = (m) => h('button', 'tile', { type: 'button', role: 'tab', value: m.id, onclick: () => { ui.sound('click'); this.show(m.id); }, onfocus: () => this.show(m.id) }, picture(tile(m.id)), h('span', '', m.tag || m.name));
+    this.plates = h('div', 'plates', { role: 'tablist', 'aria-label': 'Moves' }, ...MOVES.map(plate));
+    this.film = picture(`<svg viewBox="${SCENE}" aria-hidden="true"></svg>`);
+    this.hint = h('div', 'hint'); this.lamps = h('div', 'lamps', ...Object.keys(LIGHTS).map((k) => lamp(k)));
+    this.code = h('span', 'code'); this.name = h('span', 'let'); this.hard = h('span', 'hard');
+    this.steps = h('ul', 'steps'); this.note = h('p', 'tip'); this.worth = h('dl', 'worth');
+    const film = h('div', 'film', this.film, this.lamps, this.hint);
+    this.page = h('article', 'board how', { role: 'tabpanel' }, film, h('div', 'told', h('h3', '', this.code, this.name, this.hard), this.steps, this.note, this.worth));
+    // A thumb can also leaf through it.
+    let x = 0;
+    film.addEventListener('pointerdown', (e) => { x = e.clientX; });
+    film.addEventListener('pointerup', (e) => { const far = e.clientX - x; if (Math.abs(far) > 36) this.leaf(far < 0 ? 1 : -1); });
+  }
+
+  // Returns the plate to start from.
+  open(id = null) {
+    this.show(id || this.move?.id || MOVES[0].id, true);
+    this.running = performance.now();
+    const step = (now) => { if (!this.running) return; requestAnimationFrame(step); this.play(this.t + Math.min(0.05, (now - this.running) / 1000)); this.running = now; };
+    requestAnimationFrame(step);
+    return this.plate;
+  }
+  stop() { this.running = 0; }
+  // On a phone the plates are a strip: bring the chosen one to the middle.
+  centre(quick) {
+    const { plates, plate } = this;
+    if (plates.scrollWidth > plates.clientWidth) plates.scrollTo({ left: plate.offsetLeft - (plates.clientWidth - plate.offsetWidth) / 2, behavior: quick || calm.matches ? 'auto' : 'smooth' });
+  }
+  leaf(way) { const next = way > 0 ? this.plate.nextSibling : this.plate.previousSibling; if (next) { this.ui.sound('click'); this.show(next.value); } }
+
+  show(id, again) {
+    if (this.move?.id === id && !again) return;
+    const m = this.move = moveOf(id);
+    this.act = scene(id);
+    for (const b of this.plates.children) { const on = b.value === id; b.setAttribute('aria-selected', on); if (on) this.plate = b; }
+    this.centre();
+    this.code.innerHTML = codeSvg(m.grade); this.hard.textContent = GRADE[m.grade];
+    this.ui.letters.paint(this.name, m.name, () => (this.ui.form === 'tall' ? 236 : this.ui.form === 'pane' ? 290 : 420), () => ({ tall: 30, short: 27 })[this.ui.form] || 36, { max: 104 });
+    this.note.textContent = m.note;
+    this.worth.hidden = !m.worth;
+    this.worth.replaceChildren(...(m.worth || []).map(([what, points]) => h('div', '', h('dt', '', what), h('dd', '', ...(typeof points === 'number' ? [num(points)] : points[0] === '+' ? [h('span', '', '+'), points.slice(1)] : [points])))));
+    this.reword();
+    this.play(0);
+  }
+  reword() { if (this.move) this.steps.replaceChildren(...this.move.steps.map(([text]) => h('li', '', ...this.ui.words(text)))); this.held = null; }
+
+  // One moment of the picture, and with it the steps and controls that belong to that moment. The cut back to the start is a blink.
+  play(t) {
+    const { act, move } = this, still = calm.matches, end = act.long + 0.3;
+    if (t > end) t = 0;
+    this.t = t;
+    const at = still ? act.best : Math.min(t, act.long);
+    if (still && this.drawn === move) return;
+    this.drawn = move;
+    this.film.innerHTML = act.draw(at);
+    this.film.style.opacity = still ? 1 : clamp(Math.min(t / 0.14, (end - t) / 0.14), 0, 1).toFixed(2);
+    const held = act.keys.filter(([, a, b]) => at >= a && at < b).map(([k]) => k), name = held.join();
+    if (name !== this.held) { this.held = name; this.hint.replaceChildren(...held.map((k) => this.ui.cap(k))); }
+    if (name) { const [x, y] = act.at(at); this.hint.style.left = `${clamp(x + 27, 8, 288) / 3.2}%`; this.hint.style.top = `${y / 1.36}%`; }
+    this.lamps.dataset.now = act.light?.(at) || 'none';
+    move.steps.forEach(([, a, b], i) => flag(this.steps.children[i], 'on', !still && at >= a && at < b));
   }
 }
 
@@ -1072,7 +1294,10 @@ class Thumbs {
     this.state = { steer: 0, pitch: 0, jump: false, grab: null, boost: false };
     this.holds = new Map(); // pointer id -> 'stick' | 'jump' | 'grab' | 'boost'
     this.knob = h('i');
-    this.stick = h('div', 'stick', this.knob);
+    // In the air, what each way does stands round the stick.
+    const turn = (way) => picture(`<svg viewBox="0 0 20 20" role="img" aria-label="Spin ${way}"><path ${way === 'right' ? 'transform="matrix(-1 0 0 1 20 0)"' : ''} d="M15.8 13.6A6.8 6.8 0 1 0 6 4.6L4.4 2.8 3 9.3l6.5-.9-1.8-2A4.4 4.4 0 1 1 13.8 12z"/></svg>`);
+    this.ways = [['left', turn('left')], ['right', turn('right')], ['up', 'Front flip'], ['down', 'Backflip']].map(([way, text]) => h('b', `way ${way}`, text));
+    this.stick = h('div', 'stick', this.knob, ...this.ways);
     this.level = h('i');
     this.pads = {
       jump: h('div', 'pad jump', h('span', '', 'Jump')),
@@ -1118,8 +1343,9 @@ class Thumbs {
   }
 
   rest() {
+    const { form, width, height } = this.ui, [x, y] = form === 'short' ? [96, 98] : [Math.min(92, width - 287), 104]; // clear of Grab on the narrowest phones
     flag(this.stick, 'rest', true);
-    this.stick.style.transform = `translate(${this.ui.form === 'short' ? 96 : 92}px, ${this.ui.height - (this.ui.form === 'short' ? 76 : 104)}px)`;
+    this.stick.style.transform = `translate(${x}px, ${height - y}px)`;
     this.knob.style.transform = 'none';
   }
 
@@ -1180,5 +1406,7 @@ class Thumbs {
 
   fill(percent) { this.level.style.transform = SCALE_Y[percent]; flag(this.pads.boost, 'full', percent > 55); }
   ready() { if (!this.el.hidden) bump(this.pads.boost, 1.2); }
+  aloft(up) { flag(this.el, 'aloft', up); }
+  lit(bits) { this.ways.forEach((w, i) => flag(w, 'on', bits >> i & 1)); }
   hint(lesson) { for (const k in this.pads) flag(this.pads[k], 'hint', k === lesson); flag(this.stick, 'hint', lesson === 'steer' || lesson === 'spin'); }
 }

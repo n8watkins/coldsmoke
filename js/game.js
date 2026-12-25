@@ -6,6 +6,7 @@ import { buildWorld } from './world.js';
 import { View, compileAll } from './view.js';
 import { CONDITIONS } from './atmosphere.js';
 import { Forest } from './forest.js';
+import { Signs } from './signs.js';
 import { Props } from './props.js';
 import { Particles } from './particles.js';
 import { Trails } from './trails.js';
@@ -23,8 +24,10 @@ import { mountainName } from './hud.js';
 import { clamp, sat, smooth, damp, dot, norm, lerp } from './math.js';
 
 // Let the page draw between two steps of loading. A message comes back at once, where Safari rounds every timer in a framed page up to 30 ms.
-const bell = new MessageChannel(), breathe = () => new Promise((r) => { bell.port1.onmessage = r; bell.port2.postMessage(0); });
+const bell = new MessageChannel(), waiting = [];
+const breathe = () => new Promise((r) => { waiting.push(r); bell.port1.onmessage = () => waiting.shift()(); bell.port2.postMessage(0); });
 const LOST = 'The graphics driver stopped responding, so the run is closed for now. Reload to try again.';
+const ELSEWHERE = new Error('The player picked another level while this one was being raised.');
 const STILL = { steer: 0, pitch: 0, jump: false, grab: null, boost: false, pressed: new Set() }; // a player doing nothing
 const TIERS = {
   high: { region: 2048, pixels: 3.7e6 },
@@ -39,7 +42,7 @@ export function guessTier() {
   if (phone) return /apple gpu/i.test(r) || /adreno.*(7[3-9]\d|8\d\d)/i.test(r) ? 'medium' : 'low';
   // Safari calls every Mac's chip "Apple GPU", but only Apple's own can read this texture format.
   if (/apple gpu/i.test(r) && !gl.getExtension('WEBGL_compressed_texture_etc')) return 'medium';
-  if (/nvidia|geforce|rtx|gtx|radeon (rx|pro)|apple (m\d|gpu)|arc\W*(tm\W*)?[ab]\d{3}/i.test(r)) return 'high';
+  if (/nvidia|geforce|rtx|gtx|radeon (rx|pro)|apple (m\d|gpu)|arc\W*(tm\W*)?(pro\W*)?[ab]\d(?!.*or similar)/i.test(r)) return 'high'; // Firefox calls every Arc "A750, or similar"
   return 'medium';
 }
 
@@ -62,8 +65,8 @@ export class Governor {
   update(dt) {
     if (this.timed) {
       const gpu = this.read();
-      if (gpu > 0) { this.ms += (Math.min(gpu, 200) - this.ms) * 0.08; this.quiet = 0; } else if ((this.quiet = (this.quiet || 0) + Math.min(dt, 0.2)) > 4) this.timed = false; // a timer that never answers is no timer
-    } else if (dt < 0.037 && globalThis.navigator?.userActivation?.hasBeenActive === false) return false; // Safari holds a framed page at 30 Hz until it is first touched
+      if (gpu > 0) { this.ms += (Math.min(gpu, this.ms * 2.5, 200) - this.ms) * 0.08; this.quiet = 0; } else if ((this.quiet = (this.quiet || 0) + Math.min(dt, 0.2)) > 4) this.timed = false; // a timer that never answers is no timer
+    } else if (dt < 0.058 && /apple gpu/i.test(caps.renderer) && globalThis.navigator?.userActivation?.hasBeenActive === false) return false; // Safari holds a framed page at 30 Hz until it is first touched
     else { // a steady 60 Hz reads as 14.3 ms: fine, no headroom known. One long frame is a hiccup; only a second in a row counts in full.
       const d = Math.min(dt * 860, (this.last || dt) * 1290, this.ms * 2.5); this.last = dt; this.ms += (d - this.ms) * 0.05;
       if (this.probe && this.watch(dt * 860, dt)) return true;
@@ -127,7 +130,7 @@ export class Game {
     this.taps = [];
     this.still = matchMedia('(prefers-reduced-motion: reduce)'); // then: no shake, no motion blur, no slow motion
     addEventListener('resize', () => { this.sized = false; });
-    document.addEventListener('visibilitychange', () => { if (document.hidden && this.state === 'run') this.pause(); });
+    document.addEventListener('visibilitychange', () => { this.seen = performance.now(); if (document.hidden && this.state === 'run') this.pause(); });
   }
 
   save() { this.store.set('settings', this.settings); }
@@ -151,18 +154,26 @@ export class Game {
   }
 
   // ---- Loading ------------------------------------------------------------------------------------
-  // A device that cannot load the game gets one more try, with the lightest graphics.
+  // A device that cannot load the game gets one more try with the lightest graphics. One whose player only looked away for a
+  // moment gets the same again.
   async boot() {
     try { await this.load(); } catch (e) {
-      if (e.plain || !this.tier || this.tier === 'low' || this.query.has('q')) throw e;
-      console.warn(e); Object.assign(this.settings, { quality: 'auto', auto: 'low' }); this.save();
-      this.recanvas(); await this.load();
+      const away = this.dead && this.away;
+      if (e.plain || !(away || this.lighten('low'))) throw e;
+      console.warn(e); await this.watched(); this.recanvas(); await this.load();
     }
   }
+  // Step down to a lighter picture for good. False if there is none.
+  lighten(tier = this.tier === 'high' ? 'medium' : 'low') {
+    if (!this.tier || this.tier === 'low' || this.query.has('q')) return false;
+    Object.assign(this.settings, { quality: 'auto', auto: tier }); this.save(); return true;
+  }
+  async watched() { while (document.hidden) await new Promise((r) => document.addEventListener('visibilitychange', r, { once: true })); }
   // One step of loading. A lost graphics context turns every call into a silent nothing, so ask before and after.
   async step(p, label) {
     if (this.dead) throw new Error(LOST);
-    this.ui.loading(p, label); await breathe();
+    if (this.state !== 'title') this.ui.loading(p, label);
+    await breathe();
     if (this.dead) throw new Error(LOST);
   }
 
@@ -176,19 +187,18 @@ export class Game {
     this.canvas.addEventListener('webglcontextlost', () => this.dropped(), { signal: this.lost.signal });
     const quality = this.tier = this.query.get('q') || (this.settings.quality === 'auto' ? this.settings.auto || guessTier() : this.settings.quality);
     this.gov = new Governor(quality === 'low' ? 0.4 : 0.5);
-    caps.aniso = Math.min(caps.aniso, { low: 2, medium: 4 }[quality] || 8);
     const view = this.view = new View({ quality });
-    this.forest = new Forest({ quality }); this.props = new Props({ quality }); this.rider = new Rider({ quality }); this.rider.wear = this.settings.outfit;
+    this.forest = new Forest({ quality }); this.props = new Props({ quality }); this.signs = new Signs({ quality }); this.rider = new Rider({ quality }); this.rider.wear = this.settings.outfit;
     this.trails = new Trails({ quality }); this.particles = new Particles({ quality });
     this.regionP = makeRegionProgram(+this.query.get('res') || TIERS[quality].region);
     await compileAll((p) => say(0.03 + 0.30 * p, 'Lighting the lifts'));
     await say(0.34, 'Packing the snow'); view.init(); this.recolour = null; if (this.condition !== view.cond) view.setCondition(this.condition);
     await say(0.37, 'Growing trees'); await this.forest.bake(view.tex);
-    await say(0.42, 'Building the park'); await this.props.bake(view.tex);
+    await say(0.42, 'Building the park'); await this.props.bake(view.tex); this.signs.bake();
     await say(0.45, 'Waxing the board'); this.trails.bake(view.tex); this.particles.bake(view.tex); await this.rider.build((p) => say(0.45 + 0.1 * p, 'Waxing the board'));
-    view.casters.push(this.rider, this.forest, this.props); view.solids.push(this.rider, this.props, this.forest); view.clouds.push(this.particles);
+    view.casters.push(this.rider, this.forest, this.props, this.signs); view.solids.push(this.rider, this.signs, this.props, this.forest); view.clouds.push(this.particles);
     for (const off of this.taps) off(); this.taps.length = 0;
-    for (const b of [this.bus, this.demoBus]) this.particles.connect({ on: (name, fn) => this.taps.push(b.on(name, fn)) });
+    for (const b of [this.bus, this.demoBus]) { this.particles.connect({ on: (name, fn) => this.taps.push(b.on(name, fn)) }); this.taps.push(this.signs.connect(b)); }
     await this.climb(0.55);
     this.loaded = true; this.title();
     this.last = performance.now();
@@ -196,10 +206,12 @@ export class Game {
     requestAnimationFrame(step);
   }
 
+  // Is the chosen mountain the one that stands?
+  get ready() { return this.on === this.level && this.world?.plan.seed === this.seed; }
   // Raise the mountain of the chosen level.
   async climb(from = 0) {
-    const { view, level, seed } = this, say = (p, label) => this.step(from + (1 - from) * p, label);
-    this.busy = true; this.canvas.style.opacity = 0;
+    const { view, level, seed } = this, say = async (p, label) => { await this.step(from + (1 - from) * p, label); if (this.level !== level || this.seed !== seed) throw ELSEWHERE; };
+    this.busy = true; this.on = null; this.canvas.style.opacity = 0;
     await say(0.02, 'Raising the mountains');
     if (this.recolour) { view.setCondition(this.recolour); this.recolour = null; await breathe(); }
     const plan = planCourse(seed, level), region = generateRegion(plan, this.regionP.res, this.regionP);
@@ -207,25 +219,39 @@ export class Game {
     const field = await sculpt(plan, region, (p) => say(0.25 + 0.15 * p, 'Letting it snow'));
     const world = this.world = await buildWorld(plan, field, region, (p) => say(0.42 + 0.23 * p, 'Planting the forest'));
     await say(0.68, 'Finding the sun'); view.setWorld(plan, field, region, world.trees);
-    await say(0.85, 'Hanging the lifts'); this.forest.setWorld(world); await breathe(); this.props.setWorld(world);
+    await say(0.85, 'Hanging the lifts'); this.forest.setWorld(world); await breathe(); this.props.setWorld(world); await breathe(); this.signs.setWorld(world);
     await say(0.97, 'Opening the gate');
     this.ride = new Physics(world, this.bus); this.demo = new Physics(world, this.demoBus); this.pilot = new Autopilot(world, { seed });
     this.chase.setWorld(world); this.cinema.setWorld(world); this.trails.reset(); this.R = this.demo.state;
-    this.mountain = mountainName(seed); this.on = this.level;
+    this.mountain = mountainName(seed);
     if (!this.query.has('film')) await this.warm();
-    this.busy = false; this.canvas.style.opacity = '';
+    this.on = level; this.busy = false; this.canvas.style.opacity = '';
   }
-  // Draw a little of everything while nobody can see it. Many drivers build a pipeline only when it is first used, and would
-  // otherwise stop for that in the middle of a ride.
+  // The same behind a menu. Players change their minds: then drop it and raise the other one.
+  async raise() {
+    if (this.raising) return; // climb() notices by itself
+    this.raising = true;
+    try { while (!this.ready) await this.climb().catch((e) => { if (e !== ELSEWHERE) throw e; }); } catch (e) { return this.dead && this.away ? this.rebuild() : this.fail(e); } finally { this.raising = false; }
+    this.turn = 0; this.attract();
+    if (this.later) { this.later = false; return this.requality(); }
+    if (this.state === 'brief') { this.show(); if (this.eager) this.drop(); }
+  }
+  // Draw a little of everything while nobody can see it, in a tiny picture. Many drivers build a pipeline only when it is first
+  // used, and would otherwise stop for that in the middle of a ride.
   async warm() {
-    const { plan } = this.world, was = this.state, { kickers, rails, gap } = plan, deep = plan.treeIn.indexOf(Math.max(...plan.treeIn)) + D0;
-    this.state = 'title'; this.fit();
-    for (const d of [kickers[0]?.d - 45, rails[0]?.d - 20, deep + 40, gap?.d0 - 60].filter((x) => x > 0)) {
-      this.demo.start(); this.demo.respawn(d); this.fresh();
-      for (let i = 0; i < 2; i++) this.paint(this.advance(1 / 60, STILL));
+    const { world: { plan }, view, demo, trails, demoBus } = this, { kickers, rails, gap } = plan, deep = plan.treeIn.indexOf(Math.max(...plan.treeIn)) + D0;
+    view.resize(160, 90, 1); this.sized = false;
+    for (const d of [0, kickers[0]?.d - 45, rails[0]?.d - 20, deep + 40, gap?.d0 - 60].filter((x) => x >= 0)) {
+      demo.reset(); demo.start(); if (d) demo.respawn(d); this.fresh();
+      for (let i = 0; i < 3; i++) {
+        demo.step(STILL, 1 / 60); this.moved = 1 / 60;
+        if (i) { trails.splat(this.R.pos[0], this.R.pos[2], 1, 0.5, 1, 0, 0.5, 0.5, 1); demoBus.emit('land', { quality: 'clean', impact: 9, air: 2, height: 3 }); }
+        this.rider.update(this.R, 1 / 60, this.world); trails.update(this.R, 1 / 60, this.world); this.signs.update(this.R, 1 / 60); this.particles.update(this.R, 1 / 60, this.world, view);
+        this.paint(this.chase.update(this.R, 1 / 60));
+      }
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); // wait for the driver to have done it
       await breathe(); if (this.dead) throw new Error(LOST);
     }
-    this.state = was;
   }
 
   // ---- Screens ------------------------------------------------------------------------------------
@@ -238,35 +264,31 @@ export class Game {
     if (d) { this.demo.start(); this.demo.respawn(d); }
     this.fresh();
   }
-  fresh() { this.trails.reset(); this.particles.reset(); this.cinema.reset(); this.chase.reset(); this.dip = 1; }
+  fresh() { this.trails.reset(); this.particles.reset(); this.signs.reset(); this.cinema.reset(); this.chase.reset(); this.dip = 1; }
+  // Behind the menus somebody rides the mountain of the chosen level, as soon as it stands.
   title() {
-    if (this.state !== 'brief' || this.on !== this.level) { this.R = this.demo.state; this.turn = -1; this.attract(); }
-    this.state = 'title'; this.quiet();
-    this.ui.title({ levels: LEVELS.map((l) => this.card(l)), level: this.nextUp().id, settings: this.settings, ...this.sky() });
-    this.audio.setScene('title'); this.time = 1;
+    const was = this.state; this.state = 'title'; this.eager = false; this.quiet(); this.audio.setScene('title'); this.time = 1;
+    if (this.ready && was !== 'brief') { this.R = this.demo.state; this.turn = -1; this.attract(); }
+    this.show();
   }
-  sky() { return { conditions: CONDITIONS, condition: this.condition.id, mountain: this.mountain, seed: this.seed, best: this.best() }; }
-  quiet() { this.goals.stop(); this.lessons.stop(); }
   // What the level asks and what its run looks like. The mountain is raised while they read.
-  async brief(level = this.level) {
-    this.choose(level); this.quiet(); this.eager = false;
-    const ready = () => this.on === level && this.world.plan.seed === this.seed;
-    const show = () => this.ui.brief({ level: this.card(level), goals: this.card(level).goals, plan: ready() ? this.world.plan : null, ...this.sky(), mountain: mountainName(this.seed) });
-    const came = this.state; this.state = 'brief'; this.time = 1; this.audio.setScene('title'); show();
-    if (!ready()) {
-      try { await this.climb(); } catch (e) { return this.fail(e); }
-      if (this.bail) { this.bail = false; return this.title(); } // they went back while it loaded
-      show();
-    } else if (came !== 'title') this.R = this.demo.state;
-    else return;
-    this.turn = 0; this.attract();
-    if (this.eager) this.drop();
+  brief(level = this.level) {
+    const was = this.state; this.choose(level); this.state = 'brief'; this.eager = false; this.quiet(); this.audio.setScene('title'); this.time = 1;
+    this.show();
+    if (!this.ready) this.raise();
+    else if (was !== 'title' && was !== 'brief') { this.R = this.demo.state; this.turn = 0; this.attract(); }
   }
+  show() {
+    const { ui, level, seed, settings } = this, sky = { conditions: CONDITIONS, condition: this.condition.id, mountain: mountainName(seed), seed, best: this.best() };
+    if (this.state === 'title') ui.title({ levels: LEVELS.map((l) => this.card(l)), level: this.nextUp().id, settings, ...sky });
+    else { const card = this.card(level); ui.brief({ level: card, goals: card.goals, plan: this.ready ? this.world.plan : null, ...sky }); }
+  }
+  quiet() { this.goals.stop(); this.lessons.stop(); }
   drop() {
     const { ride, goals, lessons, level, world } = this;
     this.audio.unlock();
-    this.state = 'run'; this.R = ride.state; ride.reset(); this.pilot.reset(); this.replay.reset(); this.fresh();
-    goals.set(level.goals, this.entry().done, world.plan); lessons.set(world, level.lessons ? this.known : ['*']);
+    this.state = 'run'; this.R = ride.state; ride.reset(); this.pilot.reset(); this.replay.reset(); this.fresh(); this.forest.reset();
+    goals.set(level.goals, this.entry().done, world.plan); lessons.set(world, this.known);
     this.ui.ride(world.plan, { level: this.card(level), goals: goals.report() }); this.audio.setScene('run');
     goals.start(ride.state); lessons.start(); ride.start(); this.time = 1; this.over = 0;
   }
@@ -306,12 +328,9 @@ export class Game {
 
   async action(name, value) {
     this.audio.unlock();
-    if (this.busy) { // the mountain is being raised behind the briefing
-      if (this.state === 'brief' && name === 'start') this.eager = true;
-      if (this.state === 'brief' && name === 'quit') this.bail = true;
-      return;
-    }
-    if (name === 'start' || name === 'restart') this.drop();
+    if (this.busy && !this.raising && !['mute', 'volume', 'keys'].includes(name)) return; // the loading picture has no other buttons
+    if (name === 'start' && this.busy) this.eager = true; // drop in as soon as the mountain stands
+    else if (name === 'start' || name === 'restart') this.drop();
     else if (name === 'resume') this.resume();
     else if (name === 'quit') this.title();
     else if (name === 'level') this.brief(levelOf(value));
@@ -319,22 +338,26 @@ export class Game {
     else if (name === 'reroll') {
       this.settings.seed = 1 + Math.floor(Math.random() * 99998); this.save(); this.query.delete('seed');
       if (this.ui.brief) return this.brief(levelOf('free'));
-      this.choose(this.level); this.audio.setScene('title');
+      this.choose(this.level); this.audio.setScene('title'); this.state = 'boot';
       try { await this.climb(); this.title(); } catch (e) { this.fail(e); }
     } else if (name === 'condition') {
       const c = CONDITIONS.find((k) => k.id === value);
       if (c && c !== this.condition) { this.condition = c; this.recolour = c; this.settings.condition = c.id; this.save(); }
     } else if (name === 'outfit') { this.settings.outfit = value; this.rider.setOutfit(value); this.save();
-    } else if (name === 'quality') { if (value === 'auto') this.settings.auto = null; this.settings.quality = value; this.save(); this.requality(value); }
+    } else if (name === 'quality') {
+      if (value === 'auto' && this.settings.quality !== 'auto') this.settings.auto = null; // chosen afresh: look at the device again
+      this.settings.quality = value; this.save(); this.requality();
+    }
     else if (name === 'keys') { this.settings.keys = value; this.save(); }
     else if (name === 'mute') { this.settings.muted = value; this.audio.setMuted(value); this.save(); }
     else if (name === 'volume') { Object.assign(this.settings, value); this.audio.setVolume({ music: value.music, sfx: value.effects }); this.save(); }
   }
 
   // A different tier means different shaders and meshes, so the picture is rebuilt on a fresh canvas.
-  async requality(value) {
-    const tier = value === 'auto' ? this.settings.auto || guessTier() : value;
-    if (tier !== this.tier) await this.rebuild();
+  async requality() {
+    if (this.raising) { this.later = true; return; }
+    const { quality, auto } = this.settings;
+    if ((quality === 'auto' ? auto || guessTier() : quality) !== this.tier) await this.rebuild();
   }
   recanvas() {
     const old = this.canvas, fresh = old.cloneNode(false);
@@ -346,13 +369,14 @@ export class Game {
     this.recanvas();
     try { await this.boot(); } catch (e) { this.fail(e); }
   }
-  // Phones take the graphics away from pages in the background, and drivers restart. Once somebody is looking again, build it all
-  // afresh and go back to the menu, but not for ever.
+  // Phones take the graphics away from pages in the background, and drivers restart. Once somebody is looking, build it all afresh
+  // and go back to the menu. If it went before their eyes the picture may have been too much for it, so take a lighter one.
   async dropped() {
+    this.away = document.hidden || performance.now() - (this.seen ?? -1e9) < 3000;
     if (this.busy) { this.dead = true; return; } // still loading: step() notices
-    this.busy = true;
-    while (document.hidden) await new Promise((r) => document.addEventListener('visibilitychange', r, { once: true }));
+    this.busy = true; await this.watched();
     if ((this.losses = (this.losses || 0) + 1) > 3) return this.fail(Object.assign(new Error(LOST), { plain: true }));
+    if (!this.away) this.lighten();
     await this.rebuild();
   }
   fail(e) {
@@ -396,9 +420,7 @@ export class Game {
       this.gov.begin(); this.paint(cam); this.gov.end();
       this.ui.update(this.R, this.state === 'pause' ? 0 : dt);
       // Still too slow at the lowest resolution: step down a tier, but only behind the menu, never mid-run.
-      if (this.gov.stuck > 3 && (this.state === 'title' || this.state === 'brief') && this.settings.quality === 'auto' && !this.query.has('q') && this.tier !== 'low') {
-        this.settings.auto = this.tier === 'high' ? 'medium' : 'low'; this.save(); this.requality('auto');
-      }
+      if (this.gov.stuck > 3 && (this.state === 'title' || this.state === 'brief') && this.settings.quality === 'auto' && this.lighten()) this.requality();
     } catch (e) { this.fail(e); }
   }
 
@@ -431,7 +453,7 @@ export class Game {
         if (!this.over) this.replay.update(R, t); else if ((this.over += dt) > 3.6) { this.results(); }
       }
       this.rider.update(this.R, t, this.world);
-      this.trails.update(this.R, t, this.world);
+      this.trails.update(this.R, t, this.world); this.signs.update(this.R, t);
     }
 
     R = this.R;

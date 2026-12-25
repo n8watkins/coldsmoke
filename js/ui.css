@@ -108,12 +108,36 @@ button.small { flex: 0 0 auto; }
 .keys p { grid-column: 1 / -1; color: var(--frost); padding-top: .1em; }
 kbd { display: inline-flex; align-items: center; justify-content: center; min-width: 1.75em; height: 1.65em; padding: .14em .5em 0; background: var(--snow); color: var(--ink); font: 700 .92em / 1 var(--text); white-space: nowrap; }
 kbd svg { width: .72em; height: .72em; margin: -.14em -.1em 0; fill: currentColor; }
+.board.snow kbd { background: var(--ink); color: var(--snow); }
+/* Buttons on a pad are round. So are the ones under a thumb, in the colours they have there. */
+kbd.round { min-width: 1.65em; border-radius: 9em; }
+kbd.thumb { padding-inline: .8em; border-radius: 9em; gap: .35em; }
+.cs kbd.thumb.jump { background: var(--yellow); color: var(--ink); }
+/* A stick that is pushed one way. */
+.cs kbd.stick-cap { min-width: 0; height: auto; padding: 0; background: none; }
+.stick-cap svg { width: 1.75em; height: 1.75em; margin: 0; }
+.stick-cap circle { fill: var(--snow); }
+.stick-cap circle + circle { fill: var(--ink); }
+.stick-cap path { fill: var(--yellow); }
+.board.snow .stick-cap circle { fill: var(--ink); }
+.board.snow .stick-cap circle + circle { fill: var(--snow); }
+.board.snow .stick-cap path { fill: var(--ink); }
+
+/* The landing light. All four lamps are there, one is lit. */
+.lamps { position: relative; width: calc(34 * var(--u)); height: calc(34 * var(--u)); flex: none; }
+.lamps .lamp { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; }
+[data-now="perfect"] [data-lamp="perfect"], [data-now="clean"] [data-lamp="clean"], [data-now="sketchy"] [data-lamp="sketchy"], [data-now="crash"] [data-lamp="crash"] { opacity: 1; }
 
 .option { display: grid; gap: calc(8 * var(--u)); padding: calc(13 * var(--u)) calc(20 * var(--u)) calc(15 * var(--u)); }
 .option p { color: var(--frost); font-size: max(12px, 15 * var(--u)); line-height: 1.2; padding-top: .1em; }
 .option > div:first-child { display: flex; justify-content: space-between; gap: calc(10 * var(--u)); }
 .option span { color: var(--frost); }
 .option.flat { grid-template-columns: 1fr 1fr; align-items: center; }
+.option.loud { grid-template-columns: auto 1fr auto 1fr; align-items: center; gap: calc(12 * var(--u)); }
+.option.loud > div { padding-top: .1em; }
+.learn { display: flex; justify-content: space-between; align-items: center; gap: calc(12 * var(--u)); }
+.learn kbd { margin-block: -.3em; }
+.cs:not([data-device="keyboard"]) .learn kbd { display: none; }
 .choices { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: calc(3 * var(--u)); }
 .choices button { background: var(--spruce-lit); padding: calc(9 * var(--u)) 0 calc(6 * var(--u)); text-align: center; font-size: calc(16 * var(--u)); line-height: 1.2; position: relative; }
 .choices button:hover { background: #276b56; }
@@ -127,6 +151,42 @@ kbd svg { width: .72em; height: .72em; margin: -.14em -.1em 0; fill: currentColo
 .slide::-webkit-slider-thumb { -webkit-appearance: none; width: calc(12 * var(--u)); height: calc(24 * var(--u)); min-height: 24px; background: var(--snow); border: 0; border-radius: 0; }
 .slide::-moz-range-thumb { width: calc(12 * var(--u)); height: calc(24 * var(--u)); background: var(--snow); border: 0; border-radius: 0; }
 .slide::-moz-range-track { background: none; }
+
+/* Moves: a plate for each, and a big board that acts out the chosen one. This sheet has the whole page to itself. */
+.sign[data-full] { width: auto; right: calc(var(--r) + 24 * var(--u)); }
+.sheet.book { display: grid; grid-template: auto auto auto 1fr / calc(440 * var(--u)) minmax(0, 1fr); gap: calc(13 * var(--u)) calc(46 * var(--u)); }
+.book > .gap { display: none; }
+.book > .how { grid-area: 1 / 2 / -1 / 3; }
+.plates { position: relative; display: grid; grid-template-columns: repeat(4, 1fr); gap: calc(4 * var(--u)); }
+.plates .tile svg { height: auto; aspect-ratio: 3 / 2; }
+.plates .tile span { padding: calc(7 * var(--u)) calc(7 * var(--u)) calc(4 * var(--u)); font-size: max(11.5px, 14.5 * var(--u)); }
+.tile[aria-selected="true"] span { background: var(--yellow); color: var(--ink); }
+.how { padding: 0; display: flex; flex-direction: column; min-height: 0; align-self: start; max-height: 100%; }
+.film { position: relative; flex: none; overflow: hidden; background: #8fb7dc; pointer-events: auto; touch-action: pan-y; }
+.film > svg { width: 100%; height: auto; aspect-ratio: 320 / 136; }
+.film > .lamps { position: absolute; top: calc(14 * var(--u)); right: calc(14 * var(--u)); width: calc(58 * var(--u)); height: calc(58 * var(--u)); }
+.hint { position: absolute; display: flex; gap: calc(4 * var(--u)); transform: translateY(-50%); font-size: calc(23 * var(--u)); }
+.cs .hint kbd:not(.stick-cap) { background: var(--yellow); outline: calc(3 * var(--u)) solid var(--ink); }
+.hint .stick-cap circle { fill: var(--ink); }
+.hint .stick-cap circle + circle { fill: var(--yellow); }
+.hint .stick-cap path { fill: var(--ink); }
+.told { min-height: 0; overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: none; pointer-events: auto; touch-action: pan-y; padding: calc(13 * var(--u)) calc(22 * var(--u)) calc(16 * var(--u)); display: grid; align-content: start; gap: calc(9 * var(--u)); font-size: max(13px, 18 * var(--u)); line-height: 1.3; }
+.told h3 { display: flex; align-items: center; gap: calc(12 * var(--u)); }
+.hard { margin-left: auto; font-weight: 600; font-size: max(12px, 16 * var(--u)); color: var(--frost); padding-top: .2em; }
+.told .code { background: var(--snow); padding: calc(5 * var(--u)); }
+.told .code svg { height: calc(26 * var(--u)); width: auto; }
+.steps { list-style: none; display: grid; gap: calc(3 * var(--u)); }
+.steps li { padding: calc(6 * var(--u)) calc(14 * var(--u)) calc(3 * var(--u)); background: var(--spruce-lit); line-height: 1.5; }
+.steps li[data-on] { background: var(--yellow); color: var(--ink); }
+.steps kbd { height: 1.5em; margin: -.2em .1em; vertical-align: baseline; }
+.steps .stick-cap { vertical-align: middle; }
+.steps .lamp { display: inline-block; width: 1.45em; height: 1.45em; vertical-align: -.36em; }
+.tip { color: var(--frost); text-wrap: pretty; }
+.worth { display: flex; flex-wrap: wrap; gap: calc(3 * var(--u)); }
+.worth > div { flex: 1 1 auto; padding: calc(9 * var(--u)) calc(14 * var(--u)) calc(6 * var(--u)); background: var(--ink); }
+.worth dt { color: var(--frost); font-size: max(12px, 15 * var(--u)); line-height: 1.2; white-space: nowrap; }
+.worth dd { font: 800 calc(24 * var(--u)) / 1.2 var(--display); font-stretch: 84%; font-variant-numeric: tabular-nums; }
+.worth dd span { font: 700 1em / 1 var(--text); } /* the display face has a very small plus */
 
 /* A failed shader brings its whole log along: that scrolls on its board, so the button stays in reach. */
 .trouble > div.board { flex: 0 1 auto; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; touch-action: pan-y; overflow-wrap: anywhere;
@@ -213,6 +273,37 @@ kbd svg { width: .72em; height: .72em; margin: -.14em -.1em 0; fill: currentColo
 .coach .board { display: flex; align-items: center; flex-wrap: wrap; justify-content: center; gap: calc(5 * var(--u)) calc(7 * var(--u)); padding: calc(13 * var(--u)) calc(20 * var(--u)) calc(10 * var(--u)); font-size: calc(21 * var(--u)); line-height: 1.2; }
 .coach .board > span { padding-top: .1em; white-space: nowrap; }
 
+/* What to do about it, while tumbling. */
+.callout .advice p { text-wrap: balance; }
+.callout .advice:has(kbd) p { line-height: 1.6; }
+.callout .advice kbd { height: 1.45em; min-width: 1.6em; margin-block: -.3em; }
+
+/* What the keys do right now: the two hands along the bottom edge and, between them, the light for the landing. hud.js decides on
+   the unit and on how much room to leave for the speed. */
+.hands { position: absolute; left: 0; right: var(--clear, 0px); bottom: 0; display: grid; justify-items: center; align-items: end; }
+.hands[data-above] { bottom: calc(76 * var(--u)); }
+.hands > * { grid-area: 1 / 1; display: flex; gap: calc(3 * var(--u)); opacity: 0; transform: translateY(calc(12 * var(--u))); transition: opacity .12s linear, transform .16s cubic-bezier(.2, .7, .3, 1); }
+.hands[data-show="aloft"] > .aloft, .hands[data-show="rail"] > .rail, .hands[data-show="snow"] > .snow, .hands[data-show="fallen"] > .fallen { opacity: 1; transform: none; }
+.side { display: flex; gap: calc(3 * var(--u)); }
+.act { display: grid; justify-items: center; align-content: center; gap: calc(4 * var(--u)); min-width: calc(69 * var(--u)); padding: calc(6 * var(--u)) calc(5 * var(--u)) calc(3 * var(--u)); font-size: max(11px, 13.5 * var(--u)); line-height: 1.2; white-space: nowrap; }
+.act > span { display: flex; gap: calc(3 * var(--u)); }
+.act b { font-weight: 700; }
+.act[data-on] { background: var(--yellow); color: var(--ink); }
+.act[data-on] .stick-cap path { fill: var(--snow); }
+.hands > :not(.aloft) > .act { grid-auto-flow: column; align-items: center; min-width: 0; gap: calc(7 * var(--u)); padding: calc(5 * var(--u)) calc(11 * var(--u)) calc(5 * var(--u)) calc(6 * var(--u)); }
+.hands > :not(.aloft) b { padding-top: .14em; }
+.aloft { align-items: flex-end; }
+.light { display: flex; align-items: center; gap: calc(10 * var(--u)); width: calc(176 * var(--u)); height: calc(60 * var(--u)); padding: 0 calc(8 * var(--u)) 0 calc(10 * var(--u)); color: #fff; }
+.light .lamps { width: calc(40 * var(--u)); height: calc(40 * var(--u)); }
+.light p { font-size: max(10.5px, 12.5 * var(--u)); line-height: 1.1; white-space: pre; }
+.light p::first-letter { text-transform: uppercase; }
+.hands[data-small] .light p span { display: none; }
+.light .let { font-size: calc(26 * var(--u)); font-stretch: 78%; padding-top: .04em; }
+.light[data-now="none"] { display: none; }
+.light[data-now="perfect"], .light[data-now="clean"] { background: #1c8a48; }
+.light[data-now="sketchy"] { background: var(--yellow); color: var(--ink); }
+.light[data-now="crash"] { background: var(--red); }
+
 /* Belongs to no screen, so it hangs over all of them. */
 .note { position: absolute; left: 0; right: 0; top: calc(var(--t) + 78 * var(--u)); display: flex; justify-content: center; }
 .note .board { opacity: 0; padding: calc(9 * var(--u)) calc(16 * var(--u)) calc(6 * var(--u)); }
@@ -247,6 +338,28 @@ kbd svg { width: .72em; height: .72em; margin: -.14em -.1em 0; fill: currentColo
 .grabs [data-pick] { background: var(--yellow); color: var(--ink); }
 .halt { position: absolute; top: var(--t); right: var(--r); width: 44px; height: 44px; background: var(--spruce); display: grid; place-items: center; }
 .halt::before { content: ''; width: 16px; height: 18px; border: solid var(--snow); border-width: 0 6px; }
+
+/* In the air, what the thumb does stands round the stick, and Grab is the button that matters. */
+.way { position: absolute; padding: 6px 9px 3px; background: var(--spruce); font: 700 14px/1.2 var(--text); white-space: nowrap; opacity: 0; transition: opacity .12s linear; }
+.way.up { left: 50%; bottom: calc(100% + 5px); transform: translateX(-50%); }
+.way.down { left: 50%; top: calc(100% + 5px); transform: translateX(-50%); }
+.way.left, .way.right { top: 50%; width: 28px; height: 28px; padding: 4px; transform: translateY(-50%); } /* these two sit on the ring */
+.way.left { left: -11px; }
+.way.right { right: -11px; }
+.way svg { fill: currentColor; }
+.way[data-on] { background: var(--yellow); color: var(--ink); }
+.touch[data-aloft] .way { opacity: 1; }
+.touch[data-aloft] .stick { opacity: 1; }
+.touch[data-aloft] .pad.grab { outline: 4px solid var(--yellow); outline-offset: 2px; }
+.touch[data-aloft] .pad.jump { opacity: .35; }
+.cs[data-touch] :is(.side, .hands > .snow, .hands > .rail) { display: none; }
+.cs[data-touch] .hands { right: 0; bottom: 0; }
+/* Beside the thumbs, the light keeps a size of its own too. */
+.cs[data-touch] .light { width: max(160px, 176 * var(--u)); height: max(52px, 60 * var(--u)); gap: 8px; padding: 0 5px 0 9px; }
+.cs[data-touch] .light .lamps { width: max(36px, 40 * var(--u)); height: max(36px, 40 * var(--u)); }
+.cs[data-touch] .light p { font-size: max(11.5px, 12.5 * var(--u)); }
+.cs[data-touch] .light .let { font-size: max(23px, 26 * var(--u)); }
+.cs[data-touch] .light p span { display: inline; }
 
 /* With thumbs on the bottom corners, everything else moves up: speed under the map, coaching above the hands. */
 .cs[data-touch] { --aside: 50px; }
@@ -294,8 +407,10 @@ kbd svg { width: .72em; height: .72em; margin: -.14em -.1em 0; fill: currentColo
 
 /* The wordmark stays at the top, everything to press goes along the bottom in two columns, the mountain has the middle. */
 .cs[data-form="pane"] .sign { left: var(--l); right: var(--r); width: auto; }
-.cs[data-form="pane"] .sheet:not(.trouble) { display: grid; grid-template: auto auto 1fr repeat(3, auto) calc(36 * var(--u)) / repeat(2, minmax(0, 1fr)); column-gap: calc(12 * var(--u)); }
+.cs[data-form="pane"] .sheet:not(.trouble, .book) { display: grid; grid-template: auto auto 1fr repeat(3, auto) calc(36 * var(--u)) / repeat(2, minmax(0, 1fr)); column-gap: calc(12 * var(--u)); }
 .cs[data-form="pane"] .sheet:not(.trouble) > .gap { display: none; }
+.cs[data-form="pane"] .sheet.book { grid-template-columns: calc(290 * var(--u)) minmax(0, 1fr); column-gap: calc(12 * var(--u)); }
+.cs[data-form="pane"] .plates { grid-template-columns: repeat(3, 1fr); }
 .cs[data-form="pane"] .go { margin-right: 0; }
 .cs[data-form="pane"] .mark { grid-area: 1 / 1; }
 .cs[data-form="pane"] .step { grid-area: 2 / 1; }
@@ -305,15 +420,15 @@ kbd svg { width: .72em; height: .72em; margin: -.14em -.1em 0; fill: currentColo
 .cs[data-form="pane"] .more { grid-area: 7 / 1; }
 .cs[data-form="pane"] .front .go { grid-area: 4 / 2 / 6 / 3; }
 .cs[data-form="pane"] .front .keys { grid-area: 6 / 2 / 8 / 3; }
-.cs[data-form="pane"] .halted .go { grid-area: 6 / 1; align-self: end; }
+.cs[data-form="pane"] .halted .go { grid-area: 5 / 1; align-self: end; }
+.cs[data-form="pane"] .halted .learn { grid-area: 6 / 1; }
 .cs[data-form="pane"] .halted .keys { grid-area: 4 / 2 / 8 / 3; }
-/* Two columns. The first of these is a gap, so the outfits are the second. */
-.cs[data-form="pane"] .tuning .option:nth-of-type(2) { grid-area: 4 / 1; }
-.cs[data-form="pane"] .tuning .option:nth-of-type(3) { grid-area: 5 / 1; }
-.cs[data-form="pane"] .tuning .option:nth-of-type(4) { grid-area: 4 / 2; }
-.cs[data-form="pane"] .tuning .option:nth-of-type(5) { grid-area: 5 / 2; }
-.cs[data-form="pane"] .tuning .option:nth-of-type(6) { grid-area: 6 / 2 / 8 / 3; align-self: start; }
-.cs[data-form="pane"] .tuning .go { grid-area: 6 / 1 / 8 / 2; }
+.cs[data-form="pane"] .tuning .wear { grid-area: 4 / 1; }
+.cs[data-form="pane"] .tuning .picture { grid-area: 5 / 1; }
+.cs[data-form="pane"] .tuning .loud { grid-area: 4 / 2; }
+.cs[data-form="pane"] .tuning .hear { grid-area: 5 / 2; }
+.cs[data-form="pane"] .tuning .help { grid-area: 6 / 2; }
+.cs[data-form="pane"] .tuning .go { grid-area: 6 / 1 / 8 / 2; align-self: start; }
 .cs[data-form="pane"] .trouble { right: 50%; }
 .cs[data-form="pane"] .coach { bottom: calc(76 * var(--u)); }
 .cs[data-form="pane"] .results { grid-template: 1fr auto auto / repeat(2, minmax(0, 1fr)); grid-template-areas: "head tally" "head tally" "foot tally"; padding: var(--t) var(--r) var(--b) var(--l); column-gap: calc(12 * var(--u)); }
@@ -345,12 +460,42 @@ kbd svg { width: .72em; height: .72em; margin: -.14em -.1em 0; fill: currentColo
 .cs[data-form="tall"] .near b { display: none; }
 .cs[data-form="tall"] .coach { bottom: calc(76 * var(--u)); padding: 0 calc(26 * var(--u)); }
 .cs[data-form="tall"][data-touch] .coach { bottom: auto; top: 46%; padding: 0; }
+/* The light on top, a hand to a row. */
+.cs[data-form="tall"] .aloft { flex-wrap: wrap; justify-content: center; width: 100%; }
+.cs[data-form="tall"] .light { order: -1; }
+.cs[data-form="tall"] .side { width: 100%; }
+.cs[data-form="tall"] .side .act { flex: 1; }
+.cs[data-form="tall"] .rail { flex-wrap: wrap; justify-content: center; }
+/* There is only room for all that where the speed is, and nobody looks at the speed in the air. */
+.cs[data-form="tall"]:not([data-touch]) .aloft { margin-bottom: calc(-76 * var(--u)); }
+.cs[data-form="tall"]:not([data-touch]) .hud:has(.hands[data-show="aloft"]) .speed { opacity: 0; }
+/* With thumbs on both corners it fits between the stick and Boost. */
+.cs[data-form="tall"][data-touch] .hands { bottom: calc(env(safe-area-inset-bottom, 0px) + 130px - var(--b)); right: 92px; justify-items: end; }
+.cs[data-form="tall"][data-touch] .aloft { width: auto; }
+.cs[data-form="tall"][data-touch] .light { width: clamp(137px, 100vw - 242px, 170px); height: 47px; gap: 6px; padding: 0 3px 0 8px; }
+.cs[data-form="tall"][data-touch] .light .lamps { width: 32px; height: 32px; }
+.cs[data-form="tall"][data-touch] .light p { font-size: 10.5px; }
+.cs[data-form="tall"][data-touch] .light .let { font-size: 21px; }
+.cs[data-form="tall"] .sheet.book { display: flex; gap: calc(4 * var(--u)); }
+.cs[data-form="tall"] .book > .mark { margin-bottom: 0; }
+.cs[data-form="tall"] .book > .how { order: 1; flex: 0 1 auto; align-self: stretch; margin-bottom: auto; }
+.cs[data-form="tall"] .book > .plates { order: 2; margin: 0 calc(-1 * var(--edge)); padding: 0 var(--edge); grid-template: auto auto / none; grid-auto-flow: column; grid-auto-columns: calc(96 * var(--u)); overflow: auto hidden; overscroll-behavior: contain; scrollbar-width: none; pointer-events: auto; touch-action: pan-x; }
+.cs[data-form="tall"] .book > .go { order: 3; }
+.cs[data-form="tall"] .told { padding: calc(12 * var(--u)) calc(14 * var(--u)) calc(14 * var(--u)); gap: calc(9 * var(--u)); }
+.cs[data-form="tall"] .worth { flex-wrap: nowrap; }
+.cs[data-form="tall"] .worth > div { flex: 1 1 0; padding-inline: calc(10 * var(--u)) calc(4 * var(--u)); display: flex; flex-direction: column; justify-content: space-between; }
+.cs[data-form="tall"] .worth dt { white-space: normal; font-size: max(11.5px, 13.5 * var(--u)); }
+.cs[data-form="tall"] .worth dd { font-size: calc(22 * var(--u)); }
 .cs[data-form="tall"] .results { grid-template: "head" auto "tally" 1fr "foot" auto / 1fr; padding: var(--t) var(--r) var(--b) var(--l); row-gap: calc(4 * var(--u)); }
 .cs[data-form="tall"] .foot { padding-top: calc(4 * var(--u)); gap: calc(4 * var(--u)); }
 .cs[data-form="tall"] .tally, .cs[data-form="short"] .tally { overflow-y: auto; overscroll-behavior: contain; pointer-events: auto; touch-action: pan-y; scrollbar-width: none; }
 .cs[data-form="tall"] .tricks, .cs[data-form="short"] .tricks { flex: none; overflow: visible; }
 
-@media (max-height: 740px) { .cs[data-form="tall"] .photo img, .cs[data-form="tall"] .photo canvas { aspect-ratio: 21 / 9; } }
+@media (max-height: 740px) {
+  .cs[data-form="tall"] .photo img, .cs[data-form="tall"] .photo canvas { aspect-ratio: 21 / 9; }
+  .cs[data-form="tall"] .book > .plates { grid-template-rows: auto; }
+  .cs[data-form="tall"] .book > .mark { display: none; }
+}
 
 /* ---- Short: a phone on its side ---------------------------------------------------------------- */
 
@@ -367,6 +512,28 @@ kbd svg { width: .72em; height: .72em; margin: -.14em -.1em 0; fill: currentColo
 .cs[data-form="short"] .option p { grid-column: 2; }
 .cs[data-form="short"] .option span { display: none; }
 .cs[data-form="short"] .choices svg { height: calc(27 * var(--u)); }
+.cs[data-form="short"] .option.loud { grid-template-columns: calc(84 * var(--u)) 1fr auto 1fr; }
+.cs[data-form="short"] .sheet.book { grid-template-columns: calc(420 * var(--u)) minmax(0, 1fr); gap: calc(8 * var(--u)) calc(14 * var(--u)); }
+.cs[data-form="short"] .sheet.book > * { width: auto; }
+.cs[data-form="short"] .book > .go { margin: 0; }
+.cs[data-form="short"] .plates .tile svg { height: calc(46 * var(--u)); aspect-ratio: auto; }
+.cs[data-form="short"] .plates .tile span { padding-block: calc(5 * var(--u)) calc(2 * var(--u)); }
+/* What it is worth stands beside the picture, the steps have the width below. */
+.cs[data-form="short"] .how { align-self: stretch; display: grid; align-content: start; grid-template: "film worth" auto "head head" auto "steps steps" auto "tip tip" 1fr / 73% 1fr; overflow: hidden auto; scrollbar-width: none; pointer-events: auto; touch-action: pan-y; font-size: max(13px, 16.5 * var(--u)); line-height: 1.3; }
+.cs[data-form="short"] .told { display: contents; }
+.cs[data-form="short"] .film { grid-area: film; }
+.cs[data-form="short"] .told h3 { grid-area: head; padding: calc(8 * var(--u)) calc(16 * var(--u)) calc(6 * var(--u)); }
+.cs[data-form="short"] .told .code { padding: calc(4 * var(--u)); }
+.cs[data-form="short"] .told .code svg { height: calc(20 * var(--u)); }
+.cs[data-form="short"] .steps { grid-area: steps; padding: 0 calc(16 * var(--u)); gap: calc(2 * var(--u)); }
+.cs[data-form="short"] .steps li { padding: calc(3 * var(--u)) calc(12 * var(--u)) calc(1 * var(--u)); }
+.cs[data-form="short"] .tip { grid-area: tip; padding: calc(6 * var(--u)) calc(16 * var(--u)) calc(8 * var(--u)); }
+.cs[data-form="short"] .worth { grid-area: worth; flex-direction: column; flex-wrap: nowrap; gap: calc(2 * var(--u)); background: var(--ink); }
+.cs[data-form="short"] .worth > div { flex: 1 1 0; display: flex; align-items: center; justify-content: space-between; gap: calc(8 * var(--u)); padding: calc(3 * var(--u)) calc(12 * var(--u)) calc(1 * var(--u)); border-bottom: 1px solid var(--spruce); }
+.cs[data-form="short"] .worth dt { white-space: normal; line-height: 1.1; }
+.cs[data-form="short"] .worth dd { font-size: calc(21 * var(--u)); }
+.cs[data-form="short"] .how:has(.worth[hidden]) { grid-template: "film" auto "head" auto "steps" auto "tip" 1fr / 1fr; }
+.cs[data-form="short"] .act { font-size: max(9.5px, 13.5 * var(--u)); }
 .cs[data-form="short"] .callout .line { font-size: calc(17 * var(--u)); padding-block: calc(7 * var(--u)) calc(5 * var(--u)); }
 .cs[data-form="short"] .now:not(:empty) + .past { display: none; }
 .cs[data-form="short"] .photo img, .cs[data-form="short"] .photo canvas { aspect-ratio: 21 / 9; }

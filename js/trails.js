@@ -202,7 +202,8 @@ export class Trails {
     this.splat(R.pos[0] + (r(2) - 0.5) * 0.7, R.pos[2] + (r(3) - 0.5) * 0.7, 0.24 + 0.36 * r(4), 0.16 + 0.16 * r(5), Math.cos(a), Math.sin(a), soft * (0.45 + 0.55 * r(6)), soft * (0.5 + 0.5 * k), 0.4 * k);
   }
 
-  // Overlaps keep the deeper cut and the higher rim instead of adding up.
+  // Overlaps keep the deeper cut and the higher rim instead of adding up. Runs between frames, where depth test and culling are off,
+  // and leaves them off: asking the driver for the old state would stall some browsers.
   flush() {
     if (!this.ribs && !this.spls) return;
     gl.viewport(0, 0, N, N); gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.blendEquation(gl.MAX);

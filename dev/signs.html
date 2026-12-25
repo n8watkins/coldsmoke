@@ -1,0 +1,121 @@
+<!DOCTYPE html><meta charset="utf-8"><title>Signs preview</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anybody:wdth,wght@50..150,800&display=swap">
+<style>html,body{margin:0;height:100%;background:#000;overflow:hidden}#c{width:100%;height:100%;display:block}</style>
+<canvas id="c"></canvas>
+<script type="module">
+// Everything signs.js builds, on the real mountain in the real light, mostly seen from where the chase camera is.
+//   ?sheet=gates all close states brush arch arch2 names jump jump2 fork lesson lesson2 flag run art
+//   &level=first-tracks or &seed=7 &cond=0..2 &q=high|medium|low &cols=2 &w=960 &h=540 &only=0,3 (pick cells) &fov=62
+//   &n=1 (which arch, gate or fork) &far=100 (metres to the arches of sheet=names) &forest=1 &props=1 (with the trees, with everything else) &font=0 (as if the typeface never came)
+//   &at=d,u,h,yaw,pitch,fov (one view: metres down the run, right of the middle, above the snow; degrees)
+// Prints load times, then for each view the draw calls (picture + three shadow passes) and thousands of triangles.
+import { stage, query, num } from './stage.js';
+import { Signs } from '../js/signs.js';
+import { DEG, clamp } from '../js/math.js';
+
+const has = (k) => query.has(k) && query.get(k) !== '0', norm = (a) => { const l = Math.hypot(...a) || 1; return a.map((q) => q / l); };
+
+// Kinds of sign this mountain happens to have none of, so that each can be looked at anywhere.
+function fillIn(world) {
+  const { plan, terrainAt } = world, have = new Set(world.signs.map((s) => s.kind));
+  const put = (kind, d, u, more) => {
+    const x = plan.at(plan.cx, d) + u, z = -d, yaw = Math.atan2((plan.at(plan.cx, d - 6) - plan.at(plan.cx, d + 6)) / 12, 1);
+    if (!have.has(kind)) world.signs.push({ kind, x, y: terrainAt(x, z), z, yaw, ...more });
+  };
+  ['steer', 'jump', 'spin', 'flip', 'grab', 'grind'].forEach((id, i) => put('lesson', 64 + i * 26, i % 2 ? 9 : -9, { id }));
+  put('fork', 698, 0, { left: 'Big', right: 'Double' });
+  for (let i = 0; i < 18; i++) put('flag', 560 + (i >> 1) * 9, i % 2 ? 4 : -4, { tone: (i / 6) | 0 });
+}
+
+try {
+  const t0 = performance.now(), log = []; let signs, props, forest;
+  if (query.get('font') !== '0') await document.fonts.load('800 60px Anybody');
+  const other = async (key, file, name) => (has(key) ? new ((await import(file))[name])({ quality: query.get('q') || 'high' }) : null);
+  const st = await stage(c, { setup: async (view) => {
+    signs = new Signs({ quality: view.quality });
+    props = await other('props', '../js/props.js', 'Props'); forest = await other('forest', '../js/forest.js', 'Forest');
+  } });
+  const { view, plan, world, yAt } = st;
+  world.gates ||= []; world.signs ||= []; fillIn(world);
+  const t1 = performance.now(); signs.bake(view.tex); const t2 = performance.now(); signs.setWorld(world); const t3 = performance.now();
+  for (const o of [props, forest]) if (o) { await o.bake(view.tex); await o.setWorld(world); view.solids.push(o); view.casters.push(o); }
+  view.solids.push(signs); view.casters.push(signs);
+  log.push(`stage ${(t1 - t0).toFixed(0)} ms, bake ${(t2 - t1).toFixed(0)} ms, setWorld ${(t3 - t2).toFixed(0)} ms, `
+    + `${world.gates.length} gates, ${world.signs.length} signs, atlas ${signs.canvas.width} x ${signs.canvas.height}`);
+
+  // ---- cameras ----
+  const cx = (d) => plan.at(plan.cx, d), ground = (x, z, h = 0) => [x, yAt(x, z) + h, z], fov = num('fov', 62) * DEG;
+  // Behind and above a rider who stands at p and heads for t. At night he wears a lamp.
+  const ride = (p, t, back = 5, up = 2.5) => {
+    const [ux, , uz] = norm([t[0] - p[0], 0, t[2] - p[2]]), at = (m, h) => ground(p[0] + ux * m, p[2] + uz * m, h);
+    const fall = clamp((at(8)[1] - at(0)[1]) / 8, -0.7, 0.2), lamp = { pos: at(0, 1.55), dir: norm([ux, fall - 0.16, uz]), power: 5.2 };
+    return { pos: at(-back, up), target: at(26, 1.2), fov, cut: true, rider: at(0), lamp };
+  };
+  // At a point from an angle (0: from up the hill, 90: from the rider's right), a height angle and a distance.
+  const orbit = (t, yaw, az, el, far, wide = 46) => {
+    const a = yaw + az * DEG, e = el * DEG, p = [t[0] + Math.sin(a) * Math.cos(e) * far, t[1] + Math.sin(e) * far, t[2] + Math.cos(a) * Math.cos(e) * far];
+    p[1] = Math.max(p[1], yAt(p[0], p[2]) + 0.4);
+    return { pos: p, target: t, fov: wide * DEG, cut: true, rider: ground(t[0], t[2] + 3), lamp: { pos: p, dir: norm(t.map((q, i) => q - p[i])), power: 5.2 } };
+  };
+  const all = (kind) => world.signs.filter((s) => s.kind === kind).sort((a, b) => b.z - a.z), pick = (kind, d = 0) => all(kind)[num('n', d)] || all(kind)[0];
+  // Riding m metres before a sign, aiming off metres to its side.
+  const toward = (s, m, off = 0) => ride(ground(s.x + Math.sin(s.yaw) * m + off, s.z + Math.cos(s.yaw) * m), [s.x + off, s.y, s.z]);
+  const part = (s, right, up) => [s.x + Math.cos(s.yaw) * right, s.y + up, s.z - Math.sin(s.yaw) * right];
+
+  // ---- gates in every state ----
+  const G = world.gates, gi = Math.min(num('n', 2), G.length - 1), g = G[gi], face = g ? Math.atan2(-g.nz, g.nx) : 0;
+  const R = { pos: [0, 0, 0], vel: [0, 0, -25], d: 0, height: 0, speed: 25 }, hear = {};
+  signs.connect({ on: (name, fn) => { hear[name] = fn; return () => {}; } });
+  // The rider is about to come, d metres down the run, and nothing moves any more.
+  const wait = (d) => () => { hear.start({}); R.d = d; R.pos = [1e4, 0, 1e4]; for (let i = 0; i < 90; i++) signs.update(R, 1 / 60); };
+  // He went through the gate t seconds ago at 90 km/h. side 1: right into the pole on the right.
+  const gone = (t, side = 0) => () => {
+    wait(g.d - 20)(); const off = side * g.w / 2, n = 24 + Math.round(t * 120);
+    for (let k = 0; k < n; k++) {
+      const s = (k - 24) * 25 / 120; R.pos = [g.x + g.nx * off + g.nz * s, g.y, g.z + g.nz * off - g.nx * s]; R.vel = [g.nz * 25, 0, -g.nx * 25]; R.d = g.d + s;
+      if (k === 24) hear.gate({ run: g.run, i: g.i }); signs.update(R, 1 / 120);
+    }
+  };
+  const before = (m) => ({ ...ride(ground(g.x - g.nz * m, g.z + g.nx * m), [g.x, g.y, g.z]), before: wait(g.d - m) });
+  const pole = (h) => ground(g.x + g.nx * (g.w / 2 + 0.35), g.z + g.nz * (g.w / 2 + 0.35), h), still = (v) => ({ ...v, before: wait(g.d - 15) });
+
+  const S = {
+    all: () => { const a = pick('arch'), j = pick('jump'); return [before(40), before(15), toward(a, 60), toward(a, 22), toward(j, 40, -8), toward(j, 14, -3)]; },
+    gates: () => [before(80), before(40), before(15), before(6)],
+    close: () => [still(orbit(pole(1.4), face, 14, 4, 3.2)), still(orbit(pole(1.4), face, 160, 10, 3.2)), still(orbit(pole(0.3), face, 30, 22, 2.2)), still(orbit([g.x, g.y + 1, g.z], face, 24, 9, 9))],
+    states: () => [0.02, 0.1, 0.5, 2].map((t) => ({ ...orbit([g.x, g.y + 1.1, g.z], face, 8, 7, 7.5), before: gone(t) })),
+    brush: () => [0.04, 0.1, 0.25, 0.5, 0.8, 1.6].map((t) => ({ ...orbit(pole(0.9), face, 40, 9, 5), before: gone(t, 1) })),
+    arch: () => { const a = pick('arch', 1); return [toward(a, 100), toward(a, 50), toward(a, 20), orbit(part(a, 0, 5), a.yaw, 160, 2, 34, 60)]; },
+    arch2: () => { const a = pick('arch', 1), h = a.w / 2; return [orbit(part(a, h, 5), a.yaw, 20, 4, 16, 50), orbit(part(a, -h, 1.4), a.yaw, -30, 10, 5), orbit(part(a, 0, 7.5), a.yaw, 14, -8, 12, 50), orbit(part(a, h, 9), a.yaw, 25, -4, 5)]; },
+    names: () => all('arch').map((a) => toward(a, num('far', 100))),
+    jump: () => [...new Map(all('jump').map((s) => [s.what, s])).values()].flatMap((s) => [toward(s, 14, s.x < cx(-s.z) ? 3 : -3)]).concat([toward(pick('jump'), 60, -10)]),
+    jump2: () => { const s = pick('jump'); return [orbit([s.x, s.y + 2.4, s.z], s.yaw, 12, 3, 5.5), orbit([s.x, s.y + 2.4, s.z], s.yaw, 160, 8, 6)]; },
+    fork: () => { const s = pick('fork'), m = [s.x, s.y + 2.8, s.z]; return [toward(s, 60, 2), toward(s, 25, 2), orbit(m, s.yaw, 12, 3, 9), orbit(m, s.yaw, 165, 6, 9)]; },
+    lesson: () => all('lesson').map((s) => toward(s, 16, s.x < cx(-s.z) ? 5 : -5)),
+    lesson2: () => { const s = pick('lesson', 1); return [toward(s, 60, -6), orbit([s.x, s.y + 2.8, s.z], s.yaw, 160, 8, 9)]; },
+    flag: () => { const s = pick('flag', 4), d = -s.z; return [ride(ground(cx(d - 40), 40 - d), ground(cx(d), -d)), orbit([s.x, s.y + 1.3, s.z], s.yaw, 20, 6, 4), orbit([s.x, s.y + 1.8, s.z], s.yaw, -20, 4, 2.4), orbit([s.x, s.y + 1.3, s.z], s.yaw, 150, 6, 5)]; },
+    run: () => (query.get('ds') || '20,60,140,254,400,660,1120,1990').split(',').map(Number).map((d) => ({ ...ride(ground(cx(d), -d), ground(cx(d + 30), -d - 30)), before: wait(d) })),
+  };
+
+  if (query.get('sheet') === 'art') { // the atlas as it is painted: red is the white ink, green the yellow one, blue the dark one
+    signs.canvas.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;object-fit:contain;background:#444;z-index:9'; document.body.append(signs.canvas);
+  } else {
+    let views = (S[query.get('sheet')] || S.gates)();
+    if (has('at')) { const [d, u, h, yaw, pitch, wide] = query.get('at').split(',').map(Number); views = [{ d, u, h, yaw, pitch, fov: wide || 62, before: wait(d) }]; }
+    if (has('only')) views = query.get('only').split(',').map((i) => views[+i]);
+    const cost = [], frame = view.frame.bind(view), picture = signs.main.bind(signs), night = view.cond.night > 0.5; let shade = 0;
+    signs.main = () => { shade = signs.stats.calls; picture(); };
+    view.frame = (cam) => {
+      view.lamp = night ? cam.lamp || null : null; if (cam.rider) view.rider = cam.rider;
+      frame(cam, 0); cost.push(`${signs.stats.calls - shade}+${shade}/${(signs.stats.tris / 1000).toFixed(1)}k`);
+    };
+    const t4 = performance.now(); await st.sheet(views, { cols: num('cols', 2), w: num('w', 960), h: num('h', 540) });
+    log.push(`frames ${(performance.now() - t4).toFixed(0)} ms, calls and triangles: ${cost.join('  ')}`);
+    const t5 = performance.now(); for (let i = 0; i < 300; i++) { signs.update(R, 0.016); signs.prepare(view, 0.016); }
+    log.push(`update and prepare ${((performance.now() - t5) / 300).toFixed(3)} ms`);
+  }
+  window.__log = log.join('\n');
+  Object.assign(window, { signs, world }); // for tools/shot.mjs --eval
+} catch (e) { window.__error = e.stack || String(e); }
+window.__ready = true;
+</script>

@@ -15,7 +15,7 @@
 <div id="ui"></div>
 <script type="module">
 // Every screen and state of the interface, with made-up data over a painted stand-in for the 3D scene.
-//   ?screen=loading|title|settings|ride|pause|results|error   &scene=dawn|bluebird|aurora   &device=keyboard|gamepad|touch
+//   ?screen=loading|title|settings|moves|ride|pause|results|error   &scene=dawn|bluebird|aurora   &device=keyboard|gamepad|touch
 //   ride only: &state=...  (see STATES)   &live=1 plays a whole made-up run   &at=ms freezes the movement at that moment
 import { UI, mountainName } from '../js/hud.js';
 import { Input } from '../js/input.js';
@@ -97,7 +97,7 @@ else if (!(q.get('state') || '').startsWith('coach')) try { localStorage.setItem
 const input = new Input(root), ui = new UI(root, bus, input); ui.wardrobe(OUTFITS);
 const R = {
   mode: 'ground', t: 1, time: 62, speed: 24.4, d: 1420, u: 0, altitude: 2310, height: 0, edge: 0, boost: 0.62, boosting: false, score: +(q.get('score') || 84250), zone: 'Glades',
-  combo: { points: 0, mult: 1, timer: 0, names: [] }, air: { t: 0, eta: 0, spin: 0, flip: 0, big: false, grab: null },
+  combo: { points: 0, mult: 1, timer: 0, names: [] }, crash: { t: 0 }, air: { t: 0, eta: 0, spin: 0, flip: 0, big: false, grab: null },
 };
 const LONG = 'Switch frontside double cork 1080 stalefish';
 const TRICKS = [
@@ -118,6 +118,7 @@ const fonts = new Promise((done) => {
   if (q.has('nofonts')) l.remove(), done(); else if (l.sheet) get(); else { l.addEventListener('load', get); l.addEventListener('error', done); }
 });
 
+const hold = (keys) => { const k = new Set(keys.split(',')), o = input.out; o.steer = k.has('left') ? -1 : k.has('right') ? 1 : 0; o.pitch = k.has('up') ? 1 : k.has('down') ? -1 : 0; o.jump = k.has('jump'); o.boost = k.has('boost'); o.grab = ['indy', 'melon', 'mute', 'tail'].find((g) => k.has(g)) || null; };
 const run = (s) => { for (let t = 0; t < s; t += 1 / 60) ui.update(R, 1 / 60); };
 const settle = () => { for (const a of document.getAnimations()) try { a.finish(); } catch { a.cancel(); } };
 const trick = (i, extra) => { const [name, detail, points] = TRICKS[i]; R.combo.points += points; R.combo.mult++; R.combo.timer = 1; R.combo.names.push(name); bus.emit('combo', R.combo); bus.emit('trick', { name, detail, points, air: 1.4, ...extra }); };
@@ -133,7 +134,10 @@ const STATES = {
   near() { bus.emit('near', { what: 'tree', dist: 0.42, side: 1, points: 135 }); bus.emit('near', { what: 'rock', dist: 0.7, side: -1, points: 85 }); },
   zone() { bus.emit('zone', { name: q.get('zone') || 'Couloir' }); },
   bank() { STATES.chain(); const { points, mult } = R.combo, total = points * mult; Object.assign(R.combo, { points: 0, mult: 1, timer: 0 }); R.score += total; bus.emit('bank', { points, mult, total }); },
-  crash() { STATES.chain(); const { points, mult } = R.combo; Object.assign(R.combo, { points: 0, mult: 1, timer: 0 }); R.mode = 'crash'; R.speed = 3; bus.emit('comboLost', { points, mult, total: points * mult }); bus.emit('crash', { what: q.get('what') || 'tree', impact: 14 }); },
+  crash() { STATES.chain(); const { points, mult } = R.combo; Object.assign(R.combo, { points: 0, mult: 1, timer: 0 }); R.mode = 'crash'; R.crash.t = +(q.get('down') || 0.3); R.speed = 3; bus.emit('comboLost', { points, mult, total: points * mult }); bus.emit('crash', { what: q.get('what') || 'tree', why: q.get('why'), by: +(q.get('by') || 0), impact: 14 }); },
+  // The keys in the air: &now=perfect|clean|sketchy|crash is the landing light, &hold=right,indy what is held down, &wasd the other hand.
+  keys() { input.wasd = q.has('wasd'); Object.assign(R, { mode: 'air', height: 6 }); Object.assign(R.air, { t: 0.5, eta: 1.1, free: true, now: q.get('now') || 'clean', lands: { half: +(q.get('half') || 0), flips: +(q.get('flips') || 0) } }); hold(q.get('hold') || ''); run(0.1); },
+  rail() { R.mode = 'grind'; hold(q.get('hold') || ''); run(0.1); },
   sketchy() { bus.emit('land', { quality: 'sketchy', air: 1.1, height: 3 }); run(0.2); },
   finish() { bus.emit('finish', results); run(0.5); },
   boost() { R.boosting = true; R.speed = 41; R.boost = 0.8; run(0.2); },
@@ -179,13 +183,15 @@ try {
   if (!screen) {
     const link = (s) => `<li><a href="?${s}">${s.replace(/screen=|state=/g, '').replace(/&/g, ', ')}</a></li>`;
     const list = (name, items) => `<h2>${name}</h2><ul>${items.map(link).join('')}</ul>`;
-    document.body.insertAdjacentHTML('beforeend', `<nav>${list('Screens', ['loading', 'title', 'settings', 'pause', 'results', 'error', 'error&long', 'error&long&open'].map((s) => `screen=${s}`))}${list('By night', ['title', 'ride&state=busy', 'results'].map((s) => `screen=${s}&scene=aurora`))}${list('Moving', ['screen=ride&live=1', 'screen=ride&live=1&fresh=1', 'screen=title&device=touch'])}${list('Riding', Object.keys(STATES).map((s) => `screen=ride&state=${s}&at=420`))}</nav>`);
+    document.body.insertAdjacentHTML('beforeend', `<nav>${list('Screens', ['loading', 'title', 'settings', 'moves', 'pause', 'results', 'error', 'error&long', 'error&long&open'].map((s) => `screen=${s}`))}${list('By night', ['title', 'ride&state=busy', 'results'].map((s) => `screen=${s}&scene=aurora`))}${list('Moving', ['screen=ride&live=1', 'screen=ride&live=1&fresh=1', 'screen=title&device=touch'])}${list('Riding', Object.keys(STATES).map((s) => `screen=ride&state=${s}&at=420`))}</nav>`);
   } else {
     paint();
     await fonts;
     if (screen === 'loading') { ui.loading(0.1, 'Shaping the ridges'); ui.loading(+(q.get('p') || 0.62), q.get('label') || 'Growing the forest'); }
-    if (screen === 'title' || screen === 'settings') ui.title(title);
-    if (screen === 'settings') ui.sheets.title.querySelector('.row:last-child button').click();
+    if (['title', 'settings', 'moves'].includes(screen)) ui.title(title);
+    if (screen === 'settings') ui.sheets.title.querySelector('.row:last-child button:last-child').click();
+    if (screen === 'moves') { ui._moves(q.get('id')); ui.book.stop(); ui.book.play(+(q.get('t') || ui.book.act.best)); } // stands still at &t= seconds, or runs with &live
+    if (screen === 'moves' && q.has('live')) ui.book.open(q.get('id'));
     if (screen === 'pause') { ui.title(title); ui.ride(plan); ui.pause(true); }
     if (screen === 'results') { ui.title(title); ui.results(results, { best: +(q.get('best') || 41200), isNew: q.has('new'), photo: q.has('nophoto') ? null : snapshot() }); }
     if (screen === 'error') {

@@ -12,10 +12,10 @@ const HOLD = {
   KeyJ: 'indy', KeyK: 'melon', KeyL: 'mute', KeyI: 'tail',
   KeyZ: 'indy', KeyX: 'melon', KeyC: 'mute', KeyV: 'tail',
 };
-const TAP = { Enter: 'confirm', NumpadEnter: 'confirm', Escape: 'pause', KeyP: 'pause', KeyR: 'reset', KeyQ: 'camera', KeyM: 'mute' };
+const TAP = { Enter: 'confirm', NumpadEnter: 'confirm', Escape: 'pause', KeyP: 'pause', KeyR: 'reset', KeyQ: 'camera', KeyM: 'mute', KeyH: 'moves' };
 const MENU = {
   ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down',
-  Enter: 'confirm', NumpadEnter: 'confirm', Space: 'confirm', Escape: 'back', KeyP: 'back',
+  Enter: 'confirm', NumpadEnter: 'confirm', Space: 'confirm', Escape: 'back', KeyP: 'back', KeyH: 'moves',
 };
 const GRABS = ['indy', 'melon', 'mute', 'tail'];
 const STEER = { left: 1, right: 1, up: 1, down: 1 };
@@ -78,7 +78,7 @@ export class Input {
   get device() { return this._device; }
   set device(d) { if (d !== this._device) { this._device = d; this.onDevice?.(d); } }
 
-  // While a menu is open it receives 'up' 'down' 'left' 'right' 'confirm' 'back', and poll() reports a rider doing nothing.
+  // While a menu is open it receives 'up' 'down' 'left' 'right' 'confirm' 'back' 'moves', and poll() reports a rider doing nothing.
   // Whatever is held when it closes has to be let go first, so choosing "Drop in" with Space does not also jump.
   get menu() { return this._menu; }
   set menu(fn) {
@@ -144,6 +144,7 @@ export class Input {
     if (e.repeat) return;
     if (hold) { this.stamp[e.code] = ++this.count; if (hold in this.blip) this.blip[hold] = true; }
     if (tap) this.taps.add(tap);
+    if (tap === 'moves') this.taps.add('pause'); // nobody can read and ride: the interface opens the list of moves on the pause
   }
 
   _up(e) {
@@ -163,7 +164,7 @@ export class Input {
     if (!cmd) { if (e.code === 'KeyM' && !e.repeat) this.taps.add('mute'); return; }
     e.preventDefault();
     this.device = 'keyboard';
-    if (e.repeat && (cmd === 'confirm' || cmd === 'back')) return;
+    if (e.repeat && !(cmd in STEER)) return;
     this._menu(cmd);
   }
 

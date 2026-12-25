@@ -33,7 +33,7 @@ no per-frame garbage in hot loops, no `texture()` with implicit derivatives insi
 | `camera.js` | `Chase` follows the rider; `Cinema` picks shots for the title, the replay and the photo |
 | `replay.js` | Keeps the biggest air of the run and plays it back |
 | `game.js` `main.js` | Loading, screens, the frame loop, the resolution governor |
-| `hud.js` `input.js` `ui.css` | Everything on top of the canvas; keyboard, gamepad, touch |
+| `hud.js` `moves.js` `input.js` `ui.css` | Everything on top of the canvas; the sixteen moves and how to do them; keyboard, gamepad, touch |
 | `audio.js` | Music and sound, all synthesised |
 
 ## The loop (`game.js`)
@@ -143,7 +143,10 @@ Screens: `title` (choose a level) -> `brief` (what it asks, with the map of the 
 ### What it adds to `R` and the events
 
 - `R.air.now`: what the landing will be **if the player lets go this instant**: `'perfect' | 'clean' | 'sketchy' | 'crash'`. The assist squares the rider up as
-  far as the time left allows, and this is where that would end.
+  far as the time left allows, and this is where that would end. `null` on the ground. It holds still: a change has to last a tenth of a second, except that
+  green never stays on over a fall.
+- `R.air.lands`: `{ half, flips }`, the trick that landing would be: half turns, and whole flips with a sign (+ front). True for this instant, so while a key is
+  held it only grows; at the moment the assist changes from turning back to turning on it may waver for a frame or two.
 - `R.air.off` (and `off` in `takeoff` and `land`): what the air started from: `'kicker' | 'mega' | 'cliff' | 'lip' | 'rail' | 'snow'`.
 
 | Event | Data |

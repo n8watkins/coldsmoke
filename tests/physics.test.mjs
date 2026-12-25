@@ -12,7 +12,8 @@ const REST = { steer: 0, pitch: 0, jump: false, grab: null, boost: false };
 const FAR = 1e6;
 
 // An endless even slope. trees: [x, d, height, variant]. rocks: [x, d, radius]. rails: [x, d, length].
-function slope(degrees, { groomed = false, finish = 3700, trees = [], rocks = [], rails = [] } = {}) {
+// gates: [x, d, width, slant, string], slant being the angle of the line that leads through, + to the right.
+function slope(degrees, { groomed = false, finish = 3700, trees = [], rocks = [], rails = [], gates = [] } = {}) {
   const t = Math.tan(degrees * DEG), heightAt = (x, z) => 1500 + t * z;
   const row = (v) => new Float32Array(MAP_H).fill(v);
   const at = (arr, d) => { const f = clamp(d - D0, 0, MAP_H - 1.001), i = f | 0; return arr[i] + (arr[i + 1] - arr[i]) * (f - i); };
@@ -32,11 +33,15 @@ function slope(degrees, { groomed = false, finish = 3700, trees = [], rocks = []
   return {
     plan: {
       seed: 1, at, P: row(0).map((_, i) => heightAt(0, -i - D0)), cx: row(0), W: row(900), groom: row(groomed ? 1 : 0), slope: row(t),
-      zones: [{ name: 'Slope', d0: -200, d1: FAR }], marks: { mega: FAR, finish },
+      zones: [{ name: 'Slope', d0: -200, d1: FAR }], marks: { mega: FAR, finish }, cliffs: [], lips: [],
       gap: { d0: FAR, d1: FAR, x: 0, u1: 36, edge: () => [0, 0, 0] }, lift: { d0: FAR, d1: FAR },
     },
     heightAt, terrainAt: heightAt, deckAt: () => -1, lineX: () => 0,
     normalAt: (x, z, o = []) => { const l = 1 / Math.hypot(t, 1); o[0] = 0; o[1] = l; o[2] = -t * l; return o; },
+    gates: gates.map(([x, d, w = 5, slant = 0, run = 0], k) => {
+      const mine = gates.filter((g) => (g[4] ?? 0) === run);
+      return { x, y: heightAt(x, -d), z: -d, d, w, nx: Math.cos(slant), nz: Math.sin(slant), run, i: mine.indexOf(gates[k]), of: mine.length };
+    }),
     kickers: [], posts: new Float32Array(0), rails: rails.map(rail),
     trees: forest, rocks: stones, treesNear: near(forest), rocksNear: near(stones),
   };
@@ -241,6 +246,125 @@ test('upside down is a crash, soon over and sooner if you ask', () => {
   a.go(0.25); a.go(0.05, { jump: true }); assert.equal(a.R.mode, 'ground', 'but after a moment');
 });
 
+test('a fall says what was wrong, and the advice in it is good', () => {
+  const w = slope(22), seen = new Set();
+  // Hold one key from take-off, let go this many seconds before touching down (or never).
+  const jump = (lift, input, early = 0, secs = 9) => {
+    const a = rider(w, { speed: 24 }); let t = 0;
+    a.launch(lift); a.fly((R) => { t = R.air.t; return t < secs - early ? input : REST; });
+    return { t, fall: a.heard('crash')[0], trick: a.heard('trick')[0] };
+  };
+  for (const input of [{ steer: 1 }, { steer: -1 }, { pitch: 1 }, { pitch: -1 }]) for (let lift = 1; lift < 13; lift += 0.4) {
+    const { t, fall } = jump(lift, input);
+    if (!fall) continue;
+    const { why, by } = fall, past = by > 0;
+    assert.equal(why, input.steer ? 'sideways' : 'upside');
+    if (input.steer) between(by / DEG, 68, 112, 'degrees past a landing'); else between(Math.abs(by) / DEG, 60, past ? 180 : 300, 'degrees out');
+    // + means that a little sooner was enough. - means that it was too much for this air. Either way letting go helps.
+    const again = jump(lift, input, input.steer ? 0.12 : past ? 0.26 : 0.45, t);
+    assert(!again.fall && again.trick, `${why} by ${by.toFixed(1)}: letting go sooner did not help`);
+    if (!past) assert(!jump(lift + 3.5, input, 0.3, t + 0.7).fall, 'nor did more air');
+    seen.add(`${why} ${past ? 'past' : 'short'} ${input.steer ?? input.pitch}`);
+  }
+  assert.equal(seen.size, 6, [...seen].join(', ')); // spins only ever go past, flips do both, either way round
+
+  const a = rider(slope(22)); a.launch(2); a.go(0.3); a.ph.v[1] = -40; a.go(1);
+  assert.deepEqual([a.heard('crash')[0].why, a.heard('crash')[0].by], ['hard', 0]);
+});
+
+// Everything the arrow keys can do in the air.
+const HELD = [{ steer: 1 }, { steer: -1 }, { pitch: 1 }, { pitch: -1 }, { steer: 1, pitch: -1 }, { steer: -1, grab: 'indy' }, { pitch: 1, grab: 'melon' }];
+
+test('the light in the air is true: let go on green and you land it', () => {
+  const w = slope(22), r = rng(8), word = ['crash', 'sketchy', 'clean', 'perfect'], n = { all: 0, green: 0, same: 0, trick: 0, tricks: 0 };
+  for (let i = 0; i < 700; i++) {
+    const a = rider(w, { speed: r.range(15, 33) }), held = HELD[i % HELD.length], key = i % 2; let stick = 1, says = null, lands = null;
+    assert.equal(a.R.air.now, null); a.launch(r.range(0.5, 13));
+    const until = r() * (a.R.air.t + a.R.air.eta);
+    a.fly(({ air }) => {
+      if (stick === 1) { says = air.now; lands = { ...air.lands }; }
+      if (air.t < until) return held;
+      stick = key ? Math.max(0, stick - 17 / 60) : 0; // a key takes a moment to come up, a stick on a pad does not
+      return { steer: (held.steer || 0) * stick, pitch: (held.pitch || 0) * stick };
+    });
+    const got = a.count('crash') ? 'crash' : a.heard('land')[0].quality, off = Math.abs(word.indexOf(says) - word.indexOf(got)), trick = a.heard('trick')[0];
+    assert(off < 2, `said ${says}, was ${got}`);
+    if (says === 'clean' || says === 'perfect') { n.green++; assert.notEqual(got, 'crash', `fell on green, ${JSON.stringify(held)}, let go ${until.toFixed(2)} s in`); }
+    n.all++; if (!off) n.same++;
+    if (trick) { n.tricks++; if (trick.half === lands.half && trick.flips === lands.flips) n.trick++; }
+    assert.equal(a.R.air.now, null);
+  }
+  assert(n.green > 500 && n.green < 680, `green ${n.green} times of ${n.all}`);
+  assert(n.same > n.all * 0.9, `exactly as it said ${n.same} times of ${n.all}`);
+  assert(n.trick > n.tricks * 0.92, `the trick it named ${n.trick} times of ${n.tricks}`);
+});
+
+test('the light in the air does not flicker', () => {
+  const w = slope(22), r = rng(5); let flights = 0, blinks = 0, changes = 0;
+  for (const fps of [60, 144]) for (let i = 0; i < 140; i++) {
+    const a = rider(w, { speed: r.range(16, 32) }), held = HELD[i % HELD.length], spells = []; a.launch(r.range(1, 14));
+    a.go(9, ({ mode, air }) => {
+      if (mode !== 'air') return null;
+      const last = spells.at(-1), light = /perfect|clean/.test(air.now) ? 'green' : air.now;
+      if (last?.light === light) last.secs += 1 / fps; else spells.push({ light, secs: 1 / fps });
+      return held;
+    }, fps);
+    flights++; changes += spells.length - 1;
+    for (let k = 1; k < spells.length - 1; k++) if (spells[k].secs < 0.1 && spells[k - 1].light === spells[k + 1].light) blinks++;
+  }
+  assert(changes > flights * 0.5, 'it does change'); assert(blinks <= flights * 0.02, `${blinks} blinks in ${flights} flights`);
+
+  // The rule on its own: what it showed, what letting go now and at three moments in the next tenth of a second would bring, what it shows.
+  const a = rider(w); a.launch(9); let next;
+  a.ph.foresee = (hold) => next[Math.round(hold * 30)];
+  for (const [was, forecast, shows] of [
+    ['clean', ['sketchy', 'clean', 'clean', 'clean'], 'clean'], ['clean', ['sketchy', 'sketchy', 'crash', 'crash'], 'sketchy'],
+    ['sketchy', ['clean', 'clean', 'clean', 'sketchy'], 'sketchy'], ['sketchy', ['perfect', 'perfect', 'clean', 'clean'], 'clean'],
+    ['perfect', ['crash', 'clean', 'clean', 'clean'], 'crash'], [null, ['clean', 'crash', 'crash', 'crash'], 'clean'],
+  ]) { a.R.air.now = was; next = forecast; a.ph.lookOut(); assert.equal(a.R.air.now, shows, `${was}, then ${forecast}`); }
+});
+
+// --- Gates ---------------------------------------------------------------------------------------
+test('a gate counts from pole to pole, at any speed, on the snow or far above it', () => {
+  let hits = 0, misses = 0;
+  for (const slant of [0, 0.5, -0.5]) for (const [speed, fps, lift] of [[8, 60, 0], [27, 60, 0], [43, 60, 0], [43, 20, 0], [30, 5, 0], [27, 144, 0], [27, 14, 11], [38, 60, 13]]) {
+    for (const side of [-1.6, -1.05, -0.9, 0, 0.4, 1.1, 1.8]) {
+      const w = slope(20, { gates: [[0, 60, 5, slant]] }), a = rider(w, { x: side * 2.5, d: 45, speed }); let high = 0;
+      a.reckless(); if (lift) a.launch(lift);
+      a.go(6, (R) => { if (R.d < 60) high = R.height; return R.d > 66 ? null : REST; }, fps);
+      // straight down the hill, so where the way meets a slanting line follows from similar triangles
+      const off = side * Math.sqrt(1 + Math.tan(slant) ** 2), hit = a.heard('gate'), miss = a.heard('gateMiss');
+      assert.equal(hit.length + miss.length, 1, `said once: ${hit.length} hit, ${miss.length} missed`);
+      if (Math.abs(Math.abs(off) - 1.16) > 0.1) assert.equal(hit.length, Math.abs(off) < 1.16 ? 1 : 0, `${off.toFixed(2)} half widths off the middle at ${speed} m/s and ${fps} fps`);
+      if (hit.length) { hits++; assert(Math.abs(hit[0].side - clamp(off, -1, 1)) < 0.12, `side ${hit[0].side.toFixed(2)}, went by at ${off.toFixed(2)}`); } else misses++;
+      if (lift) assert(high > 4, `only ${high.toFixed(1)} m up`);
+    }
+  }
+  assert(hits > 80 && misses > 50, `${hits} hit, ${misses} missed`);
+});
+
+test('gates are said in order, a fall skips some, and only your own lane can be missed', () => {
+  const line = [60, 90, 120, 150, 180, 210], places = (a, e) => a.heard(e).map((g) => g.i);
+  const a = rider(slope(20, { gates: line.map((d, i) => [i === 3 ? 9 : 0, d]) }), { d: 40, speed: 24 }); a.go(9, (R) => (R.d > 220 ? null : REST));
+  assert.deepEqual(places(a, 'gate'), [0, 1, 2, 4, 5]); assert.deepEqual(places(a, 'gateMiss'), [3]);
+  assert.deepEqual(a.heard('gate').map((g) => g.streak), [1, 2, 3, 1, 2]);
+
+  // Down in front of the third and tumbling through it: that one is nobody's fault, nor is any other they are carried past.
+  const b = rider(slope(20, { gates: line.map((d) => [0, d]) }), { d: 40, speed: 24 });
+  b.go(12, (R) => { if (R.d > 114 && !b.count('crash')) b.ph.crash('ground', 20); return R.d > 195 ? null : REST; });
+  assert(!places(b, 'gate').includes(2) && b.count('gateMiss') === 0); assert.equal(b.heard('gate').find((g) => g.i > 2).streak, 1);
+  b.ph.respawn(400); b.go(1); assert.equal(b.count('gateMiss'), 0);
+  b.ph.reset(); b.ph.start(); b.go(9, (R) => (R.d > 95 ? null : REST)); assert.deepEqual(places(b, 'gate').slice(-2), [0, 1], 'all there again for the next run');
+
+  // Two strings side by side, a little out of step.
+  const lanes = line.flatMap((d) => [[-10, d, 5, 0, 0], [10, d + 8, 5, 0, 1]]);
+  for (const [x, hit, missed] of [[-10, 6, 0], [10, 6, 0], [-4, 0, 6], [5, 0, 6]]) {
+    const c = rider(slope(20, { gates: lanes }), { x, d: 40, speed: 24 });
+    c.go(9, (R) => (R.d > 230 ? null : { steer: clamp((x - R.pos[0]) * 0.3 - R.heading * 2, -1, 1) }));
+    assert.equal(c.count('gate'), hit); assert.equal(c.count('gateMiss'), missed); assert.equal(c.heard('trick').filter((t) => t.kind === 'gates').length, hit ? 1 : 0);
+  }
+});
+
 // --- Things to hit -------------------------------------------------------------------------------
 test('trees: square on is a crash, a clip is a wobble, a near miss is worth something', () => {
   let jerk = 0; // the most the board has turned in one frame
@@ -256,7 +380,7 @@ test('trees: square on is a crash, a clip is a wobble, a near miss is worth some
   };
   const body = trunkRadius(15) + 0.22;
   let a = past(0.1);
-  assert.equal(a.heard('crash')[0]?.what, 'tree');
+  assert.equal(a.heard('crash')[0]?.what, 'tree'); assert.equal(a.heard('crash')[0].why, null);
   a = past(body * 0.9);
   assert.equal(a.count('crash'), 0); assert(a.count('brush') >= 1);
   assert(a.R.speed > 16 && Math.abs(a.R.heading) < 0.4, 'knocked aside, not turned round');
@@ -388,6 +512,39 @@ test('kickers give the air they promise and put you down on the steep part', () 
   }
 });
 
+test('every air knows what it started from', () => {
+  const from = (d, x, { speed = 24, pop = false, yaw = 0 } = {}) => {
+    const a = rider(w, { d, x, speed, yaw }); let up = null;
+    a.go(5, (R) => { if (R.mode === 'air') up = R.air.off; return a.count('land') ? null : { jump: pop && !a.count('takeoff') && R.t < 0.3 }; });
+    assert.equal(a.heard('takeoff')[0].off, up); assert.equal(a.heard('land')[0].off, up); assert.equal(a.R.air.off, null);
+    return up;
+  };
+  for (const k of w.kickers) assert.equal(from(-k.z - 25, k.x - k.fx * 25, { yaw: facing(k) }), k.mega ? 'mega' : 'kicker');
+  const { cliffs, lips, at, cx } = plan;
+  for (const c of cliffs) for (const back of [12, 20]) { // ride off it, or jump well before it: over the edge is over the edge
+    assert.equal(from(c.d - back, at(cx, c.d) + c.u, { pop: back === 20 }), 'cliff', `${back} m before`);
+  }
+  for (const l of lips.filter((q) => !q.flow)) assert.equal(from(l.d - 18, at(cx, l.d) + l.u), 'lip');
+  assert.equal(from(plan.marks.finish - 70, w.lineX(plan.marks.finish - 70), { pop: true }), 'snow');
+  const r = w.rails.find((q) => q.kind === 'box'), a = rider(w, { d: -r.pts[2] - 8, x: r.pts[0], speed: 18 });
+  a.go(4, () => (a.count('land') ? null : REST));
+  assert.equal(a.heard('takeoff')[0].off, 'rail');
+});
+
+test('a lip throws you the same however fine the time steps, slow motion included', () => {
+  for (const k of w.kickers) for (const speed of [18, 26]) {
+    const off = [60, 120, 144, 165, 240, 480, 60 / 0.07].map((fps) => {
+      const back = 14, a = rider(w, { d: -k.z - back, x: k.x - k.fx * back, yaw: facing(k), speed }); let up = null;
+      a.go(3, (R) => { if (R.mode === 'air') { up ??= { d: R.d, v: R.vel[1], air: R.air.eta }; return null; } return REST; }, fps);
+      return up;
+    });
+    for (const o of off) {
+      assert(o && Math.abs(o.d + k.z) < speed / 45, `${o ? (o.d + k.z).toFixed(2) : 'never'} m from the lip`);
+      assert(Math.abs(o.v - off[0].v) < 0.25 && Math.abs(o.air - off[0].air) < 0.06, `${o.v.toFixed(2)} m/s up, ${o.air.toFixed(2)} s against ${off[0].v.toFixed(2)}, ${off[0].air.toFixed(2)}`);
+    }
+  }
+});
+
 test('take the big ramp at 17 m/s or more and you always clear the gap', () => {
   const [, far] = plan.gap.edge(mega.x);
   for (const speed of [17, 18, 20]) {
@@ -441,24 +598,39 @@ test('fall in the crevasse and you are fished out on the far side', () => {
 });
 
 test('you make it across or you do not: the crevasse is never a landing', () => {
-  const { gap } = plan; let over = 0, under = 0;
+  const { gap } = plan; let over = 0, under = 0, foretold = 0;
   for (let u = -24; u <= 24; u += 4) for (let speed = 12; speed <= 30; speed += 1.5) for (const pop of [false, true]) {
     if (Math.abs(gap.x + u - mega.x) < mega.w / 2 + 1) continue; // off the bare edge, beside the ramp
-    const x = gap.x + u, edge = gap.edge(x)[0], a = rider(w, { x, d: edge - 12, speed }); let landed = -9;
+    const x = gap.x + u, edge = gap.edge(x)[0], a = rider(w, { x, d: edge - 12, speed }); let landed = -9, said = 'clean';
     a.go(5, (R) => {
       if (a.count('land')) landed = landed < 0 ? 0 : landed + 1;
+      if (R.mode === 'air' && R.d > edge && R.air.now) said = R.air.now;
       return a.count('crash') || R.d > gap.d1 + 12 ? null : { jump: pop && R.d < edge - 1 };
     });
-    if (a.count('crash')) under++; else over++;
+    if (a.count('crash')) { under++; if (said === 'crash') foretold++; } else { over++; assert.notEqual(said, 'crash'); }
     assert(!a.count('crash') || !a.count('land') || landed > 20, `clean down on the floor of it at ${speed} m/s`);
   }
-  assert(over > 20 && under > 40, `${over} over, ${under} in`);
+  assert(over > 20 && under > 40, `${over} over, ${under} in`); assert(foretold > under * 0.95, `${foretold} of ${under} foretold`);
 });
 
-test('lift towers are solid', () => {
-  const [x, , z] = w.posts, a = rider(w, { x, d: -z - 8, speed: 15 });
-  a.reckless(); a.go(1);
-  assert.equal(a.heard('crash')[0]?.what, 'tree');
+test('lift towers are solid, and so are the legs of an arch, wherever it stands', () => {
+  const [x, , z] = w.posts, leg = [6, 1500 - 60 * Math.tan(20 * DEG), -60, 0.35];
+  for (const a of [rider(w, { x, d: -z - 8, speed: 15 }), rider({ ...slope(20), posts: new Float32Array(leg) }, { x: 6, d: 52, speed: 15 })]) {
+    a.reckless(); a.go(1);
+    assert.equal(a.heard('crash')[0]?.what, 'tree');
+  }
+});
+
+test('a run without a crevasse is just a run', () => {
+  const whole = slope(24, { groomed: true }), w = { ...whole, plan: { ...whole.plan, gap: null, village: [], lift: null } };
+  for (const input of [REST, { steer: 1 }, { pitch: 1, boost: true }]) {
+    const a = rider(w); a.go(4, input); a.launch(8);
+    a.fly((R) => { assert.notEqual(R.air.now, null); return R.air.t < 0.5 ? { pitch: 1 } : REST; });
+    a.go(3, input); a.launch(3); a.fly((R) => { R.air.flip = 2.8; return REST; });
+    assert.equal(a.count('crash'), 1); a.go(4, input);
+    assert.equal(a.count('respawn'), 1); a.ph.respawn(500); a.go(3);
+    assert(a.R.d > 510 && a.R.mode === 'ground');
+  }
 });
 
 test('stray off the mountain and you are put back on the run', () => {

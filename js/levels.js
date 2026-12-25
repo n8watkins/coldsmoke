@@ -26,13 +26,13 @@ export const LEVELS = [
   {
     id: 'top-to-bottom', n: 5, name: 'Top to Bottom', grade: 'double', about: 'The whole mountain, crevasse and all',
     seed: 7, light: 'bluebird',
-    goals: [{ kind: 'gap' }, { kind: 'spin', deg: 720 }, { kind: 'score', n: 65000 }],
+    goals: [{ kind: 'gap' }, { kind: 'spin', deg: 720 }, { kind: 'score', n: 75000 }],
   },
   {
     // Any mountain, any light. The same course as Top to Bottom, on a seed of its own.
     id: 'free', n: 6, name: 'Free Ride', grade: 'double', about: 'A new mountain every time',
     seed: 0, light: null,
-    goals: [{ kind: 'score', n: 6000 }, { kind: 'score', n: 22000 }, { kind: 'score', n: 65000 }],
+    goals: [{ kind: 'score', n: 6000 }, { kind: 'score', n: 32000 }, { kind: 'score', n: 75000 }],
   },
 ];
 export const FULL = LEVELS.find((l) => l.id === 'top-to-bottom');

@@ -8,11 +8,15 @@ const FLIP_BONUS = 0.28;                    // per flip, on top of the rotation 
 const SWITCH_BONUS = 1.2;
 const LANDING = { perfect: 1.3, clean: 1, sketchy: 0.6 };
 const REPEAT = 0.5;                         // the same trick again inside one combo: half, then a quarter...
+// Points for a gate, how many more for each one in a row, and up to what; steps of the multiplier; boost; how far it winds the
+// combo's clock back up: enough to reach the next gate (they come 1.5 to 2.2 s apart), not enough to coast on.
+const GATE = { first: 20, more: 3, most: 50, step: 0.1, boost: 0.03, keep: 0.85 };
+const LINE = { gate: 25, most: 300 };       // a whole string without a miss, by its length
 const COMBO_TIME = 2.4;                     // seconds of plain riding before the combo banks
 const MAX_MULT = 10;
 const GRAB_MIN = 0.22;                      // a grab shorter than this was a fumble
 const TWEAK_AFTER = 0.6, TWEAK_TIME = 0.4;  // hold on to bone it out
-export const MEDALS = { bronze: 6000, silver: 22000, gold: 65000 }; // a first run, a good one, and one to be proud of
+export const MEDALS = { bronze: 6000, silver: 32000, gold: 75000 }; // a first run, a good one, and one to be proud of
 
 // --- Names ---------------------------------------------------------------------------------------
 const GRABS = {
@@ -80,7 +84,8 @@ export class Tricks {
     this.multF = 1;           // near misses only add half a step, so the multiplier is kept as a fraction
     this.grabs = [];          // finished grabs this air: { id, name, t, tweak }
     this.live = false;        // a combo is running
-    this.stats = { topSpeed: 0, bigAir: 0, bigHeight: 0, bestTrick: null, tricks: [], nears: 0, crashes: 0 };
+    this.streak = 0;          // gates in a row
+    this.stats = { topSpeed: 0, bigAir: 0, bigHeight: 0, bestTrick: null, tricks: [], nears: 0, gates: 0, crashes: 0 };
   }
 
   // Called every step with seconds elapsed. Only plain riding lets a combo run out.
@@ -127,6 +132,8 @@ export class Tricks {
     if (g.t >= GRAB_MIN) this.grabs.push({ id: g.id, name: g.name, t: g.t, tweak: g.tweak });
     this.R.air.grab = null;
   }
+  // Has a grab been held long enough to count, now or earlier in this air?
+  get grabbed() { return this.grabs.length > 0 || (this.R.air.grab?.t ?? 0) >= GRAB_MIN; }
 
   // quality: 'perfect' | 'clean' | 'sketchy'. wasSwitch: stance at take-off.
   land({ quality, air, height, wasSwitch, minor }) {
@@ -150,12 +157,13 @@ export class Tricks {
     const fresh = this.fresh(name);
     pts = Math.round(pts * fresh / 10) * 10;
     this.score(name, pts, fresh < 1 ? 0.5 : spun >= 2 ? 2 : spun || grab ? 1 : 0.5);
-    this.bus.emit('trick', { name, points: pts, detail, air });
+    this.bus.emit('trick', { name, points: pts, detail, air, flips, half, grab: grab?.id ?? null, isSwitch: wasSwitch, kind: 'air' });
     return { name, points: pts, detail };
   }
 
   // --- Grinds and close calls -----------------------------------------------------------------------
   grind(kind, styles, t) {
+    const { R } = this;
     if (t < 0.18) return;
     let pts = 90 + 230 * t, best = '50-50', most = 0;
     for (const k in styles) if (k !== '50-50') { pts += styles[k] * 190; if (styles[k] > most) { most = styles[k]; best = k; } }
@@ -164,7 +172,7 @@ export class Tricks {
     const fresh = this.fresh(name);
     pts = Math.round(pts * fresh / 10) * 10;
     this.score(name, pts, fresh < 1 ? 0.5 : 1);
-    this.bus.emit('trick', { name, points: pts, detail: `slid a ${thing}, ${STYLES[best]}`, air: 0 });
+    this.bus.emit('trick', { name, points: pts, detail: `slid a ${thing}, ${STYLES[best]}`, air: 0, flips: 0, half: 0, grab: null, isSwitch: R.isSwitch, kind: 'grind' });
   }
   near(what, dist, side, speed) {
     const pts = Math.round((lerp(90, 30, sat((dist - 0.4) / 1.8)) * clamp(speed / 22, 0.6, 1.5)) / 5) * 5;
@@ -174,14 +182,28 @@ export class Tricks {
     this.bus.emit('near', { what, dist, side, points: pts });
   }
 
+  // Gates are for flow: they keep a combo going from one trick to the next, and each in a row is worth a little more. side: -1..1
+  gate({ run, i, of, x, y, z }, side) {
+    const points = Math.min(GATE.first + GATE.more * this.streak++, GATE.most), { streak } = this;
+    this.stats.gates++;
+    this.fill(GATE.boost);
+    this.score(null, points, GATE.step, GATE.keep);
+    this.bus.emit('gate', { run, i, of, streak, points, x, y, z, side });
+    if (i < of - 1 || streak < of || of < 3) return;
+    const name = 'Clean line', pts = Math.min(LINE.gate * of, LINE.most);
+    this.score(name, pts, 1, GATE.keep);
+    this.bus.emit('trick', { name, points: pts, detail: `all ${COUNT[of] ?? of} gates without a miss`, air: 0, flips: 0, half: 0, grab: null, isSwitch: this.R.isSwitch, kind: 'gates' });
+  }
+  missGate({ run, i, of }) { this.streak = 0; this.bus.emit('gateMiss', { run, i, of }); }
+
   // --- Combo ------------------------------------------------------------------------------------------
   // What a move is still worth, 1 for one not yet used in this combo. Variety pays, hopping on the spot does not.
   fresh(name) { let k = 1; for (const n of this.R.combo.names) if (n === name) k *= REPEAT; return k; }
-  score(name, points, step) {
+  score(name, points, step, clock = 1) {
     const { R, stats } = this, { combo } = R;
     this.multF = Math.min(MAX_MULT, this.live ? this.multF + step : 1);
     this.live = true;
-    combo.points += points; combo.mult = Math.floor(this.multF); combo.timer = 1;
+    combo.points += points; combo.mult = Math.floor(this.multF); combo.timer = Math.max(combo.timer, clock);
     if (name) {
       combo.names.push(name);
       const e = { name, points };
@@ -202,7 +224,7 @@ export class Tricks {
   crash() { this.stats.crashes++; this.lose(); }
   lose() {
     const { combo } = this.R;
-    this.R.air.grab = null; this.grabs.length = 0;
+    this.R.air.grab = null; this.grabs.length = 0; this.streak = 0;
     if (this.live) this.bus.emit('comboLost', { points: combo.points, mult: combo.mult, total: Math.round(combo.points * combo.mult) });
     this.clear();
   }
@@ -226,7 +248,7 @@ export class Tricks {
     return {
       score: s, time: R.time, topSpeed: stats.topSpeed, bigAir: stats.bigAir, bigHeight: stats.bigHeight,
       bestTrick: stats.bestTrick, tricks: stats.tricks.slice().sort((a, b) => b.points - a.points),
-      nears: stats.nears, crashes: stats.crashes,
+      nears: stats.nears, gates: stats.gates, crashes: stats.crashes,
       medal: s >= MEDALS.gold ? 'gold' : s >= MEDALS.silver ? 'silver' : s >= MEDALS.bronze ? 'bronze' : null,
     };
   }

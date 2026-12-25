@@ -4,7 +4,8 @@
 //   heightAt(x, z)          snow plus kicker decks        terrainAt(x, z)   snow only
 //   normalAt(x, z, out?)    unit normal of heightAt       deckAt(x, z)      index of the kicker deck underfoot, or -1
 //   treesNear(x, z, r, cb)  cb(i, distance squared), i indexes trees.data in steps of 8. Same for rocksNear.
-//   posts                   x, y at the snow, z, radius: lift towers and buildings, as solid as trunks
+//   posts                   x, y at the snow, z, radius: lift towers, buildings and the legs of arches, as solid as trunks
+//   gates, signs            what stands along the run to read and to ride through, see ARCHITECTURE.md
 import { rng, clamp, lerp, sat, smooth, DEG, TAU } from './math.js';
 import { Noise } from './noise.js';
 import { D0, MAP_H } from './course.js';
@@ -21,11 +22,11 @@ export async function buildWorld(plan, field, region, tick = async () => {}) {
   const at = plan.at;
   const lineX = (d) => at(plan.cx, d) + at(plan.flow, d); // the flow line, in world x
 
-  const lips = crevasseLips(plan);
+  const lips = plan.gap && crevasseLips(plan);
   const terrainAt = (x, z) => {
     if (!field.inside(x, z)) return region.at(x, z);
     const y = field.at(x, z);
-    return lips.near(x, z) ? lips.mend(x, z, y) : y;
+    return lips && lips.near(x, z) ? lips.mend(x, z, y) : y;
   };
 
   // --- Kickers ----------------------------------------------------------------------------------
@@ -68,6 +69,7 @@ export async function buildWorld(plan, field, region, tick = async () => {}) {
 
   // --- Rails and logs ---------------------------------------------------------------------------
   const rails = plan.rails.map((r, i) => makeRail(r, plan, terrainAt, rng(plan.seed * 131 + i * 17 + 7)));
+  const gates = standGates(plan, terrainAt, lineX), signs = standSigns(plan, terrainAt);
   await tick(0.1);
 
   // --- Keep-clear map ---------------------------------------------------------------------------
@@ -83,8 +85,11 @@ export async function buildWorld(plan, field, region, tick = async () => {}) {
   for (const r of rails) {
     const n = r.pts.length / 3 - 1, xa = r.pts[0], za = r.pts[2], xb = r.pts[n * 3], zb = r.pts[n * 3 + 2];
     const m = (xb - xa) / (za - zb);
-    keepClear(-za - 6, -zb + 50, (d) => xa + m * (d + za), CLEAR, 6); // and where you come down if you pop off the end
+    keepClear(-za - 8, -zb + 54, (d) => xa + m * (d + za), CLEAR, 6); // and where you come down if you pop off the end
   }
+  for (const g of gates) keepClear(g.d - 12, g.d + 12, () => g.x, g.w / 2 + 2.2, 5);
+  for (const s of signs) if (s.kind !== 'flag') keepClear(-s.z - 5, -s.z + 5, () => s.x, 4 + (s.w || 0) / 2, 4);
+  for (const o of plan.open) keepClear(o.d0, o.d1, (d) => at(plan.cx, d) + o.u, o.half);
   zones.sort((a, b) => a.d0 - b.d0);
   // The lift line and the village are cleared whatever the slope is doing.
   const { lift, village } = plan;
@@ -107,15 +112,42 @@ export async function buildWorld(plan, field, region, tick = async () => {}) {
   const posts = new Float32Array([
     ...lift.towers.flatMap((d) => [lift.at(d), terrainAt(lift.at(d), -d), -d, 0.55]),
     ...village.flatMap((v) => [v.x, terrainAt(v.x, -v.d), -v.d, 0.55 * Math.max(v.w, v.l)]),
+    ...signs.flatMap((s) => (s.kind === 'arch' ? legs(s, terrainAt) : [])),
   ]);
   await tick(1);
 
   return {
     plan, field, region,
     heightAt, terrainAt, normalAt, deckAt, lineX,
-    kickers, rails, trees, rocks, posts,
+    kickers, rails, gates, signs, trees, rocks, posts,
     treesNear: near(trees), rocksNear: near(rocks),
   };
+}
+
+// --- Gates and signs -----------------------------------------------------------------------------
+// A gate stands square to the line that leads through it.
+function standGates(plan, terrainAt, lineX) {
+  const count = [];
+  const gates = plan.gates.map((g) => {
+    const x = plan.at(plan.cx, g.d) + g.u, z = -g.d, slant = (lineX(g.d + 3) - lineX(g.d - 3)) / 6, l = Math.hypot(1, slant), i = count[g.run] ?? 0;
+    count[g.run] = i + 1;
+    return { x, y: terrainAt(x, z), z, d: g.d, w: g.w, nx: 1 / l, nz: slant / l, run: g.run, i, of: 0 };
+  });
+  for (const g of gates) g.of = count[g.run];
+  return gates;
+}
+// Signs face the people coming down.
+function standSigns({ signs, at, cx }, terrainAt) {
+  return signs.map(({ d, u, ...what }) => {
+    const x = at(cx, d) + u, z = -d, yaw = Math.atan2((at(cx, d - 6) - at(cx, d + 6)) / 12, 1);
+    return { ...what, x, y: terrainAt(x, z), z, yaw };
+  });
+}
+function legs({ x, z, yaw, w }, terrainAt) {
+  return [-1, 1].flatMap((side) => {
+    const lx = x + side * Math.cos(yaw) * w / 2, lz = z - side * Math.sin(yaw) * w / 2;
+    return [lx, terrainAt(lx, lz), lz, 0.35];
+  });
 }
 
 // --- The crevasse --------------------------------------------------------------------------------
@@ -232,9 +264,8 @@ function makeRail(r, plan, terrainAt, rand) {
 // --- Trees ---------------------------------------------------------------------------------------
 // x, y, z, height, yaw, variant, tint 0..1, lean (radians off vertical, toward yaw)
 async function plantTrees({ plan, terrainAt, steepness, blocked, reserved, lineX, tick }) {
-  const { at } = plan, { chuteEnd } = plan.marks;
+  const { at, treeline } = plan; // nothing grows much above that
   const N = new Noise(plan.seed * 53 + 29), r = rng(plan.seed * 101 + 3);
-  const treeline = at(plan.P, chuteEnd) + 30; // nothing grows much above the foot of the couloir
   const data = new Float32Array(TREES_MAX * 8);
   let n = 0;
 
@@ -262,7 +293,7 @@ async function plantTrees({ plan, terrainAt, steepness, blocked, reserved, lineX
   // The run and its walls, on a 5 m grid thinned by a density field.
   const CELL = 5;
   let rows = 0;
-  for (let d = 860; d < 3955; d += CELL) {
+  for (let d = D0 + 8; d < 3955; d += CELL) {
     const c = at(plan.cx, d), w = at(plan.W, d), dIn = at(plan.treeIn, d), dOut = at(plan.treeOut, d);
     if (dIn + dOut > 0.01) for (let gx = -MAP_EDGE + 1; gx < MAP_EDGE; gx += CELL) {
       const roll = r(), x = gx + r.range(-1.75, 1.75), z = -(d + r.range(-1.75, 1.75));
@@ -284,7 +315,7 @@ async function plantTrees({ plan, terrainAt, steepness, blocked, reserved, lineX
       if (s > 1.15) continue;
       plant(x, z, terrainAt(x, z), open, Math.min(s, 1));
     }
-    if ((++rows & 127) === 0) await tick(0.1 + 0.6 * (d - 860) / 3100);
+    if ((++rows & 127) === 0) await tick(0.1 + 0.6 * d / 3955);
   }
 
   // The flanks, sampled from the regional mountain. Spacing adapts to how much of it is below the treeline,
@@ -317,51 +348,30 @@ async function plantTrees({ plan, terrainAt, steepness, blocked, reserved, lineX
 // --- Rocks ---------------------------------------------------------------------------------------
 // x, y (centre), z, radius, yaw, variant 0..3, squash (height over width), snow 0..1
 function scatterRocks({ plan, terrainAt, steepness, blocked, lineX }) {
-  const { at } = plan, { chute, chuteEnd, glade, gladeEnd } = plan.marks;
-  const r = rng(plan.seed * 211 + 9);
-  const list = [];
-  const put = (x, d, rad, line = 7) => {
-    if (d < 30 || Math.abs(x) > 236) return false;
-    if (Math.abs(x - lineX(d)) < rad + line || blocked(x, d)) return false;
-    if (steepness(x, -d, 1.5) > 1.7) return false;
-    for (let i = 0; i < list.length; i += 8) if (Math.hypot(list[i] - x, list[i + 2] + d) < (list[i + 3] + rad) * 0.75) return false;
-    const squash = r.range(0.55, 0.95);
+  const { at } = plan, r = rng(plan.seed * 211 + 9), list = [];
+  const put = (x, d, rad, squash = r.range(0.55, 0.95)) => {
     list.push(x, terrainAt(x, -d) + rad * squash * r.range(0.1, 0.35), -d, rad, r() * TAU, r.int(0, 3), squash, sat(r.range(0.15, 1.05)));
+  };
+  // The ones that make a lane stand exactly where the plan wants them, and tall enough to be seen from far off.
+  for (const b of plan.boulders) put(at(plan.cx, b.d) + b.u, b.d, b.r, r.range(0.85, 1.15));
+
+  // The rest lie where they fell, out of everybody's way.
+  const drop = (x, d, rad) => {
+    if (d < 20 || Math.abs(x) > 236 || Math.abs(x - lineX(d)) < rad + 7 || blocked(x, d) || steepness(x, -d, 1.5) > 1.7) return false;
+    for (let i = 0; i < list.length; i += 8) if (Math.hypot(list[i] - x, list[i + 2] + d) < (list[i + 3] + rad) * 0.75) return false;
+    put(x, d, rad);
     return true;
   };
-  // Outcrops: one big rock with smaller ones broken off around it.
-  const outcrop = (u, d, big, count) => {
-    const x = at(plan.cx, d) + u;
-    if (!put(x, d, big)) return;
-    for (let i = 0; i < count; i++) {
+  for (const s of plan.scree) for (let i = 0; i < s.n; i++) {
+    // One big one, with smaller ones broken off around it.
+    const d = r.range(s.d0, s.d1), side = r.sign(), big = r.range(...s.big);
+    const x = at(plan.cx, d) + side * (r.range(s.u0, s.u1) + (s.wall ? at(plan.W, d) : 0));
+    if (!drop(x, d, big)) continue;
+    for (let k = r.int(0, s.bits); k > 0; k--) {
       const a = r() * TAU, q = big * r.range(1.1, 2.6);
-      put(x + Math.cos(a) * q, d + Math.sin(a) * q * 1.4, big * r.range(0.2, 0.55));
+      drop(x + Math.cos(a) * q, d + Math.sin(a) * q * 1.4, big * r.range(0.2, 0.55));
     }
-  };
-
-  // A few sit so close to the line that you have to pick a side. Holding your nerve and going straight just clears them.
-  // Never close behind anything that throws you in the air.
-  const splitter = (lo, hi, n, r0, r1) => {
-    for (let i = 0, tries = 0; i < n && tries < 40; tries++) {
-      const d = r.range(lo, hi), rad = r.range(r0, r1), x = lineX(d) + r.sign() * (rad + r.range(1.1, 2));
-      if (put(x, d, rad, -10)) i++;
-    }
-  };
-  splitter(440, 500, 1, 1.8, 2.6);
-  splitter(chuteEnd - 35, chuteEnd + 15, 1, 1.6, 2.2);
-
-  for (let i = 0; i < 30; i++) outcrop(r.sign() * r.range(16, 118), r.range(40, chute - 20), r.range(1, 3.6), r.int(1, 5));
-  // Couloir: both walls are lined with it.
-  for (let d = chute - 40; d < chuteEnd + 20; d += r.range(5, 11)) {
-    const s = r.sign(), w = at(plan.W, d);
-    outcrop(s * (w + r.range(-9, 20)), d, r.range(0.9, 3.8), r.int(0, 3));
   }
-  // Shoulders of the cliff bands.
-  for (const c of plan.cliffs) for (let i = 0; i < 16; i++) {
-    outcrop(c.u + r.sign() * (c.w + r.range(-6, 12)), c.d + r.range(-7, 12), r.range(0.8, 2.8), r.int(0, 2));
-  }
-  // The odd boulder in the trees.
-  for (let i = 0; i < 26; i++) outcrop(r.sign() * r.range(10, 62), r.range(glade - 40, gladeEnd - 60), r.range(0.7, 1.9), r.int(0, 1));
   return { n: list.length / 8, data: new Float32Array(list) };
 }
 

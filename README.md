@@ -9,10 +9,12 @@ the mountains, trees, rider, snow, music and every sound are made in code while 
 
 ## The run
 
-3.4 km from a summit above the clouds to a village in the valley: an open bowl, a couloir between rock walls, a forest to thread,
-a terrain park with kickers and rails, a jump over a crevasse, and the ride home. It takes about two and a half minutes.
+3.4 km from a summit above the clouds to a village in the valley. It starts with a drop: two seconds after the gate you are in the air
+off the summit cornice. Then a gully to carve from wall to wall, a boulder field, a couloir between rock walls, a forest to thread,
+a terrain park with kickers and rails, a jump over a crevasse, and the ride home. It takes a little over two minutes.
 
-Spin, flip, grab and slide rails to build a combo, and pass close to trees to stretch it. Land it to bank the points; crash and they are gone.
+Spin, flip, grab and slide rails to build a combo. Ride through gates and pass close to trees to stretch it. Land it to bank the points;
+crash and they are gone.
 Every seed is a different mountain with its own name, and each can be ridden at first light, on a bluebird day or under the northern lights.
 There are medals to win and four outfits to win them in, and the biggest jump of every run is played back at the end.
 
@@ -27,9 +29,14 @@ There are medals to win and four outfits to win them in, and the biggest jump of
 | Grab: indy, melon, mute, tail | Z X C V or J K L I | X RB B Y |
 | Boost | Shift | RT |
 | Camera, reset, pause | Q, R, Esc | LB, Back, Start |
+| How to do every move | H | |
 | Sound on or off | M | |
 
 On a phone, steer with the left thumb and jump, grab and boost with the right.
+
+There is nothing to learn by heart. In the air the screen shows what each key does at that moment, and a light between them tells you
+how the landing would go if you let go now. After a crash it says what went wrong. **Moves**, on the title and in the pause menu, acts out
+all sixteen: how each is done, and what it is worth.
 
 ## Run it yourself
 

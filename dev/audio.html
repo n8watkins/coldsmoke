@@ -21,7 +21,7 @@
 </style>
 
 <h1>Sound desk</h1>
-<p>Click anything to start. Every event the ride can emit, the numbers it streams, and a scripted run that uses them all.</p>
+<p>Click anything to start. Every event the ride can emit, the numbers it streams, and scripted runs that use them all.</p>
 <canvas id="scope" height="150"></canvas>
 <section><b>Scene</b><div id="scenes"></div></section>
 <section><b>Ride</b><div id="ride"></div></section>
@@ -31,12 +31,15 @@
 <section><b>Crashes</b><div id="crashes"></div></section>
 <section><b>Scoring</b><div id="scoring"></div></section>
 <section><b>Course</b><div id="course"></div></section>
+<section><b>Levels</b><div id="levels"></div></section>
+<section><b>Lessons</b><div id="lessons"></div></section>
 <section><b>Interface</b><div id="ui"></div></section>
 <section><b>Mix</b><div id="mix"></div></section>
 
 <script type="module">
 import { GameAudio } from '../js/audio.js';
 import { Bus } from '../js/bus.js';
+import { ZONES } from '../js/levels.js';
 import { clamp, damp, sat, TAU } from '../js/math.js';
 
 // ---- A rider made of numbers -------------------------------------------------------------------
@@ -50,9 +53,9 @@ const blank = () => ({
   boost: 0, boosting: false, score: 0, combo: { points: 0, mult: 1, timer: 0, names: [] },
 });
 
-// Rides a fixed script through everything that can happen on the mountain in about two and a half minutes.
-// Every line is [seconds, move, details], and every move is a method of ScriptedRide.
-const SCRIPT = [
+// Scripts for a ride. Every line is [seconds, move, details], and every move is a method of ScriptedRide.
+// The first goes through nearly everything that can happen on the mountain, in about two and a half minutes.
+const WHOLE = [
   [1, 'go', { speed: 15 }],
   [8.5, 'jump', { air: 0.7, power: 0.4 }],
   [12, 'cruise', { speed: 19 }],
@@ -106,13 +109,75 @@ const SCRIPT = [
   [141, 'finish'],
   [144, 'results'],
 ];
+// A level, as short as most of them are: gates all the way, one goal on the hill and two more at the line.
+const LEVEL = [
+  [1, 'go', { speed: 17, zone: 'Glades' }],
+  [5.5, 'gates', { of: 6, every: 1.4 }],
+  [15, 'jump', { air: 1.3, grab: 'indy', trick: 'Backside 180 Indy', points: 380 }],
+  [18, 'gates', { of: 8, every: 1.2, miss: 5 }],
+  [21, 'near', { what: 'tree', dist: 0.8, side: 1 }],
+  [29, 'goal', 1],
+  [30, 'bank'],
+
+  [31, 'zone', 'The gully'],
+  [31, 'cruise', { speed: 23 }],
+  [33, 'gates', { of: 10, every: 1 }],
+  [45, 'jump', { air: 2.2, kicker: true, grab: 'melon', trick: 'Frontside 540 Melon', points: 980, quality: 'perfect' }],
+
+  [49, 'zone', 'Boulder field'],
+  [50.6, 'near', { what: 'rock', dist: 0.7, side: -1 }],
+  [52, 'near', { what: 'rock', dist: 1.1, side: 1 }],
+  [54.5, 'jump', { air: 1.8, trick: 'Backflip', points: 700 }],
+
+  [58, 'zone', 'Home run'],
+  [64, 'bank'],
+  [64, 'finish'],
+  [64, 'goal', 2],
+  [64, 'goal', 3],
+  [67.6, 'results'],
+];
+// How First Tracks begins. The seconds are the world's, and during a lesson those are long.
+const TAUGHT = [
+  [1, 'go', { speed: 14 }],
+  [5.5, 'lesson', 'next'],
+  [6.7, 'lesson', 'now'],
+  [6.9, 'lesson', 'hold'],
+  [7.3, 'gates', { of: 5, every: 1.4 }],
+  [8.8, 'lesson', 'done'],
+
+  [16, 'lesson', 'next'],
+  [17, 'lesson', 'now'],
+  [17.15, 'lesson', 'hold'],
+  [17.7, 'lesson', 'release'],
+  [17.85, 'jump', { air: 1.1 }],
+  [17.85, 'lesson', 'done'],
+  [21, 'goal', 1],
+
+  [25, 'jump', { air: 2.4, kicker: true, trick: 'Frontside 360', points: 540 }],
+  [25.4, 'lesson', 'now'],
+  [25.6, 'lesson', 'hold'],
+  [26.7, 'lesson', 'release'],
+  [26.85, 'lesson', 'hold'],
+  [27.45, 'lesson', 'done'],
+  [30, 'lesson', null],
+  [36, 'finish'],
+  [39, 'results'],
+];
+const SCRIPTS = { 'the whole mountain': WHOLE, 'a short level': LEVEL, 'the first lessons': TAUGHT };
+// How fast the world runs while a lesson waits for a key to go down, or to come up. The clock takes a moment to get there.
+const SLOW = { now: 0.07, release: 0.14 };
+const drag = (pace, want, dt) => damp(pace, want, want < pace ? 14 : 9, dt);
 
 class ScriptedRide {
-  constructor(audio, bus) { Object.assign(this, { audio, bus, R: blank(), i: 0, target: 0 }); }
+  constructor(audio, bus, script = WHOLE) {
+    Object.assign(this, { audio, bus, script, R: blank(), i: 0, target: 0, time: 0, pace: 1, want: 1, streak: 0, string: null });
+  }
 
-  frame(t, dt) {
-    const { R, bus } = this;
-    while (this.i < SCRIPT.length && SCRIPT[this.i][0] <= t) { const [, move, d] = SCRIPT[this.i++]; this[move](d || {}, t); }
+  frame(real) {
+    const { R, bus, script } = this;
+    this.pace = drag(this.pace, this.want, real);
+    const dt = real * this.pace, t = this.time += dt;
+    while (this.i < script.length && script[this.i][0] <= t) { const [, move, d] = script[this.i++]; this[move](d === undefined ? {} : d, t); }
     R.t += dt; R.time = t;
     const rolling = R.mode === 'ground', down = R.mode === 'crash';
     R.speed = damp(R.speed, down ? 0 : this.target + (R.boosting ? 7 : 0), down ? 2.6 : 0.6, dt);
@@ -122,11 +187,12 @@ class ScriptedRide {
     R.edge = damp(R.edge, rolling ? swing : 0, 6, dt);
     R.carve = rolling ? sat(Math.abs(R.edge) * 1.25 - 0.15) : 0;
     R.slip = rolling ? sat(0.7 * Math.sin(t * 0.77) ** 9) : 0;
-    const next = SCRIPT.slice(this.i).find((s) => s[1] === 'jump');
+    const next = script.slice(this.i).find((s) => s[1] === 'jump');
     R.crouch = rolling && next && next[0] - t < 0.45 ? 1 - (next[0] - t) / 0.45 : 0;
 
     if (R.mode === 'air') this.fly();
     if (R.mode === 'grind') this.slide(t);
+    if (this.string && t >= this.string.next) this.pass(this.string);
     if (R.mode === 'crash' && R.t >= this.lying) { R.mode = 'ground'; R.speed = 2; R.t = 0; bus.emit('respawn'); }
     if (R.boosting && t >= this.burnUntil) { R.boosting = false; bus.emit('boostEnd'); }
   }
@@ -145,8 +211,16 @@ class ScriptedRide {
     if (R.t >= this.sliding.len) { R.mode = 'ground'; this.bus.emit('grindEnd', { ...this.sliding, t: R.t }); this.score(200); }
   }
 
+  pass(s) {
+    const i = s.i++, { of, every, miss } = s;
+    s.next += every; if (s.i === of) this.string = null;
+    if (i === miss) { this.streak = 0; this.bus.emit('gateMiss', { run: 0, i, of }); return; }
+    this.bus.emit('gate', { run: 0, i, of, streak: ++this.streak, points: 50, side: i % 2 ? 0.6 : -0.6 });
+    this.score(50);
+  }
+
   // The moves.
-  go({ speed }) { this.R.mode = 'ground'; this.R.t = 0; this.target = speed; this.bus.emit('start'); this.zone('Summit bowl'); }
+  go({ speed, zone = 'Summit bowl' }) { this.R.mode = 'ground'; this.R.t = 0; this.target = speed; this.bus.emit('start'); this.zone(zone); }
   cruise({ speed }) { this.target = speed; }
   snow(s) { Object.assign(this.R, s); }
   zone(name) { this.R.zone = name; this.bus.emit('zone', { name }); }
@@ -187,9 +261,12 @@ class ScriptedRide {
     this.bus.emit('bank', { points: combo.points, mult: combo.mult, total: combo.points * combo.mult });
     combo.points = 0; combo.mult = 1;
   }
+  gates(s, t) { this.string = { ...s, i: 0, next: t }; this.streak = 0; }
+  goal(done) { this.bus.emit('goal', { i: done - 1, text: 'Ride through 20 gates', done, of: 3 }); }
+  lesson(state) { this.want = SLOW[state] || 1; this.bus.emit('lesson', { id: state && 'jump', state }); }
   ready() { this.R.boost = 1; this.bus.emit('boostReady'); }
   boost(len, t) { this.R.boosting = true; this.burnUntil = t + len; this.bus.emit('boostStart'); }
-  finish() { this.R.mode = 'finish'; this.target = 0; this.bus.emit('finish', { score: 12000, time: 141, medal: 'gold' }); }
+  finish() { this.R.mode = 'finish'; this.target = 0; this.bus.emit('finish', { score: 12000, time: this.time, medal: 'gold' }); }
   results() { this.audio.setScene('results'); }
 }
 
@@ -210,13 +287,15 @@ async function renderOffline({ seconds, rate = 48000, fps = 60, setup, frame }) 
   const t0 = performance.now(), buffer = await ctx.startRendering();
   return { buffer, audio, ms: performance.now() - t0 };
 }
-window.dev = { GameAudio, Bus, ScriptedRide, SCRIPT, blank, renderOffline };
+window.dev = { GameAudio, Bus, ScriptedRide, SCRIPTS, blank, renderOffline };
 
 // ---- The desk -----------------------------------------------------------------------------------
 
 const bus = new Bus(), audio = window.audio = new GameAudio(bus), R = blank();
-let script = null, began = 0, rail = null;
+let ride = null, rail = null, streak = 0, pace = 1, want = 1;
 R.mode = 'ground';
+bus.on('zone', ({ name }) => { R.zone = name; });
+bus.on('lesson', ({ state }) => { want = SLOW[state] || 1; });
 
 const $ = (id) => document.getElementById(id);
 const button = (to, text, fn) => {
@@ -237,10 +316,9 @@ const choose = (to, names, fn) => { // one of these is always on, the first to b
   all[0].classList.add('on');
 };
 
-for (const name of ['title', 'run', 'pause', 'results']) button('scenes', name, () => { script = null; audio.setScene(name); });
-button('scenes', 'Play the scripted run', () => {
-  audio.setScene('title'); audio.setScene('run');
-  script = new ScriptedRide(audio, bus); began = performance.now();
+for (const name of ['title', 'run', 'pause', 'results']) button('scenes', name, () => { ride = null; audio.setScene(name); });
+for (const [name, script] of Object.entries(SCRIPTS)) button('scenes', `Play ${name}`, () => {
+  audio.setScene('title'); audio.setScene('run'); ride = new ScriptedRide(audio, bus, script);
 });
 
 // Where the sliders put the rider: on a rail, in the air or on the snow.
@@ -258,7 +336,8 @@ button('surface', 'boost', (b) => {
   bus.emit(R.boosting ? 'boostStart' : 'boostEnd');
 });
 
-// Every event, as [button, event, details]. Details that follow the multiplier slider are functions.
+// Every event, as [button, event, details]. Details that depend on something are functions.
+const gate = (i, of) => ({ run: 0, i, of, streak: ++streak, points: 50, side: streak % 2 ? -0.6 : 0.6 });
 const EVENTS = {
   moves: [
     ['pop', 'pop', { power: 0.6 }],
@@ -293,9 +372,16 @@ const EVENTS = {
   ],
   course: [
     ['start', 'start'],
-    ...['Summit bowl', 'Couloir', 'Glades', 'Terrain park', 'The gap', 'Home run'].map((name) => [name, 'zone', { name }]),
+    ...Object.keys(ZONES).map((name) => [name, 'zone', { name }]),
     ['finish', 'finish', { score: 9000, time: 140, medal: 'gold' }],
   ],
+  levels: [
+    ['gate', 'gate', () => gate(0, 99)], // again and again: every one is a step further up
+    ['last gate', 'gate', () => gate(streak, streak + 1)],
+    ['gate miss', 'gateMiss', () => { streak = 0; return { run: 0, i: 0, of: 5 }; }],
+    ...['first goal', 'second goal', 'all goals'].map((text, i) => [text, 'goal', { i, text, done: i + 1, of: 3 }]),
+  ],
+  lessons: ['next', 'now', 'hold', 'release', 'done', 'again'].map((state) => [state, 'lesson', { id: 'jump', state }]), // 'now' and 'release' slow time
   ui: ['hover', 'click', 'back', 'start'].map((kind) => [kind, 'ui', { kind }]),
 };
 for (const [row, list] of Object.entries(EVENTS)) {
@@ -312,8 +398,9 @@ let ears = null, last = performance.now(), peak = 0;
 requestAnimationFrame(function draw(now) {
   requestAnimationFrame(draw);
   const dt = clamp((now - last) / 1000, 0, 0.1); last = now;
-  if (script) script.frame((now - began) / 1000, dt);
-  audio.update(script ? script.R : audio.scene === 'title' ? null : R, dt);
+  pace = drag(pace, want, dt); R.time += dt * pace;
+  if (ride) ride.frame(dt);
+  audio.update(ride ? ride.R : audio.scene === 'title' ? null : R, dt);
 
   for (const b of $('scenes').children) b.classList.toggle('on', b.textContent === audio.scene);
   if (audio.mix && !ears) { ears = audio.ctx.createAnalyser(); ears.fftSize = 4096; audio.mix.out.connect(ears); }

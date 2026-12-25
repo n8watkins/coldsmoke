@@ -89,7 +89,7 @@ void main(){
       dye=spray(lip-0.17,0.105,nn)*0.95+spray(side-0.20,0.055,nn)*0.72*start;
       if (tone==2) {
         float a=vUV.z-b*0.62, c=abs(fract((a-0.4)/3.2)-0.5)*3.2;            // distance to the nearest chevron stroke
-        float ch=smoothstep(0.34,0.20,c+(nn-0.5)*0.20)*smoothstep(3.7,3.35,b+(nn-0.5)*0.3)*smoothstep(0.9,1.1,a)*smoothstep(10.4,10.0,a);
+        float ch=smoothstep(0.34,0.20,c+(nn-0.5)*0.20)*smoothstep(hw*0.48,hw*0.48-0.35,b+(nn-0.5)*0.3)*smoothstep(0.9,1.1,a)*smoothstep(10.4,10.0,a);
         if (ch>dye) { dye=ch*0.80; dt=1; } else dt=0;
       }
       dye*=0.80+0.45*n2.b;
@@ -125,6 +125,9 @@ void main(){
   float sh=sunAt(vP,Ng,hill)*trailSh; ao*=hill.z*(0.776+0.224*hill.y);
   vec3 col=snowShade(vP,N,V,sh,ao)*tint;
   col=dyed(col,dye,dt);
+#ifdef SHADOW_FAST
+  if (cov<0.98 && cov<ign(gl_FragCoord.xy)) discard; // no multisampling there to fade the rim with
+#endif
   oC=finish(col,cov);
 }`;
 
@@ -185,22 +188,25 @@ void main(){
   c+=sun*sh*min(pow(max(dot(Ni,H),0.0),90.0)*0.9,1.2)*(0.15+wet);
 
   // Firn above, still snow, and snow lying on every shelf.
-  float n0=texture(uNoiseTex,vP.xz/5.0).r, firn=1.0-smoothstep(0.9,2.7,h+(tone-0.5)*1.6+(warp.r-0.5)*2.4);
-  firn=max(firn,smoothstep(-0.15,0.25,vUV.z)); float shelf=smoothstep(0.62,0.70,Ng.y+(n0-0.5)*0.24+(r3.z-0.45)*0.30+(r2.z-0.5)*0.20), w=max(firn,shelf*0.92);
+  float n0=texture(uNoiseTex,vP.xz/5.0).r, fd=h+(tone-0.5)*0.5+(warp.r-0.5)*1.5+(r3.z-0.5)*1.5+(r2.z-0.5)*0.9, firn=1.0-smoothstep(1.82,1.82+max(fwidth(fd),0.07),fd);
+  float top=1.0-smoothstep(0.02,0.30,h); firn=max(firn,smoothstep(-0.15,0.25,vUV.z)*top); // the wall is hollowed back past the edge line in places: only what lies on the surface is run
+  float sv=Ng.y+(n0-0.5)*0.22+(r3.z-0.45)*0.40+(r2.z-0.5)*0.30-0.68, shelf=smoothstep(0.0,max(fwidth(sv),0.018),sv)*(1.0-smoothstep(9.0,17.0,h)), w=max(firn,shelf*0.96);
   if (w>0.004) {
-    float edge=smoothstep(0.35,-0.6,vUV.z);     // out on the surface it is the run, past the lip it is bare cut firn
+    float edge=max(smoothstep(0.35,-0.6,vUV.z),1.0-top); // out on the surface it is the run, past the lip it is bare cut firn
     float cord=(1.0-smoothstep(0.16,0.42,fwidth(vP.x)/0.13))*smoothstep(2.1,4.3,vUV.z+(n0-0.5)*2.0);
     vec2 det=snowRelief(vP,dist,1.0-cord)*1.2; det.x+=cos((vP.x/0.13-vK.w/255.0)*6.2831853)*0.42*cord;
     float cut=edge*(1.0-shelf);
     vec3 Ns=normalize(mix(tiltN(Ng,det),normalize(Ng+T*s.x*0.40+B*s.y*0.50),cut));
     vec3 sc=snowShade(vP,Ns,V,sh,mix(ao,ao*mix(1.0,cav,0.5),cut))*mix(1.0,0.86+0.22*tone,cut);
-    sc=mix(sc,sc*vec3(0.74,0.91,1.0),cut*smoothstep(0.3,2.2,h)*0.8)*(1.0-0.35*min(dirt,1.0)*cut);
+    sc=mix(sc,sc*vec3(0.50,0.84,1.10),edge*smoothstep(0.2,1.8,h)*(1.0-0.8*sh))*(1.0-0.35*min(dirt,1.0)*cut);
     sc=mix(sc,dot(sc,vec3(0.3,0.5,0.2))*vec3(0.22,0.92,1.45)+body*up*ao*0.4,shelf*smoothstep(1.5,7.0,h)*(1.0-sh*0.9));
     sc+=sun*hill.x*vec3(0.22,0.52,0.68)*exp(-h*0.6)*0.12*edge;                // the lip glows a little
     c=mix(c,sc,w);
   }
+  c*=mix(1.0,0.22,smoothstep(12.0,23.0,h)); // nobody has seen the bottom
   // The apron thins out into the run (alpha to coverage) instead of ending in a line.
-  oC=finish(c,1.0-smoothstep(3.3,4.7,vUV.z+(texture(uNoiseTex,vP.xz/3.7).r-0.5)*2.4));
+  // Without multisampling it simply ends where it dips under the snow.
+  oC=finish(c,1.0-smoothstep(4.7,5.6,vUV.z+(texture(uNoiseTex,vP.xz/3.7).r-0.5)*0.9)); // not before 4.3 m: closer in, the ground under it has begun to drop
 }`;
 
 // ==== made things and bare rock: one shader for every material =======================================
@@ -385,11 +391,17 @@ void main(){
     vec4 r=rockT(vec2(0.45,1.7),vec2(0.0)), g=noiseT(vec2(0.35,4.5),vec2(0.2)); float ridge=smoothstep(0.30,0.72,g.r*0.55+r.b*0.55);
     alb=mix(vec3(0.030,0.022,0.018),vec3(0.155,0.118,0.090),ridge)*(0.7+0.6*n0.r); alb=mix(alb,vec3(0.20,0.24,0.14)*(0.6+0.6*n1.r),smoothstep(0.60,0.72,n0.g)*0.55); // old man's beard
     N=normalize(N+(T*(r.x-0.5)+B*(r.y-0.5))*1.7+B*(g.g-0.5)*1.2); ao*=0.55+0.45*ridge; rough=0.85;
-    // Where people have slid it is bare, honey-coloured wood; snow stays lying on the shoulders.
+    // Where people have slid it is bare wood, weathered between the runs; snow stays lying on the shoulders.
     float slid=smoothstep(par*0.55,par*0.42,abs(vT.y)+(n0.b-0.5)*0.03)*smoothstep(0.1,0.3,par); vec4 g3=noiseT(vec2(0.6,30.0),vec2(0.7));
-    alb=mix(alb,vec3(0.42,0.25,0.115)*(0.62+0.7*g3.r),slid); N=normalize(mix(N,normalize(Ng+B*(g3.g-0.5)*0.5),slid)); ao=mix(ao,vC.a,slid); rough=mix(rough,0.42,slid); bare=1.0-slid;
+    alb=mix(alb,mix(vec3(0.34,0.225,0.130),vec3(0.27,0.235,0.195),smoothstep(0.35,0.7,g.r))*(0.55+0.8*g3.r),slid); N=normalize(mix(N,normalize(Ng+B*(g3.g-0.5)*0.5),slid)); ao=mix(ao,vC.a,slid); rough=mix(rough,0.60,slid); bare=1.0-slid;
   } else if (id==${M.NET}) {
-    vec2 q=vec2(vT.x+vT.y,vT.x-vT.y)/0.075; vec2 dq=vec2(fw.x+fw.y)/0.075; float a=lines(q.x,dq.x,0.16), b=lines(q.y,dq.y,0.16); cov*=mix(a+b-a*b,0.30,smoothstep(0.20,0.45,max(dq.x,dq.y))); rough=0.6; ao=1.0; // a veil once the mesh nears a pixel
+    vec2 q=vec2(vT.x+vT.y,vT.x-vT.y)/0.075; float dq=(fw.x+fw.y)/0.075; rough=0.6; ao=1.0;
+#ifdef SHADOW_FAST
+    // One sample a pixel: widen the mesh with distance, so that its lines stay whole and never turn to noise.
+    float k=exp2(ceil(log2(max(dq*6.0,1.0)))); vec2 e=0.5-abs(fract(q/k)-0.5); cov=step(min(e.x,e.y),max(0.08,dq*0.5)/k);
+#else
+    float a=lines(q.x,dq,0.16), b=lines(q.y,dq,0.16); cov*=mix(a+b-a*b,0.30,smoothstep(0.20,0.45,dq)); // a veil once the mesh nears a pixel
+#endif
     extra=alb*uSunCol.rgb*sh*max(-dot(Ng,L),0.0)*0.5;
   } else if (id==${M.RAIL}) { // powder coat worn through to bright steel where the boards run
     vec4 g=noiseT(vec2(0.55,1.7),vec2(vS)), s=noiseT(vec2(0.9,60.0),vec2(0.4)); float wear=smoothstep(0.52,0.80,Ng.y+(g.r-0.5)*0.55+(s.b-0.5)*0.16*fine);
@@ -484,15 +496,21 @@ class Buf {
     this.objs.push({ a, a1: this.ni, b, b1: this.fn, lo, hi, key: floor(-(lo[2] + hi[2]) / 128) });
     return this;
   }
-  // Sort the objects down the hill into 64 m chunks. Returns one index buffer and, for each index list, its chunks.
+  // Sort the objects into chunks of 64 m down the hill, each cut in up to three from side to side. The cuts snake down the hill, so
+  // chunks that are drawn together mostly lie together. Returns one index buffer and, for each index list, its chunks.
   chunks() {
-    const index = new Uint32Array(this.ni + this.fn), O = [...this.objs].sort((p, q) => p.key - q.key); let n = 0;
+    const index = new Uint32Array(this.ni + this.fn), rows = new Map(); let n = 0;
+    for (const o of this.objs) { if (!rows.has(o.key)) rows.set(o.key, []); rows.get(o.key).push(o); }
+    const order = [...rows.keys()].sort((p, q) => p - q).map((k, i) => rows.get(k).sort((p, q) => (i & 1 ? -1 : 1) * (p.lo[0] + p.hi[0] - q.lo[0] - q.hi[0])));
     const lists = [this.idx, this.fi].map((src, k) => {
-      const list = []; let c = null; if (!src) return list;
-      for (const o of O) {
-        const s = k ? o.b : o.a, e = k ? o.b1 : o.a1; if (e === s) continue;
-        if (!c || c.key !== o.key) { c = { key: o.key, first: n, count: 0, lo: [1e9, 1e9, 1e9], hi: [-1e9, -1e9, -1e9] }; list.push(c); }
-        index.set(src.subarray(s, e), n); n += e - s; c.count += e - s; for (let i = 0; i < 3; i++) { c.lo[i] = min(c.lo[i], o.lo[i]); c.hi[i] = max(c.hi[i], o.hi[i]); }
+      const list = [];
+      for (const row of order) {
+        const size = (o) => (k ? o.b1 - o.b : o.a1 - o.a), total = row.reduce((t, o) => t + size(o), 0), part = total / clamp(round(total / 4500), 1, 3); let c = null;
+        for (const o of row) {
+          const m = size(o), from = k ? o.b : o.a; if (!m) continue;
+          if (!c || c.count > part * 0.9) list.push((c = { first: n, count: 0, lo: [1e9, 1e9, 1e9], hi: [-1e9, -1e9, -1e9] }));
+          index.set(src.subarray(from, from + m), n); n += m; c.count += m; for (let i = 0; i < 3; i++) { c.lo[i] = min(c.lo[i], o.lo[i]); c.hi[i] = max(c.hi[i], o.hi[i]); }
+        }
       }
       for (const q of list) { q.x = (q.lo[0] + q.hi[0]) / 2; q.y = (q.lo[1] + q.hi[1]) / 2; q.z = (q.lo[2] + q.hi[2]) / 2; q.r = dist(q.lo, q.hi) / 2 + 0.3; }
       return list;
@@ -748,7 +766,7 @@ const HEX = { spruce: '#123c30', lit: '#1c5644', ink: '#0b211b', snow: '#f4f8fb'
 // Where everything sits: x, y, w, h in a 2048 x 1024 sheet.
 const PRINT = {
   arch: [0, 0, 1536, 160], archBack: [0, 160, 1536, 160], box: [0, 320, 1536, 128], rainbow: [0, 448, 1536, 96], flagA: [1536, 0, 128, 640], flagB: [1664, 0, 128, 640], flagC: [1792, 0, 128, 640],
-  park: [0, 544, 384, 160], couloir: [384, 544, 384, 160], glades: [768, 544, 384, 160], lift: [1152, 544, 384, 160], clock: [0, 704, 384, 128], start: [384, 704, 512, 128], home: [896, 704, 384, 128], slow: [1280, 704, 256, 128],
+  lift: [1152, 544, 384, 160], clock: [0, 704, 384, 128], start: [384, 704, 512, 128], slow: [1280, 704, 256, 128],
   boardA: [0, 832, 640, 96], boardB: [640, 832, 640, 96], boardC: [0, 928, 640, 96], boardD: [640, 928, 640, 96], pad: [1536, 640, 256, 256], digits: [1280, 832, 240, 128], cat: [1536, 896, 512, 128], disc: [1792, 640, 256, 256], lodge: [1920, 0, 128, 640],
 };
 const at01 = ([x, y, w, h], u, v) => [(x + 1.5 + (w - 3) * u) / 2048, (y + 1.5 + (h - 3) * v) / 1024];
@@ -765,7 +783,7 @@ function paintAtlas(low) {
   flag(PRINT.flagB, H.spruce, H.snow, (w, h) => { g.fillStyle = H.lit; g.beginPath(); g.moveTo(0, h * 0.72); g.lineTo(w, h * 0.80); g.lineTo(w, h); g.lineTo(0, h); g.fill(); g.fillStyle = H.yellow; g.beginPath(); g.arc(w * 0.64, h * 0.83, 26, 0, TAU); g.fill(); peak(w * 0.42, h * 0.98, w * 1.1, h * 0.14, H.ink, H.frost); });
   flag(PRINT.flagC, H.red, H.snow, (w, h) => { g.fillStyle = '#a81f18'; g.beginPath(); g.moveTo(0, h * 0.78); g.lineTo(w, h * 0.70); g.lineTo(w, h); g.lineTo(0, h); g.fill(); peak(w * 0.55, h * 0.97, w * 1.1, h * 0.16, H.snow, H.frost); });
   const sign = (R, text, body, ink, arrow) => inside(R, (w, h) => { g.fillStyle = body; g.fillRect(0, 0, w, h); g.strokeStyle = ink; g.lineWidth = 5; g.strokeRect(11, 11, w - 22, h - 22); const a = arrow ? 66 : 0; word(g, text, 30 + (arrow < 0 ? a : 0), 38, w - 60 - a, h - 76, ink); if (arrow) { const x = arrow < 0 ? 52 : w - 52; g.fillStyle = ink; g.beginPath(); g.moveTo(x, h - 38); g.lineTo(x - 24, h / 2 + 2); g.lineTo(x - 9, h / 2 + 2); g.lineTo(x - 9, 38); g.lineTo(x + 9, 38); g.lineTo(x + 9, h / 2 + 2); g.lineTo(x + 24, h / 2 + 2); g.fill(); } });
-  sign(PRINT.park, 'PARK', H.orange, H.snow, 1); sign(PRINT.couloir, 'COULOIR', H.ink, H.yellow, 1); sign(PRINT.glades, 'GLADES', H.green, H.snow, 1); sign(PRINT.lift, 'LIFT 1', H.blue, H.snow, 0); sign(PRINT.home, 'HOME RUN', H.blue, H.snow, 0); sign(PRINT.slow, 'SLOW', H.yellow, H.ink, 0);
+  sign(PRINT.lift, 'LIFT 1', H.blue, H.snow, 0); sign(PRINT.slow, 'SLOW', H.yellow, H.ink, 0);
   inside(PRINT.clock, (w, h) => { g.fillStyle = '#0a0a0b'; g.fillRect(0, 0, w, h); word(g, '1:47.32', 20, 26, w - 40, h - 52, '#ffb020', { bold: 0.95 }); g.fillStyle = 'rgba(10,10,11,.55)'; for (let i = 0; i < w; i += 5) g.fillRect(i, 0, 1.4, h); for (let i = 0; i < h; i += 5) g.fillRect(0, i, w, 1.4); });
   fill(PRINT.start, H.spruce); word(g, 'START', 384 + 60, 704 + 22, 392, 84, H.yellow, { squash: 1.6 });
   const board = (R, t, body, ink) => { fill(R, body); word(g, t, R[0] + 24, R[1] + 20, R[2] - 48, R[3] - 40, ink, { squash: 1.35, slant: 0.12 }); };
@@ -890,7 +908,7 @@ function buildCrevasse(world, Q) {
   const { gap, seed } = world.plan, G = new SnowBuf(32768), N = new Noise(seed * 71 + 9), T = world.terrainAt;
   const dx = Q.low ? 1.1 : Q.mid ? 0.75 : 0.56, nx = round((gap.u1 - gap.u0 + 0.6) / dx) + 1, walls = Q.low ? 16 : Q.mid ? 24 : 32;
   // Lip profile: metres outside the edge line, metres below the snow. Outside is positive.
-  const LIP = [[7.5, 0.30], [5.2, 0.07], [4.6, 0.0], [4.2, -0.035], [3.0, -0.05], [1.8, -0.05], [0.9, -0.03], [0.35, 0.01], [-0.05, 0.10], [-0.38, 0.25], [-0.60, 0.48], [-0.68, 0.78], [-0.58, 1.08], [-0.30, 1.32], [0.08, 1.5]];
+  const LIP = [[8.0, 0.30], [6.2, 0.07], [5.6, 0.0], [5.1, -0.022], [4.0, -0.045], [1.8, -0.05], [0.9, -0.03], [0.35, 0.01], [-0.05, 0.10], [-0.38, 0.25], [-0.60, 0.48], [-0.68, 0.78], [-0.58, 1.08], [-0.30, 1.32], [0.08, 1.5]];
   const nl = LIP.length, rows = (nl + walls) * 2 + 1, mid = nl + walls;
   const P = new Float32Array(nx * rows * 3), U = new Float32Array(nx * rows * 4), A = new Float32Array(nx * rows);
   const tips = []; // where icicles hang
@@ -979,8 +997,8 @@ function buildCrevasse(world, Q) {
     }
   }
   ranges.push({ first: ice0, count: G.ni - ice0, x: gap.x, y: yMid, z: zMid, r: 48 });
-  // The coarse copy sits a hand's breadth behind the real surface, or it would shade it in patches.
-  const back = id.map((v, i) => { const o = i * 3, q = v * 36 + 12, k = (Q.low ? 0.4 : 0.3) / 127, B = G.b, dx = B[q] * k, dy = B[q + 1] * k, dz = B[q + 2] * k; return ((i / nx) | 0) % 2 && ((i / nx) | 0) !== rows - 1 || (i % nx) % 2 && i % nx !== nx - 1 ? -1 : G.v(P[o] - dx, P[o + 1] - dy, P[o + 2] - dz, dx, dy, dz, A[i], U[i * 4], U[i * 4 + 1], U[i * 4 + 2], U[i * 4 + 3], floor(i / nx) === mid ? 2 : 0, floor(i / nx) > mid ? 1 : 0, 0, phase); });
+  // The coarse copy sits behind the real surface, a metre back in the hollowed walls, or it would shade it in patches.
+  const back = id.map((v, i) => { const o = i * 3, q = v * 36 + 12, B = G.b, k = lerp(1, Q.low ? 0.4 : 0.3, abs(B[q + 1]) / 127) / 127, dx = B[q] * k, dy = B[q + 1] * k, dz = B[q + 2] * k; return ((i / nx) | 0) % 2 && ((i / nx) | 0) !== rows - 1 || (i % nx) % 2 && i % nx !== nx - 1 ? -1 : G.v(P[o] - dx, P[o + 1] - dy, P[o + 2] - dz, dx, dy, dz, A[i], U[i * 4], U[i * 4 + 1], U[i * 4 + 2], U[i * 4 + 3], floor(i / nx) === mid ? 2 : 0, floor(i / nx) > mid ? 1 : 0, 0, phase); });
   span(shadow, 2, back);
   const m = G.mesh();
   m.ranges = ranges; m.shadow = shadow;
@@ -1011,7 +1029,6 @@ function softenShoulder(terrain, world) {
   gl.bindTexture(gl.TEXTURE_2D, null);
 }
 
-//@@BUILD
 // ==== shared bits ====================================================================================
 const C = { spruce: 0x123c30, ink: 0x14211d, snow: 0xf4f8fb, yellow: 0xffc21a, red: 0xcf2e24, blue: 0x1f66ad, green: 0x23934a, orange: 0xf0741f, zinc: 0xb4b9bd, steel: 0x9a9fa4, rubber: 0x16171a, larch: 0xa06a3c, dark: 0x4a2e1c, pine: 0xb98a55, stone: 0x8d8c88 };
 const up3 = [0, 1, 0];
@@ -1116,11 +1133,11 @@ function fallen(G, S, R, P, T, r, Q) {
   const id = []; let L = 0;
   for (let i = 0; i < n; i++) { if (i) L += dist(P[i], P[i - 1]); const rr = rad(i / (n - 1)); for (let k = 0; k <= sides; k++) { const a = (k / sides - 0.5) * TAU, c = cos(a), s = sin(a), b = rr * (1 + (1 - max(c, 0) ** 2) * (N.n3(c * 2.1, s * 2.1, L * 0.8) * 0.18 + N.n3(c * 5, s * 5, L * 2.3) * 0.07)), q = [up[0] * c + side[0] * s, up[1] * c + side[1] * s, up[2] * c + side[2] * s], m = mid[i]; id.push(G.v(m[0] + q[0] * b, m[1] + q[1] * b, m[2] + q[2] * b, q[0], q[1], q[2], L, a * rr, c < -0.2 ? 0.7 : 1)); } }
   G.grid(id, sides + 1, n);
-  const limb = (t, a, len, r0, r1, droop = 0) => { const m = along(mid, t), rr = rad(t), q = [0, 1, 2].map((c) => up[c] * cos(a) + side[c] * sin(a) + fwd[c] * 0.35), d = norm(q), s = mad(m, d, rr * 0.7), e = mad(s, d, len + rr * 0.3); e[1] -= droop; G.pen(M.BARK, 0xffffff, 0, 0.8); G.tube([s, mix3(s, e, 0.55).map((x, c) => x + (c === 1 ? droop * 0.3 : 0)), e], (k) => lerp(r0, r1, k), Q.low ? 4 : 6, 0); G.pen(M.WOOD, 0xd9b27a, 0); const g = G.n; G.cyl(e, mad(e, d, r1 * 0.9), r1, r1 * 0.2, Q.low ? 4 : 6, 2); return g; };
+  const limb = (t, a, len, r0, r1, droop = 0) => { const m = along(mid, t), rr = rad(t), q = [0, 1, 2].map((c) => up[c] * cos(a) + side[c] * sin(a) + fwd[c] * 0.35), d = norm(q), s = mad(m, d, rr * 0.7), e = mad(s, d, len + rr * 0.3); e[1] -= droop; G.pen(M.BARK, 0xffffff, 0, 0.8); G.tube([s, mix3(s, e, 0.55).map((x, c) => x + (c === 1 ? droop * 0.3 : 0)), e], (k) => lerp(r0, r1, k), Q.low ? 4 : 6, 0); G.pen(M.WOOD, 0xb39468, 0); const g = G.n; G.cyl(e, mad(e, d, r1 * 0.9), r1, r1 * 0.2, Q.low ? 4 : 6, 2); return g; };
   for (let k = Q.low ? 6 : 13; k > 0; k--) limb(r.range(0.12, 0.97), r.sign() * r.range(1.15, 2.7), r() < 0.25 ? r.range(0.4, 0.9) : r.range(0.05, 0.3), r.range(0.022, 0.045), r.range(0.012, 0.024));
   for (const s of [-1, 1]) { const t = s < 0 ? 0.90 : 0.80, m = along(mid, t), h = m[1] - T(m[0], m[2]); if (h > 0.25) limb(t, s * 2.55, h * 1.35, 0.05, 0.028); }
   // The top end snapped: pale wood, torn to splinters, longest on the side that let go last.
-  const e = mid[n - 1], re = rad(1), rows = [[1, 0], [0.97, 0.03], [0.72, 0.10], [0.40, 0.07], [0.0, 0.02]], V = []; G.pen(M.WOOD, 0xd8ab6c, 0);
+  const e = mid[n - 1], re = rad(1), rows = [[1, 0], [0.97, 0.03], [0.72, 0.10], [0.40, 0.07], [0.0, 0.02]], V = []; G.pen(M.WOOD, 0xb8966a, 0);
   for (const [q, o] of rows) for (let k = 0; k <= sides; k++) { const a = (k / sides) * TAU, j = k % sides, c = cos(a), s = sin(a), len = q === 1 ? 0 : o + (q ? (0.13 + 0.13 * cos(a - 2)) * max(0, 0.5 + 1.4 * N.n2(j * 2.7, q * 9)) * (j % 2 ? 1 : 0.35) : 0); V.push(...[0, 1, 2].map((i) => e[i] + (up[i] * c + side[i] * s) * re * q + fwd[i] * len)); }
   const vn = gridNormals(V, sides + 1, rows.length, 1), vs = dot([vn[(sides + 1) * 9 + 6], vn[(sides + 1) * 9 + 7], vn[(sides + 1) * 9 + 8]], fwd) < 0 ? -1 : 1; G.grid(Array.from({ length: V.length / 3 }, (_, i) => G.v(V[i * 3], V[i * 3 + 1], V[i * 3 + 2], vn[i * 3] * vs, vn[i * 3 + 1] * vs, vn[i * 3 + 2] * vs, V[i * 3] * 0.2, V[i * 3 + 1] * 3, i < (sides + 1) * 2 ? 1 : 0.8)), sides + 1, rows.length);
   // Roots at the buried end, spreading sideways and down.
@@ -1142,9 +1159,9 @@ function feather(G, R, h, w, yaw, at) {
   });
 }
 function signpost(G, S, T, x, z, yaw, R, w, h, clear) {
-  const y = T(x, z); S.obj(() => bank(S, T, x, z, () => 0.1, () => 0.12, 0.4, 8));
+  const y = T(x, z); for (const s of [-0.36, 0.36]) S.obj(() => bank(S, T, x + cos(yaw) * s * w - sin(yaw) * 0.07, z - sin(yaw) * s * w - cos(yaw) * 0.07, () => 0.06, () => 0.11, 0.34, 8));
   G.obj(() => G.at([x, y, z], yaw, () => {
-    for (const s of [-1, 1]) { G.pen(M.WOOD, C.dark, 0, 0.6); G.box(s * w * 0.36, (clear + h + 0.15) / 2 - 0.3, -0.07, 0.11, clear + h + 0.75, 0.11, 0.014, 1); G.pillow(s * w * 0.36, clear + h + 0.225, -0.07, 0.15, 0.15, 0.09, 5, 5); }
+    for (const s of [-1, 1]) { G.pen(M.WOOD, C.dark, 0, 0.6); G.box(s * w * 0.36, (clear + h + 0.15) / 2 - 0.3, -0.07, 0.11, clear + h + 0.75, 0.11, 0.014, 1); G.pillow(s * w * 0.36, clear + h + 0.145, -0.07, 0.15, 0.15, 0.09, 5, 5); }
     G.at([0, clear + h / 2, 0.02], 0, () => G.panel(R, w, h, { thick: 0.05, two: true, back: C.dark })); G.pillow(0, clear + h + 0.01, -0.005, w, 0.08, 0.10, 9, 4);
   }));
 }
@@ -1158,13 +1175,14 @@ function netting(G, T, pts, h, hex) {
 }
 function buildPiste(G, S, world, Q) {
   const { plan, terrainAt: T, kickers } = world, { marks: m, at, lift, gap } = plan, cx = (d) => at(plan.cx, d), r = rng(plan.seed * 91 + 4), HI = C.orange;
+  this_.signs = [];
   // Marker poles down both edges of the groomed run.
   G.ground = T; const step = Q.low ? 32 : 21; let i = 0;
   for (let d = m.park - 20; d < m.finish - 70; d += step, i++) for (const s of [-1, 1]) {
     const x = cx(d) + s * (at(plan.W, d) - 3), z = -d; if (abs(x - lift.at(d)) < 3.5) continue;
-    G.obj(() => G.at([x, T(x, z), z], [r() * TAU, r.range(-0.05, 0.05), r.range(-0.05, 0.05)], () => {
+    G.obj(() => G.at([x, T(x, z), z], [i % 4 === 1 ? r.range(-0.35, 0.35) : r() * TAU, r.range(-0.05, 0.05), r.range(-0.05, 0.05)], () => {
       G.pen(M.PAINT, C.ink, 0.5).thin(0.022); G.cyl([0, -0.25, 0], [0, 1.62, 0], 0.022, 0.022, 6, 0); G.pen(M.PAINT, C.orange, 0.45).thin(0.022); G.cyl([0, 1.62, 0], [0, 2.12, 0], 0.024, 0.022, 6, 2); G.pen(M.PAINT, C.snow, 0.3).thin(0.022); G.cyl([0, 1.50, 0], [0, 1.60, 0], 0.024, 0.024, 6, 0);
-      if (i % 4 === 1) { const k = [0, 1, 2, 3][(i >> 2) % 4], R = [1792 + (k % 2) * 128 + 8, 640 + (k >> 1) * 128 + 8, 112, 112]; for (const f of [0, 1]) G.at([0, 1.86, 0], f * PI, () => { G.pen(M.PRINT, 0xffffff, 0.4); G.at([0, 0, 0.026], 0, () => { const id = Array.from({ length: 16 }, (_, j) => { const a = (j / 16) * TAU; return G.v(cos(a) * 0.21, sin(a) * 0.21, 0, 0, 0, 1, ...at01(R, 0.5 + cos(a) * 0.5, 0.5 - sin(a) * 0.5)); }); for (let j = 1; j < 15; j++) G.tri(id[0], id[j], id[j + 1]); }); }); }
+      if (i % 4 === 1) { const k = [0, 1, 2, 3][(i >> 2) % 4], R = [PRINT.disc[0] + (k % 2) * 128 + 8, PRINT.disc[1] + (k >> 1) * 128 + 8, 112, 112]; for (const f of [0, 1]) G.at([0, 1.86, 0], f * PI, () => { G.pen(M.PRINT, 0xffffff, 0.4); G.at([0, 0, 0.026], 0, () => { const id = Array.from({ length: 16 }, (_, j) => { const a = (j / 16) * TAU; return G.v(cos(a) * 0.21, sin(a) * 0.21, 0, 0, 0, 1, ...at01(R, 0.5 + cos(a) * 0.5, 0.5 - sin(a) * 0.5)); }); for (let j = 1; j < 15; j++) G.tri(id[0], id[j], id[j + 1]); }); }); }
     }));
   }
   // The big one gets banners.
@@ -1173,13 +1191,14 @@ function buildPiste(G, S, world, Q) {
   });
   // Floodlights, first on one side and then on the other.
   for (let d = m.park - 8, k = 0; d < m.finish - 90; d += Q.low ? 120 : 82, k++) for (let t = 0; t < 8; t++) {
-    const s = k & 1 ? 1 : -1, e = d + t * 4, x = cx(e) + s * (at(plan.W, e) + 1.2), z = -e; if (abs(x - lift.at(e)) < 5 || (e > gap.d0 - 8 && e < gap.d1 + 8)) continue; let ok = true; world.treesNear(x, z, 2.5, () => { ok = false; }); if (!ok) continue;
+    const s = k & 1 ? 1 : -1, e = d + t * 4, x = cx(e) + s * (at(plan.W, e) + 1.2), z = -e; if (abs(x - lift.at(e)) < 5 || (gap && e > gap.d0 - 8 && e < gap.d1 + 8)) continue; let ok = true; world.treesNear(x, z, 2.5, () => { ok = false; }); if (!ok) continue;
     mast(G, S, T, x, z, Math.atan2(-s, -0.12), 11, 72, 5.5, Q); break;
   }
   // Signs, wherever the trees leave room for one.
   const free = (x, z) => { let ok = true; world.treesNear(x, z, 3.2, () => { ok = false; }); world.rocksNear(x, z, 4.5, () => { ok = false; }); return ok; };
-  for (const [R, d0, side, hh] of [[PRINT.couloir, m.chute - 46, 1, 1.5], [PRINT.glades, m.chuteEnd + 34, -1, 1.4], [PRINT.park, m.park - 34, 1, 1.9], [PRINT.home, gap.d1 + 46, -1, 1.7], [PRINT.slow, m.finish - 96, 1, 1.6]]) {
-    for (let k = 0; k < 14; k++) { const d = d0 - k * 3, u = side * min(at(plan.W, d) * 0.62, 17) * (1 - k * 0.02), x = cx(d) + at(plan.flow, d) * 0.5 + u, z = -d; if (!free(x, z)) continue; const a = R[2] / R[3], h = R === PRINT.park ? 1.25 : 0.95; signpost(G, S, T, x, z, -side * 0.22, R, h * a, h, hh); break; }
+  // The names of the zones are on the arches (signs.js). This one is for what has no arch.
+  for (const [R, d0, side, hh] of [[PRINT.slow, m.finish - 96, 1, 1.6]]) {
+    for (let k = 0; k < 14; k++) { const d = d0 - k * 3, u = side * min(at(plan.W, d) * 0.62, 17) * (1 - k * 0.02), x = cx(d) + at(plan.flow, d) * 0.5 + u, z = -d; if (!free(x, z)) continue; const a = R[2] / R[3], h = 0.95; signpost(G, S, T, x, z, -side * 0.22, R, h * a, h, hh); this_.signs.push([x, T(x, z), z]); break; }
   }
   // The groomer, parked where last night's shift ended.
   for (let k = 0; k < 20; k++) { const d = m.park + 16 + k * 4, s = -sign(lift.at(d) - cx(d)), x = cx(d) + s * (at(plan.W, d) - 9), z = -d; if (!free(x, z) || world.kickers.some((q) => hypot(q.x - x, q.z - z) < 24)) continue;
@@ -1202,7 +1221,7 @@ function groomer(G, Q) {
   // Body: mudguards over the tracks, a low nose, a load bed behind.
   G.pen(M.PAINT, C.red, 0.24, 0.6); side([[-2.62, 1.10], [2.45, 1.10], [2.64, 1.30], [2.36, 1.50], [0.9, 1.60], [-2.62, 1.60]], 2.08, 0.06); G.pen(M.PAINT, dark, 0.5); side([[2.40, 1.04], [2.60, 1.08], [2.74, 1.24], [2.60, 1.32]], 1.9, 0.02);
   for (const s of [-1, 1]) G.at([s * 2.086, 1.35, 0.95], s * PI / 2, () => { G.pen(M.PRINT, 0xffffff, 0.3); G.sheet(2, 2, (u, v) => [(u - 0.5) * 1.68, (0.5 - v) * 0.42, 0], { uv: (u, v) => at01(PRINT.cat, u, v), flip: -1 }); });
-  G.at([0, 1.36, 2.63], 0, () => { G.pen(M.PAINT, dark, 0.6); G.box(0, 0, 0, 3.9, 0.30, 0.02, 0.005); G.pen(M.PRINT, 0xffffff, 0.35); G.sheet(2, 2, (u, v) => [(u - 0.5) * 2.2, (0.5 - v) * 0.26, 0.016], { uv: (u, v) => at01(PRINT.boardD, u, v), flip: -1 }); G.pen(M.LAMP, 0xff2a18, 0.25); for (const s of [-1, 1]) G.box(s * 1.72, 0, 0.02, 0.22, 0.10, 0.03, 0.01); });
+  G.at([0, 1.36, 2.63], 0, () => { G.pen(M.PAINT, dark, 0.6); G.box(0, 0, 0, 3.9, 0.30, 0.02, 0.005); G.pen(M.PRINT, 0xffffff, 0.35); G.sheet(2, 2, (u, v) => [(u - 0.5) * 1.75, (0.5 - v) * 0.28, 0.016], { uv: (u, v) => at01(PRINT.cat, u, lerp(0.11, 0.77, v)), flip: -1 }); G.pen(M.LAMP, 0xff2a18, 0.25); for (const s of [-1, 1]) G.box(s * 1.72, 0, 0.02, 0.22, 0.10, 0.03, 0.01); });
   // Cab: a red frame round big panes, dark roof.
   G.pen(M.PAINT, C.red, 0.24, 0.3); side([[-0.80, 1.56], [2.12, 1.50], [1.80, 2.22], [1.34, 2.84], [-0.62, 2.88], [-0.88, 2.55]], 1.02, 0.08); G.pen(M.PAINT, dark, 0.45, 0.9); side([[-0.72, 2.86], [1.38, 2.82], [1.30, 2.95], [-0.62, 2.99]], 1.05, 0.04);
   G.pen(M.PAINT, 0x0b1114, 0.05); for (const s of [-1, 1]) for (const [x0, x1, x2] of [[0.62, 1.80, 1.30], [-0.58, 0.50, 0.50]]) G.at([s * 1.022, 0, 0], PI / 2, () => G.prism([[x0, 1.72], [x1, 1.72], [lerp(x1, x2, 0.45), 2.20], [x2, 2.70], [x0, 2.70]], -0.008, 0.008, 0));
@@ -1258,7 +1277,7 @@ void main(){ gl_Position=uViewProj*vec4(aPos.xyz,1.0); float d=distance(uCam.xyz
   gl_PointSize=clamp(px,lo,lo*4.0); vC=aCol.rgb*aCol.rgb*clamp(px/lo,0.42,1.0)*(0.86+0.14*sin(uCam.w*2.3+aCol.a*90.0)); }`;
 const LIGHT_FS = FRAME_GLSL + SHADE_GLSL + `
 in vec3 vC; out vec4 oC;
-void main(){ vec2 q=gl_PointCoord-0.5; if (dot(q,q)>0.25) discard; oC=finish(vC*26.0*max(uMood.x*0.5,uMood.y*1.2),1.0); }`;
+void main(){ vec2 q=gl_PointCoord-0.5; if (dot(q,q)>0.25) discard; oC=finish(vC*26.0*max(uMood.x*0.5,uMood.y*0.26),1.0); }`;
 // Towns, hamlets and the road between them on the valley floor, as points of light. They belong where someone at the gate can see them.
 function valleyLights(world, G, Q) {
   const { plan, region } = world, f = plan.marks.finish, r = rng(plan.seed * 7 + 3), n = Q.low ? 200 : 480, D = new Float32Array(n * 5), U = new Uint8Array(D.buffer); let k = 0;
@@ -1287,8 +1306,10 @@ function valleyLights(world, G, Q) {
 // Feet at the origin, facing +z, 1.78 m tall. The vertex shader dresses them (slot: 1 jacket, 2 trousers, 3 hat, 4 skin, 5 hair, 6 flag, 7 rucksack)
 // and moves their limbs (part: 1 2 left arm, 3 4 right arm, 5 head, 7 legs). Parts from 6 up that not everybody has: 6 rucksack,
 // 8 bobble, 9 flag in the right hand, 10 ponytail, 11 sunglasses, 12 goggles pushed up on the hat.
-function person(near, seated) {
-  const G = new Geo(2048), n = near ? 10 : 6, m = near ? 7 : 4, as = (slot, part = 0, par = 0.82, hex = 0xffffff) => { G.pen(M.WEAR, hex, par); G.slot = slot + part * 16; return G; }, pick = (a, b) => (near ? a : b);
+// lod 0 within a few metres, 1 the plain one, 2 a figure of about a hundred triangles for wide shadow maps and the far end of the crowd.
+// Every level has fewer corners on the same outline, so it lies inside the one before and cannot shade it in patches.
+function person(lod, seated) {
+  const near = lod === 0, lean = lod === 2, G = new Geo(2048), n = near ? 10 : lean ? 5 : 6, m = near ? 7 : lean ? 3 : 4, as = (slot, part = 0, par = 0.82, hex = 0xffffff) => { G.pen(M.WEAR, hex, par); G.slot = slot + part * 16; return G; }, pick = (a, b) => (near ? a : b);
   // An upright body from rings: height, half width, half depth, how far forward. Slightly squared off.
   const rings = (R, k = n) => {
     const P = [], e = 2 / 2.5; for (const [y, rx, rz, zo = 0] of R) for (let i = 0; i < k; i++) { const a = (i / k) * TAU, c = cos(a), s = sin(a); P.push(sign(c) * abs(c) ** e * rx, y, sign(s) * abs(s) ** e * rz + zo); }
@@ -1296,27 +1317,27 @@ function person(near, seated) {
     R.forEach(([y, rx], j) => { if (j) len += hypot(y - R[j - 1][0], (rx - R[j - 1][1]) * 0.7); for (let i = 0; i <= k; i++) { const o = (j * k + (i % k)) * 3; id.push(G.v(P[o], P[o + 1], P[o + 2], N[o] * f, N[o + 1] * f, N[o + 2] * f, len, (i / k) * TAU * 0.19)); } });
     G.grid(id, k + 1, R.length);
   };
-  as(1); rings(pick([[0.80, 0.165, 0.125], [0.772, 0.196, 0.148], [0.80, 0.212, 0.160], [0.875, 0.208, 0.156], [0.93, 0.198, 0.146], [1.06, 0.210, 0.152], [1.24, 0.232, 0.156, 0.004], [1.36, 0.222, 0.140], [1.43, 0.182, 0.118, -0.004], [1.485, 0.10, 0.094]], [[0.775, 0.20, 0.15], [0.92, 0.20, 0.147], [1.24, 0.232, 0.156], [1.40, 0.205, 0.128], [1.49, 0.09, 0.09]]));
-  rings(pick([[1.465, 0.092, 0.092], [1.505, 0.104, 0.106, 0.004], [1.56, 0.106, 0.110, 0.008], [1.566, 0.086, 0.09, 0.008]], [[1.47, 0.10, 0.10], [1.56, 0.104, 0.108, 0.006]]));
+  as(1); rings(pick([[0.80, 0.165, 0.125], [0.772, 0.196, 0.148], [0.80, 0.212, 0.160], [0.875, 0.208, 0.156], [0.93, 0.198, 0.146], [1.06, 0.210, 0.152], [1.24, 0.232, 0.156, 0.004], [1.36, 0.222, 0.140], [1.43, 0.182, 0.118, -0.004], [1.485, 0.10, 0.094]], lean ? [[0.80, 0.20, 0.15], [1.30, 0.226, 0.150], [1.50, 0.09, 0.09]] : [[0.775, 0.20, 0.15], [0.92, 0.20, 0.147], [1.24, 0.232, 0.156], [1.40, 0.205, 0.128], [1.49, 0.09, 0.09]]));
+  if (!lean) rings(pick([[1.465, 0.092, 0.092], [1.505, 0.104, 0.106, 0.004], [1.56, 0.106, 0.110, 0.008], [1.566, 0.086, 0.09, 0.008]], [[1.47, 0.10, 0.10], [1.56, 0.104, 0.108, 0.006]]));
   if (near) G.at([0, 1.462, -0.098], [0, 0.42, 0], () => G.scaled(1, 1, 0.62, () => G.lathe([[0.06, -0.075], [0.128, -0.045], [0.146, 0.005], [0.118, 0.055], [0.06, 0.07]], 9))); // hood
   for (const s of [-1, 1]) {
     const p = s < 0 ? 1 : 3, arm = (P, R, cap = 0) => G.tube(P, (t, i) => R[i], m, cap);
-    as(1, p); if (near) arm([[s * 0.150, 1.432, 0], [s * 0.192, 1.402, 0], [s * 0.222, 1.30, 0], [s * 0.236, 1.15, 0], [s * 0.238, 1.095, 0.003], [s * 0.238, 1.068, 0.004]], [0.050, 0.077, 0.077, 0.069, 0.056, 0.012]); else arm([[s * 0.18, 1.425, 0], [s * 0.214, 1.34, 0], [s * 0.237, 1.09, 0]], [0.06, 0.077, 0.058]);
-    as(1, p + 1); if (near) arm([[s * 0.237, 1.185, 0], [s * 0.237, 1.145, 0], [s * 0.240, 1.05, 0.010], [s * 0.244, 0.935, 0.025], [s * 0.244, 0.905, 0.029]], [0.014, 0.060, 0.068, 0.058, 0.049], 2); else arm([[s * 0.237, 1.16, 0], [s * 0.244, 0.905, 0.028]], [0.064, 0.052], 2);
-    as(0, p + 1, 0.7, 0x202329); if (near) { arm([[s * 0.244, 0.915, 0.028], [s * 0.246, 0.885, 0.033], [s * 0.246, 0.83, 0.042], [s * 0.244, 0.782, 0.050]], [0.046, 0.053, 0.050, 0.018], 2); G.tube([[s * 0.222, 0.878, 0.062], [s * 0.212, 0.835, 0.088]], (t) => lerp(0.021, 0.015, t), 4, 2); } else arm([[s * 0.245, 0.91, 0.03], [s * 0.246, 0.79, 0.046]], [0.054, 0.034], 2);
+    as(1, p); if (near) arm([[s * 0.150, 1.432, 0], [s * 0.192, 1.402, 0], [s * 0.222, 1.30, 0], [s * 0.236, 1.15, 0], [s * 0.238, 1.095, 0.003], [s * 0.238, 1.068, 0.004]], [0.050, 0.077, 0.077, 0.069, 0.056, 0.012]); else if (lean) arm([[s * 0.19, 1.42, 0], [s * 0.237, 1.09, 0]], [0.074, 0.058]); else arm([[s * 0.18, 1.425, 0], [s * 0.214, 1.34, 0], [s * 0.237, 1.09, 0]], [0.06, 0.077, 0.058]);
+    as(1, p + 1); if (near) arm([[s * 0.237, 1.185, 0], [s * 0.237, 1.145, 0], [s * 0.240, 1.05, 0.010], [s * 0.244, 0.935, 0.025], [s * 0.244, 0.905, 0.029]], [0.014, 0.060, 0.068, 0.058, 0.049], 2); else arm([[s * 0.237, 1.16, 0], [s * 0.244, lean ? 0.80 : 0.905, 0.028]], [0.064, 0.052], lean ? 0 : 2);
+    as(0, p + 1, 0.7, 0x202329); if (lean) ; else if (near) { arm([[s * 0.244, 0.915, 0.028], [s * 0.246, 0.885, 0.033], [s * 0.246, 0.83, 0.042], [s * 0.244, 0.782, 0.050]], [0.046, 0.053, 0.050, 0.018], 2); G.tube([[s * 0.222, 0.878, 0.062], [s * 0.212, 0.835, 0.088]], (t) => lerp(0.021, 0.015, t), 4, 2); } else arm([[s * 0.245, 0.91, 0.03], [s * 0.246, 0.79, 0.046]], [0.054, 0.034], 2);
     // Legs, a little apart and never quite straight.
     as(2, 7, 0.86); const L = seated ? [[s * 0.088, 0.87, -0.05], [s * 0.108, 0.862, 0.20], [s * 0.125, 0.862, 0.44], [s * 0.132, 0.72, 0.535], [s * 0.138, 0.44, 0.56]] : [[s * 0.086, 0.90, -0.004], [s * 0.098, 0.70, 0.010], [s * 0.112, 0.49, 0.024], [s * 0.126, 0.29, 0.0], [s * 0.134, 0.105, -0.014]], W = [0.112, 0.110, 0.092, 0.090, 0.106];
-    if (near) arm(L, W); else arm([L[0], L[2], L[4]], [0.112, 0.094, 0.106]);
-    const b = L[4]; as(0, 7, 0.6, 0x25282e); G.at([b[0], b[1] - 0.105, b[2] + 0.02], -PI / 2 + s * 0.24, () => (near ? G.prism([[-0.125, 0.012], [-0.115, 0], [0.165, 0], [0.200, 0.030], [0.188, 0.072], [0.05, 0.175], [-0.105, 0.175]], -0.058, 0.058, 0.014) : G.box(0.035, 0.055, 0, 0.31, 0.11, 0.11, 0)));
+    if (near) arm(L, W); else arm([L[0], L[2], lean ? [L[4][0], L[4][1] - 0.10, L[4][2]] : L[4]], [0.112, 0.094, 0.106]);
+    const b = L[4]; as(0, 7, 0.6, 0x25282e); G.at([b[0], b[1] - 0.105, b[2] + 0.02], -PI / 2 + s * 0.24, () => (near ? G.prism([[-0.100, 0.012], [-0.090, 0], [0.165, 0], [0.200, 0.030], [0.188, 0.072], [0.05, 0.175], [-0.070, 0.175]], -0.058, 0.058, 0.014) : lean ? 0 : G.box(0.035, 0.055, 0, 0.31, 0.11, 0.11, 0)));
   }
   // Head
-  as(4, 5, 0.55); rings(pick([[1.525, 0.032, 0.036, 0.022], [1.543, 0.056, 0.062, 0.020], [1.585, 0.076, 0.088, 0.012], [1.64, 0.084, 0.099, 0.004], [1.70, 0.086, 0.100, 0]], [[1.53, 0.045, 0.05, 0.02], [1.60, 0.080, 0.092, 0.008], [1.70, 0.086, 0.100]]), pick(9, 5));
-  as(5, 5, 0.75); rings([[1.575, 0.074, 0.074, -0.030], [1.62, 0.0895, 0.090, -0.022], [1.70, 0.0895, 0.092, -0.018]], pick(8, 5));
+  as(4, 5, 0.55); rings(pick([[1.525, 0.032, 0.036, 0.022], [1.543, 0.056, 0.062, 0.020], [1.585, 0.076, 0.088, 0.012], [1.64, 0.084, 0.099, 0.004], [1.70, 0.086, 0.100, 0]], lean ? [[1.50, 0.06, 0.07, 0.01], [1.70, 0.086, 0.100]] : [[1.53, 0.045, 0.05, 0.02], [1.60, 0.080, 0.092, 0.008], [1.70, 0.086, 0.100]]), pick(9, 5));
+  as(5, 5, 0.75); if (!lean) rings([[1.575, 0.074, 0.074, -0.030], [1.62, 0.0895, 0.090, -0.022], [1.70, 0.0895, 0.092, -0.018]], pick(8, 5));
   if (near) { as(4, 5, 0.5); G.at([0, 1.630, 0.100], [0, -0.25, 0], () => G.scaled(0.017, 0.030, 0.024, () => G.lathe([[0, -1], [0.85, -0.55], [0.7, 0.2], [0, 1]], 6))); }
-  if (seated) { as(3, 5, 0.3); rings(pick([[1.60, 0.100, 0.108, -0.020], [1.61, 0.112, 0.122, -0.018], [1.70, 0.120, 0.136, -0.010], [1.755, 0.104, 0.120, -0.010], [1.80, 0.060, 0.072, -0.010], [1.815, 0.004, 0.004, -0.010]], [[1.62, 0.115, 0.13, -0.014], [1.72, 0.118, 0.134, -0.01], [1.81, 0.02, 0.02, -0.01]]), pick(10, 6)); as(0, 5, 0.1, 0x1a2430); G.box(0, 1.652, 0.104, 0.172, 0.078, 0.052, pick(0.022, 0)); }
+  if (seated) { as(3, 5, 0.3); rings(pick([[1.60, 0.100, 0.108, -0.020], [1.61, 0.112, 0.122, -0.018], [1.70, 0.120, 0.136, -0.010], [1.755, 0.104, 0.120, -0.010], [1.80, 0.060, 0.072, -0.010], [1.815, 0.004, 0.004, -0.010]], lean ? [[1.62, 0.115, 0.13, -0.014], [1.81, 0.05, 0.05, -0.01]] : [[1.62, 0.115, 0.13, -0.014], [1.72, 0.118, 0.134, -0.01], [1.81, 0.02, 0.02, -0.01]]), pick(10, 6)); as(0, 5, 0.1, 0x1a2430); if (!lean) G.box(0, 1.652, 0.104, 0.172, 0.078, 0.052, pick(0.022, 0)); }
   else {
-    as(3, 5, 0.92); rings(pick([[1.664, 0.092, 0.104], [1.672, 0.105, 0.119], [1.716, 0.106, 0.120], [1.724, 0.097, 0.111], [1.765, 0.088, 0.101], [1.800, 0.056, 0.064], [1.815, 0.004, 0.004]], [[1.668, 0.104, 0.118], [1.725, 0.102, 0.116], [1.81, 0.02, 0.022]]), pick(10, 6));
-    as(3, 8, 0.95); G.lathe(pick([[0, 1.803], [0.032, 1.818], [0.040, 1.843], [0.028, 1.868], [0, 1.878]], [[0, 1.80], [0.042, 1.84], [0, 1.88]]), pick(7, 4));
+    as(3, 5, 0.92); rings(pick([[1.664, 0.092, 0.104], [1.672, 0.105, 0.119], [1.716, 0.106, 0.120], [1.724, 0.097, 0.111], [1.765, 0.088, 0.101], [1.800, 0.056, 0.064], [1.815, 0.004, 0.004]], lean ? [[1.665, 0.104, 0.118], [1.81, 0.03, 0.032]] : [[1.668, 0.104, 0.118], [1.725, 0.102, 0.116], [1.81, 0.02, 0.022]]), pick(10, 6));
+    as(3, 8, 0.95); if (!lean) G.lathe(pick([[0, 1.803], [0.032, 1.818], [0.040, 1.843], [0.028, 1.868], [0, 1.878]], [[0, 1.80], [0.042, 1.84], [0, 1.88]]), pick(7, 4));
     if (near) { as(0, 11, 0.12, 0x12141a); G.box(0, 1.655, 0.094, 0.160, 0.040, 0.034, 0.010); as(0, 12, 0.1, 0x1c2736); G.box(0, 1.700, 0.114, 0.165, 0.066, 0.046, 0.018); as(5, 10, 0.8); G.tube([[0, 1.63, -0.10], [0, 1.53, -0.145], [0, 1.40, -0.150]], (t) => [0.026, 0.032, 0.008][round(t * 2)], 5, 0); }
   }
   as(7, 6, 0.8); if (near) { G.box(0, 1.17, -0.215, 0.275, 0.40, 0.150, 0.042); G.box(0, 1.385, -0.195, 0.25, 0.085, 0.145, 0.03); as(0, 6, 0.8, 0x1c1f24); for (const s of [-1, 1]) G.tube([[s * 0.095, 1.435, -0.07], [s * 0.115, 1.41, 0.085], [s * 0.125, 1.27, 0.158], [s * 0.135, 1.10, 0.150], [s * 0.19, 1.00, 0.05]], 0.015, 4, 0); } else G.box(0, 1.20, -0.215, 0.27, 0.46, 0.15, 0);
@@ -1340,27 +1361,42 @@ void main(){
   vec3 f=d/l, r=normalize(cross(f,vec3(0.0,1.0,0.0))+vec3(1e-5,0.0,0.0)), u=cross(r,f); gl_Position=uViewProj*vec4(aPos.xyz+(r*q.x+u*q.y)*R/sqrt(1.0-R*R/(l*l)),1.0);
 }`;
 const GLOW_FS = FRAME_GLSL + DEPTH_GLSL + `
-flat in vec4 vL, vC, vD; out vec4 o; uniform sampler2D uDepth, uScene; uniform vec4 uGap, uRim; // the crevasse: middle x, half width, z of both edges; height of both edges
+flat in vec4 vL, vC, vD; out vec4 o; uniform sampler2D uDepth, uScene; uniform vec4 uGap; uniform vec3 uRimA, uRimB; // the crevasse: middle x, half width, z of both lips; their heights across the slope, as parabolas
 vec3 at(vec2 uv){ return viewRay(uv)*linZ(textureLod(uDepth,uv,0.0).r); } // from the eye
 vec3 scene(vec2 uv){ vec3 s=textureLod(uScene,uv,0.0).rgb; return s/max(1.0-max(s.r,max(s.g,s.b)),0.0025); }
+vec3 albedo(vec3 s){ return clamp(s/((uSH[0]+uSH[1]-uSH[6]-uSH[8]).rgb*uSunCol.w),0.02,0.90); } // against what a white thing out here would look like
+// The direction a surface runs in, from the points on both sides. The shortest of the three ways to measure it stays on one surface,
+// at an edge and also where two surfaces show through each other pixel by pixel.
+vec3 along(vec3 l, vec3 m, vec3 r){ vec3 a=r-m, b=m-l, c=(r-l)*0.5; if (dot(b,b)<dot(a,a)) a=b; return dot(c,c)<dot(a,a)?c:a; }
 // What reaches a surface at p. nl: how squarely it faces the lamp, below zero to work it out from N.
 float lit(vec3 p, vec3 N, float nl){
+  N=normalize(mix(N,vec3(0.0,1.0,0.0),0.7*smoothstep(0.15,0.7,N.y))); // normals out of the depth are rough; the ground mostly faces up
   vec3 l=vL.xyz-p; float d2=dot(l,l), R=vL.w; if (d2>=R*R) return 0.0;
-  float d=sqrt(d2), x=d2/(R*R), fall=(1.0-x*x)*(1.0-x*x)/(1.0+x*7.0); if (nl<0.0) nl=max(dot(N,l)/d,0.0);
-  return fall*(nl*0.82+0.18)*(vD.w>-0.9?smoothstep(vD.w,mix(vD.w,1.0,0.75),dot(-l,vD.xyz)/d):1.0);
+  float d=sqrt(d2), x=d2/(R*R), fall=(1.0-x*x)*(1.0-x*x)/(1.0+x*7.0); if (nl<0.0) nl=max((dot(N,l)/d+0.3)/1.3,0.0);
+  return fall*(nl*0.85+0.15)*(vD.w>-0.9?smoothstep(vD.w,mix(vD.w,1.0,0.75),dot(-l,vD.xyz)/d):1.0);
 }
+// How deep in the crevasse a place is, 0 to 1. The same lamps glow blue down there.
+float pit(vec3 P){
+  float g=clamp((P.z-uGap.z)/(uGap.w-uGap.z),0.0,1.0), x=(P.x-uGap.x)/uGap.y, rim=mix(dot(uRimA,vec3(1.0,x,x*x)),dot(uRimB,vec3(1.0,x,x*x)),g);
+  return step(abs(x),1.0)*(1.0-smoothstep(1.0,2.6,max(P.z-uGap.z,uGap.w-P.z)))*smoothstep(0.3,2.2,rim-P.y);
+}
+// Turn a normal toward the eye. On the ice wall it leans the way the whole wall faces, or every triangle would show.
+vec3 face(vec3 N, vec3 rd, float deep){ N*=-sign(dot(N,rd)); return normalize(mix(N,vec3(0.0,0.35,N.z<0.0?-1.0:1.0),0.7*deep)); }
 void main(){
   vec2 uv=gl_FragCoord.xy*uRes.zw, e=uRes.zw; vec3 p=at(uv); float R=vL.w, len=length(p); vec3 rd=p/len, L=vL.xyz, c=vec3(0.0);
+#ifdef FAST
+  vec3 F=normalize(cross(dFdx(p),dFdy(p)));
+#endif
   // Frost in the air glows round the lamp: inverse square, integrated along the ray.
   float b=dot(L,rd), h2=max(dot(L,L)-b*b,0.0); if (h2>=R*R) discard;
   float h=sqrt(h2+(R>100.0?R*R*0.012:0.03)), w=sqrt(R*R-h2), t0=max(b-w,0.0), t1=min(b+w,len), aim=1.0;
   if (t1>t0) { if (vD.w>-0.9) aim=0.22+0.78*smoothstep(vD.w-0.3,1.0,dot(normalize(rd*clamp(b,t0,t1)-L+vD.xyz*0.2),vD.xyz)); float k=1.0-sqrt(h2)/R; c+=vC.rgb*vC.a*aim*k*k*(atan((t1-b)/h)-atan((t0-b)/h))/h; }
   if (R<100.0 && len<4000.0) {
-    vec3 N; float E;
+    vec3 N; float E, deep=pit(p+uCam.xyz);
 #ifdef FINE
     // A pixel on an edge holds two things but only one depth. Taking the light of its neighbours in keeps outlines smooth and nets from crawling.
-    vec3 a=at(uv+vec2(e.x,0.0)), k=at(uv-vec2(e.x,0.0)), m=at(uv+vec2(0.0,e.y)), n=at(uv-vec2(0.0,e.y)), x=dot(a-p,a-p)<dot(p-k,p-k)?a-p:p-k, y=dot(m-p,m-p)<dot(p-n,p-n)?m-p:p-n;
-    N=normalize(cross(x,y)); N*=-sign(dot(N,rd)); E=lit(p,N,-1.0);
+    vec3 a=at(uv+vec2(e.x,0.0)), k=at(uv-vec2(e.x,0.0)), m=at(uv+vec2(0.0,e.y)), n=at(uv-vec2(0.0,e.y));
+    N=normalize(cross(along(k,p,a),along(n,p,m))); N=face(N,rd,deep); E=lit(p,N,-1.0);
     vec4 q=vec4(length(a),length(k),length(m),length(n)); float lo=min(len,min(min(q.x,q.y),min(q.z,q.w))), hi=max(len,max(max(q.x,q.y),max(q.z,q.w)));
     if (hi>lo*1.12+0.25) {
       vec4 same=step(abs(q-len),vec4(len*0.05+0.15)); // a neighbour on our own side gets our light, one across the edge its own
@@ -1368,26 +1404,25 @@ void main(){
     }
 #else
 #ifdef FAST
-    N=normalize(cross(dFdx(p),dFdy(p)));
+    // The rim of banked snow is dithered here, so its depth jumps from pixel to pixel. White ground just faces up.
+    vec3 a=albedo(scene(uv)); N=normalize(mix(face(F,rd,deep),vec3(0.0,1.0,0.0),0.8*smoothstep(0.30,0.55,min(a.r,min(a.g,a.b)))*(1.0-deep)));
 #else
-    vec3 a=at(uv+vec2(e.x,0.0))-p, k=p-at(uv-vec2(e.x,0.0)), m=at(uv+vec2(0.0,e.y))-p, n=p-at(uv-vec2(0.0,e.y)); N=normalize(cross(dot(a,a)<dot(k,k)?a:k,dot(m,m)<dot(n,n)?m:n));
+    N=normalize(cross(along(at(uv-vec2(e.x,0.0)),p,at(uv+vec2(e.x,0.0))),along(at(uv-vec2(0.0,e.y)),p,at(uv+vec2(0.0,e.y))))); N=face(N,rd,deep);
 #endif
-    N*=-sign(dot(N,rd)); E=lit(p,N,-1.0);
+    E=lit(p,N,-1.0);
 #endif
     if (E>0.0) {
-      vec3 s=scene(uv), open=(uSH[0]+uSH[1]-uSH[6]-uSH[8]).rgb*uSunCol.w, alb=clamp(s/open,0.02,0.90); // open: what a white thing out here would look like
+      vec3 s=scene(uv), alb=albedo(s);
 #ifdef FINE
       // Moonlit snow is past the white of that scale and would come out flat: put its own fine shading back.
       if (R>40.0 && len<110.0) { vec2 g=e*1.5; float f=dot(scene(uv+g)+scene(uv-g)+scene(uv+vec2(g.x,-g.y))+scene(uv+vec2(-g.x,g.y)),vec3(0.25)); alb*=clamp(mix(1.0,dot(s,vec3(1.0))/max(f,1e-4),1.5*smoothstep(110.0,40.0,len)),0.6,1.25); }
 #endif
-      // Ice swallows the red: down in the crevasse the same lamps glow blue.
-      vec3 P=p+uCam.xyz; float g=clamp((P.z-uGap.z)/(uGap.w-uGap.z),0.0,1.0), deep=step(abs(P.x-uGap.x),uGap.y)*step(uGap.w-1.5,P.z)*step(P.z,uGap.z+1.5)*smoothstep(0.3,2.2,mix(uRim.x,uRim.y,g)-P.y);
-      c+=vC.rgb*alb*E*mix(vec3(1.0),vec3(0.07,0.34,0.62),deep);
+      c+=vC.rgb*alb*E*mix(vec3(1.0),vec3(0.07,0.34,0.62),deep); // ice swallows the red
     }
   }
   o=vec4(c*uSunCol.w*exp(-min(len,6e3)*(R>100.0?0.0002:0.0011)),0.0);
 }`;
-const WARM = [1, 0.60, 0.27], FLOOD = [1, 0.86, 0.68];
+const WARM = [1, 0.64, 0.32], FLOOD = [1, 0.86, 0.68];
 // Hang a lamp at p in the current frame. reach in metres; dir: where it is aimed, cone: cosine of how wide.
 Geo.prototype.lamp = function (p, reach, power, { hue = WARM, haze = 0.012, dir = null, cone = -1 } = {}) {
   const T = this.T, q = [0, 1, 2].map((r) => T[r] * p[0] + T[3 + r] * p[1] + T[6 + r] * p[2] + T[9 + r]), d = dir ? norm([0, 1, 2].map((r) => T[r] * dir[0] + T[3 + r] * dir[1] + T[6 + r] * dir[2])) : [0, -1, 0];
@@ -1430,7 +1465,8 @@ function cutBlock(planes) {
   }
   return { planes, faces: F };
 }
-function boulder(variant) {
+// `lean` keeps the three biggest blocks and leaves out the smaller breaks: the same boulder for far away on low quality.
+function boulder(variant, lean = false) {
   const r = rng(variant * 977 + 41), tilt = [0.14, 0.40, 0.08, 0.22][variant], yaw = r() * TAU, blocks = [];
   // The joint frame: y is across the bedding.
   const Y = norm([sin(yaw) * tilt, 1, cos(yaw) * tilt]), X = norm(cross([cos(yaw * 1.7), 0.05, sin(yaw * 1.7)], Y)), Z = norm(add(cross(X, Y), mul(X, 0.14))), J = [X, Y, Z];
@@ -1441,11 +1477,11 @@ function boulder(variant) {
       // Faces seldom break clean: more planes take slices off them at slight angles.
       for (let k = 0; k < breaks; k++) {
         const e = (i + 1) % 3, f = (i + 2) % 3, u = r.sign() * r.range(0.15, 0.5), v = r.sign() * r.range(0.1, 0.45), m = norm(add(n, add(mul(J[e], u), mul(J[f], v))));
-        P.push([m, dot(m, add(o, add(mul(J[e], sign(u) * h[e] * r.range(0.0, 0.55)), mul(J[f], sign(v) * h[f] * r.range(0.0, 0.55)))))]);
+        P.push([m, dot(m, add(o, add(mul(J[e], sign(u) * h[e] * r.range(0.0, 0.55)), mul(J[f], sign(v) * h[f] * r.range(0.0, 0.55))))), 1]);
       }
     } });
     for (let k = 0; k < chips; k++) { const n = norm([r.sign() * r.range(0.35, 1), r.range(-0.15, 1), r.sign() * r.range(0.35, 1)]), ext = J.reduce((s, a, i) => s + abs(dot(n, a)) * h[i], 0); P.push([n, dot(n, c) + ext * r.range(0.60, 0.84)]); }
-    blocks.push(cutBlock(P));
+    if (!lean || blocks.length < 3) blocks.push(cutBlock(lean ? P.filter((p) => !p[2]) : P));
   };
   const K = [ // each kind: main block, then what lies against it
     () => { block([0.05, 0, 0.1], [0.76, 0.56, 0.66], 4, 2); block([0.30, 0.34, -0.10], [0.44, 0.38, 0.42], 4); block([-0.62, -0.12, 0.34], [0.36, 0.46, 0.40], 4); block([0.56, -0.26, 0.52], [0.34, 0.38, 0.32], 4); block([-0.36, 0.06, -0.52], [0.40, 0.44, 0.28], 3); },
@@ -1534,6 +1570,8 @@ class Flock {
     }
   }
 }
+// Boxes for the chunks, with half a metre to spare for cloth in the wind.
+const boxSeen = (planes, lo, hi) => { for (let i = 0; i < 6; i++) { const q = planes[i]; if (q[0] * (q[0] > 0 ? hi[0] : lo[0]) + q[1] * (q[1] > 0 ? hi[1] : lo[1]) + q[2] * (q[2] > 0 ? hi[2] : lo[2]) + q[3] < -0.5) return false; } return true; };
 const seen = (planes, x, y, z, r) => { for (let i = 0; i < 6; i++) { const q = planes[i]; if (q[0] * x + q[1] * y + q[2] * z + q[3] < -r) return false; } return true; };
 
 // ==== chairlift ======================================================================================
@@ -1613,7 +1651,7 @@ function buildLift(G, S, world, line, Q, crowd) {
         G.pen(M.STEEL, C.zinc, 0.5).thin(0.016); const R = (h) => lerp(0.42, 0.30, h / H) + 0.20; for (const s of [-1, 1]) G.tube([[s * 0.21, 2.3, R(2.3)], [s * 0.21, H - 0.7, R(H - 0.7)]], 0.02, 5, 0); for (let h = 2.45; h < H - 0.8; h += 0.30) G.tube([[-0.21, h, R(h)], [0.21, h, R(h)]], 0.013, 4, 0);
         for (let h = 2.6; h < H - 0.8; h += 1.8) for (const s of [-1, 1]) G.tube([[s * 0.21, h, R(h)], [s * 0.1, h, R(h) - 0.2]], 0.014, 4, 0);
       });
-      const num = String(i).padStart(2, '0'); for (const s of [0, 1]) G.at([0, 3.15, 0], s * PI, () => G.at([0, 0, -0.44], PI, () => { G.pen(M.PAINT, C.snow, 0.5); G.box(0, 0, 0.0, 0.66, 0.46, 0.03, 0.006); G.pen(M.PRINT, 0xffffff, 0.5); for (let k = 0; k < 2; k++) { const c = +num[k], R0 = [1280 + (c % 5) * 48, 832 + (c > 4 ? 64 : 0), 48, 64]; G.sheet(2, 2, (u, v) => [-0.30 + (k + u) * 0.30, (0.5 - v) * 0.40, 0.018], { uv: (u, v) => at01(R0, u, v), flip: -1 }); } }));
+      const num = String(i).padStart(2, '0'); for (const s of [0, 1]) G.at([0, 3.15, 0], s * PI, () => G.at([0, 0, -0.44], PI, () => { G.pen(M.PAINT, C.snow, 0.5); G.box(0, 0, 0.0, 0.66, 0.46, 0.03, 0.006); G.pen(M.PRINT, 0xffffff, 0.5); for (let k = 0; k < 2; k++) { const c = +num[k], R0 = [PRINT.digits[0] + (c % 5) * 48, PRINT.digits[1] + (c > 4 ? 64 : 0), 48, 64]; G.sheet(2, 2, (u, v) => [-0.30 + (k + u) * 0.30, (0.5 - v) * 0.40, 0.018], { uv: (u, v) => at01(R0, u, v), flip: -1 }); } }));
     }));
   }
   // The rope, up one side and down the other.
@@ -1817,10 +1855,18 @@ function buildVillage(G, S, world, Q) {
   return { data: out, kind };
 }
 
-//@@CLASS
 // ==== Props ==========================================================================================
 // How far away things are still drawn, or drawn in full, in metres.
-const REACH = { high: { all: 1200, fine: 95, bank: 170, home: 75, chair: 30, person: 15, rock: 20 }, medium: { all: 900, fine: 65, bank: 110, home: 48, chair: 20, person: 10, rock: 12 }, low: { all: 650, fine: 30, bank: 60, home: 30, chair: 0, person: 7, rock: 0 } };
+const REACH = { high: { all: 1200, fine: 95, bank: 170, home: 75, chair: 30, person: 15, crowd: 60, rock: 20 }, medium: { all: 900, fine: 65, bank: 110, home: 48, chair: 20, person: 10, crowd: 44, rock: 12 }, low: { all: 650, fine: 30, bank: 60, home: 30, chair: 0, person: 7, crowd: 30, rock: 20 } };
+
+// Height of one lip of the crevasse across the slope: [a, b, c] of a + b x + c x x, x from -1 to 1. It nowhere rises above the
+// snow, so the lamp pass can tell ice down in the hole from snow beside it.
+function lipHeight(world, side, half) {
+  const { gap } = world.plan, line = side ? gap.d1 : gap.d0, out = side ? 1 : -1, P = []; let y0 = 0, y1 = 0, y2 = 0, s2 = 0, s4 = 0;
+  for (let i = -8; i <= 8; i++) { const x = i / 8, X = gap.x + x * half, e = gap.edge(X)[side], y = world.terrainAt(X, -(e * out > line * out - 2 ? e + out * 0.2 : line)), q = x * x; P.push([x, y]); y0 += y; y1 += x * y; y2 += q * y; s2 += q; s4 += q * q; }
+  const n = P.length, k = n * s4 - s2 * s2, a = (s4 * y0 - s2 * y2) / k, b = y1 / s2, c = (n * y2 - s2 * y0) / k;
+  return [a + min(...P.map(([x, y]) => y - (a + b * x + c * x * x))), b, c];
+}
 
 export class Props {
   constructor({ quality = 'high' } = {}) {
@@ -1839,12 +1885,12 @@ export class Props {
   // Everything that is the same on every mountain.
   bake(tex) {
     this.tex = tex; this.atlas = paintAtlas(this.Q.low);
-    this.kinds = [0, 1, 2, 3].map(boulder);
-    this.rockF = new Flock(420, 8); this.chairF = new Flock(128, 2); this.manF = new Flock(420, 4);
+    this.kinds = [0, 1, 2, 3].map((v) => boulder(v));
+    this.rockF = new Flock(420, 8); this.chairF = new Flock(128, 2); this.manF = new Flock(420, 6);
     const inst = (f, G) => { const m = G.mesh(f.attrs()); return [m, m.nAll]; };
-    this.rockF.meshes = [true, false].flatMap((near) => this.kinds.map((B, i) => inst(this.rockF, rockMesh(B, near && !this.Q.low, i * 13 + 5))));
+    this.rockF.meshes = [true, false].flatMap((near) => this.kinds.map((B, i) => inst(this.rockF, rockMesh(near || !this.Q.low ? B : boulder(i, true), near && !this.Q.low, i * 13 + 5))));
     this.chairF.meshes = [true, false].map((near) => inst(this.chairF, chair(near)));
-    this.manF.meshes = [[true, false], [false, false], [true, true], [false, true]].map(([near, sit]) => inst(this.manF, person(near, sit)));
+    this.manF.meshes = [0, 1, 2, 3, 4, 5].map((k) => inst(this.manF, person(k % 3, k > 2)));
     this.homeF = new Flock(64, 15); this.homeF.meshes = [0, 1, 2].flatMap((lod) => CHALETS.map((o, i) => inst(this.homeF, chalet(o, i + 1, max(lod, this.Q.low ? 1 : 0)))));
   }
 
@@ -1861,9 +1907,9 @@ export class Props {
     this.homes = buildVillage(G, S, world, Q);
     lampPosts(G, S, world, Q);
     rockBanks(S, world, this.kinds, Q);
-    this.snow = S.mesh(); this.solid = G.mesh(); this.crevasse = buildCrevasse(world, Q); this.lights = valleyLights(world, G, Q); this.lamps = lampMesh(G.lamps);
-    const { gap } = world.plan, rim = (k) => world.terrainAt(gap.x + gap.u0 - 6, -(k ? gap.d1 : gap.d0)) * 0.5 + world.terrainAt(gap.x + gap.u1 + 6, -(k ? gap.d1 : gap.d0)) * 0.5;
-    this.glow = { uGap: [gap.x, (gap.u1 - gap.u0) / 2 + 2, -gap.d0, -gap.d1], uRim: [rim(0), rim(1), 0, 0] };
+    this.snow = S.mesh(); this.solid = G.mesh(); this.crevasse = world.plan.gap ? buildCrevasse(world, Q) : null; this.lights = valleyLights(world, G, Q); this.lamps = lampMesh(G.lamps);
+    const { gap } = world.plan, half = gap ? (gap.u1 - gap.u0) / 2 + 2 : 1; // no crevasse on this run: put it where no lamp shines
+    this.glow = gap ? { uGap: [gap.x, half, -gap.d0, -gap.d1], uRimA: lipHeight(world, 0, half), uRimB: lipHeight(world, 1, half) } : { uGap: [1e6, 1, 0, -1], uRimA: [0, 0, 0], uRimB: [0, 0, 0] };
     // Rocks: where, which way round; radius, squash, snow, how far the middle is above the ground.
     const { data, n } = world.rocks; this.nRocks = n; this.rocks = new Float32Array(n * 8);
     for (let i = 0; i < n; i++) { const o = i * 8; this.rocks.set([data[o], data[o + 1], data[o + 2], data[o + 4], data[o + 3], data[o + 6], data[o + 7], data[o + 1] - world.terrainAt(data[o], data[o + 2])], o); }
@@ -1871,7 +1917,7 @@ export class Props {
     this.loop = liftLoop(world, line); this.nChairs = round(this.loop.len / (Q.low ? 42 : 34)); this.chairs = new Float32Array(this.nChairs * 8);
     this.nCrowd = crowd.length; this.men = new Float32Array((crowd.length + this.nChairs * 4) * 8); crowd.forEach((c, i) => this.men.set(c, i * 8)); this.nMen = this.nCrowd;
     this.spots = this_;
-    this.bytes = this.snow.bytes + this.solid.bytes + this.crevasse.bytes;
+    this.bytes = this.snow.bytes + this.solid.bytes + (this.crevasse ? this.crevasse.bytes : 0);
     return this;
   }
 
@@ -1880,7 +1926,7 @@ export class Props {
     this.view = view; this.tex = view.tex; this.stats.calls = 0; this.stats.tris = 0;
     if (!this.world) return;
     const t = view.terrain;
-    if (t.courseH && this.softened !== t.courseH) { softenShoulder(t, this.world); this.softened = t.courseH; }
+    if (t.courseH && this.softened !== t.courseH) { if (this.world.plan.gap) softenShoulder(t, this.world); this.softened = t.courseH; }
     this.ride(view.time);
   }
 
@@ -1906,7 +1952,7 @@ export class Props {
     if (!this.world) return;
     if (pass === 'fx') return this.shine(post);
     const main = pass === 'main', { view, p, solid, reach } = this, planes = main ? view.planes : pass.planes, c = view.cam.pos;
-    const g = this.crevasse.ranges[0], far = hypot(c[0] - g.x, c[1] - g.y, c[2] - g.z);
+    const g = this.crevasse && this.crevasse.ranges[0], far = g ? hypot(c[0] - g.x, c[1] - g.y, c[2] - g.z) : Infinity;
     if (main) {
       const common = this.common || (this.common = {}); common.uCourseM = view.terrain.courseM; common.uRockTex = this.tex.rock; common.uTrailTex = this.tex.trail; common.uAtlas = this.atlas; common.uPix = (1.25 * Math.tan(view.cam.fov / 2)) / view.post.h;
       gl.enable(gl.CULL_FACE); gl.cullFace(gl.BACK); gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE);
@@ -1919,7 +1965,7 @@ export class Props {
     } else {
       const i = pass.shadow, sh = view.shadows, small = this.small || (this.small = {}); small.uVP = pass.viewProj; small.uTexel = (2 * sh.radius[i]) / sh.size;
       p.plain.use().set(small); this.ranges(this.snow, planes); if (far < 330) this.ranges(this.crevasse, planes, this.crevasse.shadow);
-      p.solidS.use().set(small); this.ranges(solid, planes, solid.core); if (i < 2) this.ranges(solid, planes, solid.fine, reach.fine);
+      p.solidS.use().set(small); this.ranges(solid, planes, solid.core); if (i < (this.Q.low ? 1 : 2)) this.ranges(solid, planes, solid.fine, reach.fine);
       p.instS.use().set(small); this.flocks(p.instS, planes, i);
     }
   }
@@ -1935,29 +1981,29 @@ export class Props {
 
   // Everything instanced. pass: 0..2 a shadow cascade, 3 the picture. Shadows are cast by the plain versions.
   flocks(prog, planes, pass) {
-    const { rocks, chairs, men, reach, stats, kind = (this.kind = {}) } = this; this.planes = planes; this.pass = pass;
+    const { rocks, chairs, men, stats, kind = (this.kind = {}) } = this; this.planes = planes; this.pass = pass;
     kind.uKind = 0; prog.set(kind); this.rockF.draw(rocks, this.nRocks, this.pickRock || (this.pickRock = (i) => {
       const o = i * 8, r = this.rocks[o + 4], d = this.sees(this.rocks, o, 0, r * 1.35); if (d < 0 || d > r * 620 + 60 || (this.pass < 3 && d > r * 200)) return -1;
-      return this.world.rocks.data[o + 5] + (this.pass === 3 && this.reach.rock && d < 9 + r * this.reach.rock ? 0 : 4);
+      return this.world.rocks.data[o + 5] + ((this.pass === 3 || this.Q.low) && d < 9 + r * this.reach.rock ? 0 : 4); // the lean boulder is a little bigger, so on low the shadow has to come from the same mesh
     }), stats);
     kind.uKind = 3; prog.set(kind); this.homeF.draw(this.homes.data, this.homes.kind.length, this.pickHome || (this.pickHome = (i) => {
       const k = this.homes.kind[i], d = this.sees(this.homes.data, i * 8, 3, k === 4 ? 21 : 11), n = this.reach.home; if (d < 0) return -1;
       return k + 5 * min(2, (d < n ? 0 : d < n * 2.4 ? 1 : 2) + (this.pass < 3 ? 1 : 0));
     }), stats);
     kind.uKind = 1; prog.set(kind); this.chairF.draw(chairs, this.nChairs, this.pickChair || (this.pickChair = (i) => { const d = this.sees(this.chairs, i * 8, -1.8, 2.3); return d < 0 || d > 900 ? -1 : d < this.reach.chair && this.pass === 3 ? 0 : 1; }), stats);
-    kind.uKind = 2; prog.set(kind); this.manF.draw(men, this.nMen, this.pickMan || (this.pickMan = (i) => { const o = i * 8, sit = this.men[o + 6] < 0, d = this.sees(this.men, o, 0.9, 1.2); return d < 0 || d > (sit ? 320 : 420) ? -1 : (sit ? 2 : 0) + (d < this.reach.person && this.pass === 3 ? 0 : 1); }), stats);
-    void reach;
+    if (pass === 2 && this.Q.low) return; // a person is two texels wide in the big cascade there
+    kind.uKind = 2; prog.set(kind); this.manF.draw(men, this.nMen, this.pickMan || (this.pickMan = (i) => { const o = i * 8, sit = this.men[o + 6] < 0, d = this.sees(this.men, o, 0.9, 1.2); return d < 0 || d > (sit ? 320 : 420) ? -1 : (sit ? 3 : 0) + (this.pass === 3 ? (d < this.reach.person ? 0 : d < this.reach.crowd ? 1 : 2) : this.pass ? 2 : 1); }), stats);
   }
   // How far away an instance is, or -1 when it is out of view.
   sees(a, o, up, r) { const x = a[o], y = a[o + 1] + up, z = a[o + 2], c = this.view.cam.pos; return seen(this.planes, x, y, z, r) ? hypot(x - c[0], y - c[1], z - c[2]) : -1; }
 
-  // Draw the parts of a mesh whose bounding spheres are in view, joining neighbours into one call.
+  // Draw the parts of a mesh that are in view, joining neighbours into one call.
   ranges(m, planes, list = m.ranges, reach = 0) {
     const c = this.view.cam.pos; let first = -1, count = 0;
     for (let k = 0; k <= list.length; k++) {
-      const r = list[k]; let on = !!r && r.count > 0 && seen(planes, r.x, r.y, r.z, r.r);
+      const r = list[k]; let on = !!r && r.count > 0 && (r.lo ? boxSeen(planes, r.lo, r.hi) : seen(planes, r.x, r.y, r.z, r.r));
       if (on && reach && hypot(r.x - c[0], r.y - c[1], r.z - c[2]) - r.r > reach) on = false;
-      if (on && count && first + count === r.first) { count += r.count; continue; }
+      if (on && count && r.first - first - count < 1200) { count = r.first + r.count - first; continue; } // a few hidden triangles cost less than another call
       if (r && !on) continue;
       if (count) { m.draw(0, count, first); this.stats.calls++; this.stats.tris += count / 3; count = 0; }
       if (on) { first = r.first; count = r.count; }

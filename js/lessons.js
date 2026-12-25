@@ -28,7 +28,7 @@ export class Lessons {
     this.spots = { steer: world.gates || [], jump: lips, spin: lips, flip: lips, grab: lips, grind: rails };
   }
   start() {
-    this.on = this.list.length > 0; this.time = 1; this.now = null; this.state = null; this.up = 0; this.waited = 0; this.tally = {}; this.airs = 0;
+    this.on = this.list.length > 0; this.time = 1; this.now = null; this.state = null; this.up = 0; this.waited = 0; this.tally = {}; this.tried = false; this.first = null;
     for (const l of this.list) l.done = l.known;
   }
   stop() { this.on = false; this.time = 1; this.say(null); }
@@ -80,12 +80,12 @@ export class Lessons {
   }
 
   steer(l, R, keys, dt) {
-    const g = this.chance(l, R.d + 1); if (!g) return;
+    const g = this.chance(l, R.d + 1); if (!g || R.mode !== 'ground') return;
     const t = (g.d - R.d) / Math.max(R.speed, 6), off = g.x - R.pos[0] - R.vel[0] * t, way = off > 0 ? 'right' : 'left';
-    if (t > 1.7 || R.mode !== 'ground') return;
-    if (Math.abs(off) < g.w * 0.3 || keys.steer * off > 0.3 * Math.abs(off)) { if (this.state !== 'next') this.say(l, 'hold', { way: this.way }); return; }
-    // Only the first turn is worth stopping the world for. After that the gates speak for themselves.
-    if (!this.turned || this.state === 'now') { this.turned = this.state !== 'now' ? this.turned : true; this.wait(l, 'now', dt, way); }
+    if (t > 1.7) return;
+    if (Math.abs(off) < g.w * 0.3 || keys.steer * off > 0.3 * Math.abs(off)) { if (this.state !== 'next') this.say(l, 'hold', this); }
+    else if (g === (this.first ||= g)) this.wait(l, 'now', dt, way);
+    else this.say(l, 'now', { way }); // only the first gate is worth stopping the world for
   }
 
   jump(l, R, keys, dt) {
@@ -115,7 +115,7 @@ export class Lessons {
   grab(l, R, keys, dt) {
     const a = R.air;
     if (R.mode !== 'air' || a.t < 0.12) return;
-    if (!keys.grab) { if (a.eta > 0.6 && !this.held) this.wait(l, 'now', dt); return; }
+    if (!keys.grab) { if (a.eta > 0.6) this.wait(l, 'now', dt); return; }
     this.tried = true; this.say(l, a.eta < 0.3 ? 'release' : 'hold'); this.time = EASY;
   }
 

@@ -57,20 +57,28 @@ for (const seed of [1, 7, 4242]) {
   });
 
   test(`mountain ${seed}: room to take off, land and grind`, () => {
-    // Nothing within half metres to either side of (x, d).
-    const open = (x, d, half, what) => {
+    // Nothing within half metres to either side of (x, d), on something that runs m metres sideways for every metre down.
+    const open = (x, d, half, what, m = 0) => {
       const look = (set) => (i) => {
-        const dx = Math.abs(set.data[i * 8] - x), dd = Math.abs(-set.data[i * 8 + 2] - d);
-        assert(dd > 2 || dx >= half, `something solid ${dx.toFixed(1)} m to the side of ${what} at ${d.toFixed(0)}`);
+        const on = -set.data[i * 8 + 2] - d, dx = Math.abs(set.data[i * 8] - x - m * on);
+        assert(Math.abs(on) > 2 || dx >= half, `something solid ${dx.toFixed(1)} m to the side of ${what} at ${d.toFixed(0)}`);
       };
       w.treesNear(x, -d, half + 1, look(w.trees)); w.rocksNear(x, -d, half + 1, look(w.rocks));
     };
     for (const k of w.kickers) for (let s = -k.len - 30; s < (k.mega ? 200 : 110); s += 4) open(k.x, -k.z + s, 16, 'a kicker');
-    for (const l of plan.lips) for (let s = -18; s < 46; s += 4) open(l.flow ? w.lineX(l.d + s) : at(plan.cx, l.d) + l.u, l.d + s, 15.5, 'a lip');
+    // A lip needs its whole width clear, measured to the side of whatever stands there: before it, over it and where you land.
+    for (const l of plan.lips) for (let s = -l.len - 14; s < 46; s += 2) {
+      const d = l.d + s, x = l.flow ? w.lineX(d) : at(plan.cx, l.d) + l.u;
+      const clear = (set, thick) => (i) => {
+        const o = i * 8, dx = Math.abs(set.data[o] - x), room = dx - thick(o);
+        assert(Math.abs(-set.data[o + 2] - d) > thick(o) || room >= l.w, `only ${room.toFixed(1)} m of the ${l.w} m to the side of the lip at ${l.d.toFixed(0)} are clear, ${s} m on`);
+      };
+      w.treesNear(x, -d, l.w + 1, clear(w.trees, (o) => trunkRadius(w.trees.data[o + 3]))); w.rocksNear(x, -d, l.w + 5, clear(w.rocks, (o) => w.rocks.data[o + 3]));
+    }
     for (const r of w.rails) {
       const n = r.pts.length - 3, [x0, z0, x1, z1] = [r.pts[0], r.pts[2], r.pts[n], r.pts[n + 2]], m = (x1 - x0) / (z0 - z1);
-      for (let i = 0; i < r.pts.length; i += 6) open(r.pts[i], -r.pts[i + 2], 15.5, `a ${r.kind}`);
-      for (let s = 2; s < 50; s += 4) open(x1 + m * s, -z1 + s, 15.5, `the landing after a ${r.kind}`);
+      for (let i = 0; i < r.pts.length; i += 6) open(r.pts[i], -r.pts[i + 2], 15.5, `a ${r.kind}`, m);
+      for (let s = 2; s < 50; s += 4) open(x1 + m * s, -z1 + s, 15.5, `the landing after a ${r.kind}`, m);
     }
     each(w.trees, (x, y, z) => {
       const d = -z, { lift } = plan;

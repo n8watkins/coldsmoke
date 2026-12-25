@@ -77,19 +77,17 @@ function ride(w, control, limit) {
   const bus = new Bus(), ph = new Physics(w, bus), R = ph.state, dt = 1 / FPS;
   const run = {
     finished: false, broken: false, time: limit, score: 0, medal: null,
-    crashes: [], airs: [], burns: [], landed: 0, fell: 0, nears: 0, grinds: 0,
+    crashes: [], airs: [], burns: [], landed: 0, fell: 0, nears: 0, grinds: 0, gates: 0, missed: 0,
     floor: 0, stuck: 0,  // the longest time lying in the snow, and without getting 10 m further down
     twitch: [], hop: [], // frame to frame changes of turn rate and of climb rate, on plain snow
   };
   let from = null, results = null, calm = 9, lit = 0;
-  const under = () => { // which kicker are we on the lip of?
-    const k = w.kickers.find((q) => Math.abs(-q.z - R.d) < 8 && Math.abs(q.x - R.pos[0]) < q.w / 2 + 1);
-    return k ? (k.mega ? 'mega' : k.tone ? 'large' : 'small') : 'other';
-  };
-  bus.on('takeoff', () => { from = under(); });
+  const nearest = () => w.kickers.reduce((a, b) => (Math.hypot(a.x - R.pos[0], a.z - R.pos[2]) < Math.hypot(b.x - R.pos[0], b.z - R.pos[2]) ? a : b));
+  bus.on('takeoff', ({ off }) => { from = off !== 'kicker' ? off : nearest().tone ? 'large' : 'small'; });
   bus.on('land', (e) => { run.airs.push([from, e.air]); if (e.air > 0.6) run.landed++; });
   bus.on('crash', (e) => { run.crashes.push(`${e.what} at ${R.d.toFixed(0)}`); if (e.what === 'ground') run.fell++; });
   bus.on('near', () => run.nears++);
+  bus.on('gate', () => run.gates++); bus.on('gateMiss', () => run.missed++);
   bus.on('grindStart', () => run.grinds++);
   bus.on('boostStart', () => { lit = R.time; });
   bus.on('boostEnd', () => run.burns.push(R.time - lit));
@@ -150,17 +148,19 @@ else {
   })));
   const of = (who) => runs.filter((r) => r.who === who), total = (who, key) => sum(of(who).map((r) => r[key]));
   const spills = (who) => of(who).flatMap((r) => r.crashes.map((c) => `${c} on ${r.seed}`));
+  const golds = (who) => of(who).filter((r) => r.medal === 'gold').length;
   const landed = (who) => total(who, 'landed') / (total(who, 'landed') + total(who, 'fell'));
 
   test('the table', (t) => {
-    const row = (...cells) => t.diagnostic(cells.map((c, i) => String(c)[i ? 'padStart' : 'padEnd']([14, 5, 15, 13, 8, 13, 8, 22, 8][i])).join(''));
-    row('rider', 'runs', 'seconds', 'crashes/run', 'landed', 'near misses', 'grinds', 'score', 'g/s/b');
+    const row = (...cells) => t.diagnostic(cells.map((c, i) => String(c)[i ? 'padStart' : 'padEnd']([14, 5, 15, 13, 8, 13, 8, 9, 22, 8][i])).join(''));
+    row('rider', 'runs', 'seconds', 'crashes/run', 'landed', 'near misses', 'grinds', 'gates', 'score', 'g/s/b');
     const span = (a) => `${quantile(a, 0.5).toFixed(0)} (${Math.min(...a).toFixed(0)}-${Math.max(...a).toFixed(0)})`;
     for (const who in RIDERS) {
       const all = of(who), n = all.length, list = (key) => all.map((r) => r[key]);
       const medals = ['gold', 'silver', 'bronze'].map((m) => list('medal').filter((x) => x === m).length).join('/');
       row(who, n, span(list('time')), (spills(who).length / n).toFixed(1), `${(landed(who) * 100).toFixed(0)}%`,
-        (total(who, 'nears') / n).toFixed(1), (total(who, 'grinds') / n).toFixed(1), span(list('score')), medals);
+        (total(who, 'nears') / n).toFixed(1), (total(who, 'grinds') / n).toFixed(1), `${(total(who, 'gates') / n).toFixed(0)}/${((total(who, 'gates') + total(who, 'missed')) / n).toFixed(0)}`,
+        span(list('score')), medals);
     }
     assert.equal(runs.length, SEEDS.length * 4 + FEW.length * (1 + Object.keys(HELD).length));
   });
@@ -181,11 +181,10 @@ else {
     assert(spills('cruiser').length <= 1, spills('cruiser').join(', '));
   });
 
-  test('a good rider lands nearly everything and sometimes takes gold', () => {
+  test('a good rider lands nearly everything and mostly takes gold', () => {
     assert(landed('trickster') >= 0.85, `${landed('trickster')}`);
     assert(spills('trickster').length <= 5, spills('trickster').join(', '));
-    const gold = of('trickster').filter((r) => r.medal === 'gold').length;
-    assert(gold >= 1 && gold <= 8, `${gold} golds in ten`);
+    assert(golds('trickster') >= 5, `${golds('trickster')} golds in ten`);
     assert(of('trickster').every((r) => r.medal === 'gold' || r.medal === 'silver'));
   });
 
@@ -193,6 +192,7 @@ else {
     assert(spills('human').length / SEEDS.length < 1.6, spills('human').join(', '));
     for (const r of of('human')) assert(r.crashes.length <= 4 && r.medal, `${r.seed}: ${r.crashes.join(', ')}, ${r.score} points`);
     assert(landed('human') > 0.9);
+    assert(golds('human') <= 4, `gold is for the day it all comes together, not ${golds('human')} times in ten`);
     assert(total('human', 'nears') / SEEDS.length > 3, 'and a few frights');
   });
 
@@ -209,6 +209,12 @@ else {
       const [short, long] = [quantile(air, 0.1), quantile(air, 0.9)];
       assert(short > lo && long < hi, `${from}: ${short.toFixed(2)} to ${long.toFixed(2)} s`);
     }
+  });
+
+  test('gates are on the way down: just riding the run takes you through most of them', () => {
+    const share = (who) => total(who, 'gates') / (total(who, 'gates') + total(who, 'missed'));
+    assert(share('cruiser') > 0.75, `cruiser ${share('cruiser').toFixed(2)}`); assert(share('trickster') > 0.5, `trickster ${share('trickster').toFixed(2)}`);
+    assert(share('human') > 0.3, `human ${share('human').toFixed(2)}`);
   });
 
   test('a boost is a burn, not a flutter', () => {

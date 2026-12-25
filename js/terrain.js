@@ -32,7 +32,7 @@ layout(location=1) in vec4 aNode;   // x, z, spacing, range
 out vec3 vWP;
 void main(){
   vec2 xz = aNode.xy + aGrid*aNode.z;
-  float k = clamp((distance(xz,uCam.xz)/aNode.w-0.66)/0.28, 0.0, 1.0);
+  float k = clamp((distance(xz,uCam.xz)/aNode.w-0.76)/0.22, 0.0, 1.0);
   xz -= fract(aGrid*0.5)*2.0*aNode.z*k;
   vWP = vec3(xz.x, terrainY(xz), xz.y);
   gl_Position = uViewProj*vec4(vWP,1.0);
@@ -312,7 +312,9 @@ export class Terrain {
       out[n * 4] = x; out[n * 4 + 1] = z; out[n * 4 + 2] = s0 * (1 << lv); out[n * 4 + 3] = r0 * (1 << lv); n++;
     };
     const root = N * s0 * (1 << top);
-    for (let z = REG_Z0 - root; z >= zMin; z -= root) for (let x = REG_X0; x < REG_X0 + REG_SPAN; x += root) visit(top, x, z);
+    // From the camera outwards, first one way and then the other.
+    const R = REG_SPAN / root, ci = clamp(Math.floor((cam[0] - REG_X0) / root), 0, R - 1), cj = clamp(Math.floor((cam[2] - zMin) / root), 0, R - 1);
+    for (let j = 0; j < R; j++) for (let i = 0; i < R; i++) visit(top, REG_X0 + (i > ci ? i : ci - i) * root, zMin + (j > cj ? j : cj - j) * root);
     this.count = n;
     this.buf.upload(out, n * 4);
     return n;

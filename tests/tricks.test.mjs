@@ -39,6 +39,14 @@ test('tricks are named the way riders name them', () => {
   assert.match(say({ flips: -1, half: 2 }).detail, /^backflip with a full spin/); // and in plain English underneath
 });
 
+test('a trick says what was in it, for goals and lessons to count', () => {
+  const j = judge(), last = () => { const { kind, flips, half, grab, isSwitch } = j.heard('trick').at(-1); return [kind, flips, half, grab, isSwitch]; };
+  j.hold('melon', 0.4); j.land({ half: -1.9, flips: -1.05, wasSwitch: true });
+  assert.deepEqual(last(), ['air', -1, 2, 'melon', true]);
+  j.T.takeoff(); j.land({ flips: 2 }); assert.deepEqual(last(), ['air', 2, 0, null, false]);
+  j.R.isSwitch = true; j.T.grind('box', { '50-50': 1 }, 1); assert.deepEqual(last(), ['grind', 0, 0, null, true]);
+});
+
 test('spins are rounded to the half turn that was landed', () => {
   const j = judge();
   assert.equal(j.land({ half: 1.93 }).name, 'Backside 360');
@@ -100,6 +108,30 @@ test('the same trick over and over fades', () => {
   j.T.grind('rail', { '50-50': 0.2, boardslide: 1 }, 1.2);
   const [a, b] = j.heard('trick').slice(-2);
   assert.equal(a.name, 'Boardslide rail'); assert(b.points <= 0.55 * a.points, 'and the points announced are the points given');
+});
+
+test('gates in a row are worth more and more, and a string without a miss has a name', () => {
+  const j = judge(), row = (n) => Array.from({ length: n }, (_, i) => i + 1);
+  const string = (of, missed = -1) => row(of).forEach((n) => { const g = { run: 0, i: n - 1, of, x: 1, y: 2, z: 3 }; if (n === missed) j.T.missGate(g); else j.T.gate(g, 0.5); j.wait(1.6); });
+  string(8);
+  let g = j.heard('gate'); const { points, mult } = j.R.combo;
+  assert.deepEqual(g.map((e) => e.streak), row(8)); assert.deepEqual([g[0].run, g[0].of, g[0].x, g[0].y, g[0].z, g[0].side], [0, 8, 1, 2, 3, 0.5]);
+  assert(g.every((e, i) => !i || e.points > g[i - 1].points), 'each a little more than the last');
+  const [line] = j.heard('trick'); assert.equal(line.name, 'Clean line'); assert.equal(line.kind, 'gates'); assert.match(line.detail, /all eight gates/);
+  assert.equal(points, g.reduce((sum, e) => sum + e.points, line.points)); assert.equal(j.heard('bank').length, 0, 'one after another they keep a combo alive');
+  const flip = judge().land({ flips: -1, quality: 'perfect' }).points;
+  assert(points < flip && line.points > g[7].points * 3, `${points} for all of it, ${flip} for one backflip`);
+  assert(mult <= 2 && j.R.boost > 0.2, 'more flow than points');
+  j.wait(1); assert.equal(j.heard('bank').length, 1, 'but not for long');
+
+  string(5, 3); g = j.heard('gate').slice(8); // a miss breaks the row and nothing else
+  assert.deepEqual(g.map((e) => e.streak), [9, 10, 1, 2]); assert.deepEqual(j.heard('gateMiss').map((e) => [e.run, e.i, e.of]), [[0, 2, 5]]);
+  assert.equal(j.heard('trick').length, 1); assert.equal(j.heard('comboLost').length, 0);
+  string(3); assert.equal(j.heard('trick').length, 2, 'the row goes on into the next string');
+  j.T.crash(); string(2); assert.equal(j.heard('gate').at(-1).streak, 2, 'a fall ends it'); assert.equal(j.heard('trick').length, 2, 'two gates are no line');
+  assert.equal(j.T.results().gates, 17);
+  for (let i = 0; i < 30; i++) j.T.gate({ run: 1, i, of: 99, x: 0, y: 0, z: 0 }, 0);
+  assert.equal(j.heard('gate').at(-1).points, 50, 'there is a most');
 });
 
 test('the multiplier stops at ten', () => {

@@ -3,8 +3,10 @@
 <canvas id="c"></canvas>
 <script type="module">
 // Contact sheets of everything props.js builds, on the real mountain in the real light.
-//   ?sheet=kicker kicker2 mega gap gap2 rails rails2 log rocks rocks2 lift lift2 finish crowd people masts village chalet start piste cat lights
+//   ?sheet=kicker kicker2 mega gap gap2 rails rails2 log rocks rocks2 lift lift2 finish crowd people masts signs village chalet start piste cat lights
 //   &cond=0..2 &q=high|medium|low &seed=1 &cols=2 &w=960 &h=540 &only=0,3 (pick cells) &forest=1 (with trees) &dt=0.5 (animate between cells)
+//   &at=d,u,h,yaw,pitch,fov (one view: metres down the run, right of the middle, above the snow; degrees) &power=0..1 (dim the lamps)
+// Prints load times, then draw calls and triangles of each view, summed over the picture and its three shadow passes.
 import { stage, query, num } from './stage.js';
 import { Props } from '../js/props.js';
 import { DEG, clamp } from '../js/math.js';
@@ -50,12 +52,14 @@ try {
     chalet: () => { const v = plan.village, a = v[0], b = v.find((q) => q.floors === 2 && q.kind === 'chalet'), k = v.find((q) => q.floors === 1); return [orbit(ground(a.x, a.d, 5), 30, 8, 40), orbit(ground(b.x, b.d, 3), 25, 8, 20), orbit(ground(b.x, b.d, 3), 160, 14, 16), orbit(ground(k.x, k.d, 2.4), -50, 10, 15)]; },
     start: () => { const x = cx(0); return [eye(x, -6.5, 2.4, 0, -8), eye(x + 2, -14, 2.2, -14, -4), eye(x - 1, 16, 1.8, 176, 8), eye(x - 14, 2, 2.4, 128, 0)]; },
     piste: () => [eye(cx(m.gladeEnd - 6), m.gladeEnd - 6, 2.5, 4, -6), eye(cx(m.park + 120), m.park + 120, 2.5, 0, -6), eye(cx(m.chute - 40), m.chute - 40, 2.5, 0, -8), eye(cx(mega ? -mega.z - 100 : 0), -mega.z - 100, 2.5, 0, -6)],
+    signs: () => props.spots.signs.flatMap((p) => [eye(cx(-p[2]), -p[2] - 16, 2.5, 0, -8), orbit([p[0], p[1] + 1.7, p[2]], 10, 8, 5)]),
     cat: () => { const p = props.spots?.cat || [cx(m.park), 0, -m.park]; return [orbit([p[0], p[1] + 1.5, p[2]], 30, 10, 11), orbit([p[0], p[1] + 1.5, p[2]], 200, 12, 11)]; },
     lights: () => [eye(cx(300), 300, 3, 0, -10), eye(cx(m.mega - 40), m.mega - 40, 8, 0, -6), eye(cx(m.finish), m.finish + 60, 12, 0, -2), { pos: [cx(m.finish), 700, -m.finish], dir: [0, -0.3, -1], fov: 50 * DEG, cut: true }],
   };
   let views = (S[query.get('sheet') || 'kicker'] || S.kicker)();
   if (query.has('at')) { const [d, u, h, yaw, pitch, fov] = query.get('at').split(',').map(Number); views = [eye(cx(d) + u, d, h, yaw, pitch, fov || 58)]; }
   if (query.has('only')) views = query.get('only').split(',').map((i) => views[+i]);
+  props.power = num('power', 1);
   const t4 = performance.now(), out = [], frame = view.frame.bind(view), step = num('dt', 0);
   view.frame = (cam) => { frame(cam, step); out.push(`${props.stats.calls}/${(props.stats.tris / 1000).toFixed(1)}k`); };
   await st.sheet(views, { cols: num('cols', 2), w: num('w', 960), h: num('h', 540) });

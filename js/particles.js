@@ -1,5 +1,5 @@
 // Snow in the air: the powder plume behind the board, landing bursts, sparks, falling snow, diamond dust and spindrift.
-import { gl, Program, Target, Tex, DynBuffer, Mesh, FRAME_GLSL, FS_VS, fullscreen, fmtLDR } from './gl.js';
+import { gl, Program, Target, Tex, DynBuffer, Mesh, FRAME_GLSL, FS_VS, fullscreen, fmtLDR, fmtHDR } from './gl.js';
 import { DEPTH_GLSL } from './post.js';
 import { shared } from './shading.js';
 import { SKY_MAP_GLSL } from './atmosphere.js';
@@ -78,7 +78,7 @@ float gr(ivec2 p){ uint n=uint(p.x)*1597334677u^uint(p.y)*3812015801u; n=(n^(n>>
 void main(){
   vec2 g=vUV*vec2(${NX}.0,${NY}.0), t=floor(g), f=fract(g), q=f*2.0-1.0; int c=int(t.y)*${NX}+int(t.x);
   float d[${STEPS}]; float total=0.0; const float dz=2.0/${STEPS}.0, SIG=5.2, SIL=4.2;
-  float rim=1.0-smoothstep(0.86,0.985,max(abs(q.x),abs(q.y)));
+  vec2 aq=abs(q); float rim=c<6?1.0-smoothstep(0.74,0.98,length(q)):1.0-smoothstep(0.84,0.985,max(max(aq.x,aq.y),(aq.x+aq.y)*0.7071)); // nothing may reach the edge of the sprite
   for(int i=0;i<${STEPS};i++){ float z=1.0-(float(i)+0.5)*dz; d[i]=(dot(q,q)+z*z<1.7) ? rho(vec3(q,z),c)*rim : 0.0; total+=d[i]*dz; }
   float T=1.0, W=0.0, run=0.0; vec4 S=vec4(0.0); vec2 B=vec2(0.0);
   vec2 lo=(t+0.5/${LV}.0)/vec2(${NX}.0,${NY}.0), hi=(t+1.0-0.5/${LV}.0)/vec2(${NX}.0,${NY}.0);
@@ -164,17 +164,17 @@ layout(location=0) in vec4 aPos;   // xyz, radius
 layout(location=1) in vec4 aAxis;  // axis it is stretched along (length = how much), rotation
 layout(location=2) in vec4 aLook;  // atlas cell, opacity, erosion, mirror
 layout(location=3) in vec4 aTau;   // snow between it and the sun, how that changes across the light grid, and its own density
-uniform vec3 uE1,uE2; uniform float uNearK,uGlow; uniform sampler2D uSkyTex; uniform vec4 uAirTint;
+uniform vec3 uE1,uE2; uniform float uGlow; uniform vec2 uPx; uniform sampler2D uSkyTex; uniform vec4 uAirTint;
 out vec2 vUV; out vec3 vSun; out float vZ; flat out vec3 vT,vAir;
 flat out vec3 vLp,vLn,vUp,vUn,vAmbT,vAmbB; flat out vec4 vK,vD; flat out vec2 vHG;
 void main(){
   vec3 p=aPos.xyz,F=uCam.xyz-p; float r=aPos.w,dist=length(F); F/=dist;
-  float z=-(uView*vec4(p,1.0)).z, near=smoothstep(uNearK*0.75,uNearK*1.5+r*0.7,z), op=aLook.y*near;
+  float z=-(uView*vec4(p,1.0)).z, op=aLook.y;
   if(op<0.004||z<0.3){ gl_Position=vec4(0.0,0.0,-2.0,1.0); return; }
   vec3 R=normalize(cross(vec3(0.0,1.0,0.0),F)),U=cross(F,R); float cs=cos(aAxis.w),sn=sin(aAxis.w); vec2 sc=vec2(1.0);
   vec3 A=aAxis.xyz-F*dot(aAxis.xyz,F); float al=length(A), k=smoothstep(0.02,0.25,al);
   vec3 Rr=R*cs+U*sn; if(al>0.02){ Rr=normalize(mix(Rr,A/al,k)); sc=vec2(1.0+al,1.0-0.25*min(al,1.0)); }
-  vec3 Ur=cross(F,Rr); vec2 q=vec2(gl_VertexID&1,gl_VertexID>>1)*2.0-1.0;
+  vec3 Ur=cross(F,Rr); int c4=gl_VertexID>>1; bool side=c4==0||c4==3; vec2 q=vec2(side?1.0:0.4142,side?0.4142:1.0)*vec2(c4<2?-1.0:1.0,(gl_VertexID&1)*2-1);  // an octagon: the corners are empty
   vec3 o=(Rr*q.x*sc.x+Ur*q.y*sc.y)*r, wp=p+o; float my=aLook.w;
   gl_Position=uViewProj*vec4(wp,1.0); vZ=-(uView*vec4(wp,1.0)).z;
   float cell=aLook.x; vUV=(vec2(mod(cell,${NX}.0),floor(cell/${NX}.0))+vec2(q.x,q.y*my)*0.492+0.5)/vec2(${NX}.0,${NY}.0);
@@ -185,11 +185,11 @@ void main(){
   float ex=uSunCol.w, cool=clamp(2.0*(1.0-uSunCol.b/max(uSunCol.r,1e-3)),0.0,1.0);
   // The moon stands higher over the slope than the dawn sun, which leaves the plume darker than the snow under it; give some of that back.
   float lift=1.0+0.45*uMood.x;
-  vSun=uSunCol.rgb*ex*sh*lift*(0.68*exp(-tau*mix(vec3(1.0),vec3(1.14,1.04,0.88),cool))+0.32*exp(-tau*mix(vec3(0.30),vec3(0.41,0.33,0.19),cool)));
+  vSun=uSunCol.rgb*ex*sh*lift*(0.60*exp(-tau*mix(vec3(1.0),vec3(1.14,1.04,0.88),cool))+0.40*exp(-tau*mix(vec3(0.22),vec3(0.31,0.24,0.15),cool)));   // straight through, and handed on from grain to grain
   vec3 lamp=lampAt(p,F)*ex, field=uSunCol.rgb*ex*lift*uGlow*mix(sh,1.0,0.3)*mix(vec3(0.85),vec3(0.52,0.74,1.30),cool);  // light coming back off the open slope
   vAmbT=amb(vec3(0.0,1.0,0.0))*ex*lift*0.86+field*0.02+lamp; vAmbB=amb(vec3(0.0,1.0,0.0))*ex*lift*0.30+field*0.17+lamp;
   vK=vec4(op,aLook.z,1.0/(0.25+r*0.55),r*0.45); vD=vec4(aTau.w,step(5.5,cell),0.5+min(r,1.6)*0.6,fract(aAxis.w*3.7));
-  vHG=vec2(0.55*max(hg(dot(-F,L),0.62)-0.7,0.0),max(log2(947.0*vD.z*uProj.y*dist/(r*uRes.y)),0.0));   // glow, and which mip of the noise is a pixel wide
+  vHG=vec2(0.55*max(hg(dot(-F,L),0.62)-0.7,0.0),max(log2(947.0*vD.z*uProj.y*dist*uPx.y/(r*uRes.y)),0.0));   // glow, and which mip of the noise is a pixel wide
   // The same clear-air haze post.js lays over the mountains, for the plumes that fly from distant summits.
   vec3 hor=textureLod(uSkyTex,skyUV(normalize(vec3(-F.x,max(-F.y,0.0)*0.55+0.030,-F.z))),0.0).rgb*ex;
   vT=exp(-uFog.x*vec3(0.55,0.74,1.10)*dist*(1.0+1.5*exp(-max((uCam.y+p.y)*0.5-80.0,0.0)/330.0)));
@@ -197,34 +197,55 @@ void main(){
 }`;
 const PUFF_FS = FRAME_GLSL + DEPTH_GLSL + `
 in vec2 vUV; in vec3 vSun; in float vZ; flat in vec3 vLp,vLn,vUp,vUn,vAmbT,vAmbB; flat in vec4 vK,vD; flat in vec2 vHG; flat in vec3 vT,vAir; out vec4 o;
-uniform sampler2D uA,uB,uDepth,uNoiseTex;
+uniform sampler2D uA,uB,uDepth,uNoiseTex; uniform vec2 uPx;
 void main(){
   vec4 A=texture(uA,vUV),B=texture(uB,vUV); if(max(A.a,B.a)<0.006) discard;
-  vec2 nq=vUV*vec2(2.0,1.0)*vD.z+vD.w;
-  float n1=textureLod(uNoiseTex,nq,1.0).g-0.5, n2=textureLod(uNoiseTex,nq*3.7,vHG.y).a-0.5, e=vK.y;   // curls, then the grit of powder, which blurs away with distance
-  // A puff keeps its snow while it spreads, so it thins out as it grows: rims first, torn by the noise.
-  float th=B.a*max(1.0+1.7*n1+1.5*n2*(1.0-B.a),0.0); th=th*th/(th+0.06+e*0.25); float soft=1.0-exp(-th*vD.x);
-  vec2 lq=fract(vUV*vec2(4.0,2.0))*2.0-1.0; float rim=dot(lq,lq)*(0.25+1.1*e)+n1*0.9;                  // specks at the outline go first, or the square shows
-  float sheet=smoothstep(e,e+0.34+e*0.45,A.a+n2*0.5*(1.0-A.a)*A.a)*(1.0-smoothstep(0.25,0.75,rim)), W=mix(soft,sheet,vD.y);
-  float a=W*vK.x*clamp((linZ(texelFetch(uDepth,ivec2(gl_FragCoord.xy),0).r)-vZ+vK.w*A.a)*vK.z,0.0,1.0);
+  vec2 nq=vUV*vec2(2.0,1.0)*vD.z+vD.w; float n1=textureLod(uNoiseTex,nq,1.0).g-0.5, e=vK.y, W;   // the curls that tear it
+  if(vD.y<0.5){
+    // A puff keeps its snow while it spreads, so it thins out as it grows: rims first, torn by the noise. n2 is the grit of powder, which blurs away with distance.
+    float n2=textureLod(uNoiseTex,nq*3.7,vHG.y).a-0.5, th=B.a*max(1.0+(1.7+4.5*e*e)*n1+1.5*n2*(1.0-B.a),0.0); W=1.0-exp(-th*th/(th+0.06+e*0.25)*vD.x);
+  } else {
+    // Spray is grains at any distance: noise as coarse as a pixel, never a smooth pane. Specks at the outline go first, or the square shows.
+    vec2 lq=fract(vUV*vec2(4.0,2.0))*2.0-1.0; float rim=dot(lq,lq)*(0.25+1.1*e)+n1*0.9, n3=textureLod(uNoiseTex,nq*3.7*exp2(-ceil(vHG.y)),0.0).a-0.5;
+    W=smoothstep(e,e+0.34+e*0.45,A.a*(1.0+4.5*e*n1)+n3*(0.75+0.75*e)*smoothstep(0.0,0.3,A.a))*(1.0-smoothstep(0.25,0.75,rim));
+  }
+  float a=W*vK.x*clamp((linZ(texelFetch(uDepth,ivec2(gl_FragCoord.xy*uPx),0).r)-vZ+vK.w*A.a)*vK.z,0.0,1.0);
   if(a<0.003) discard;
-  float s=dot(A.xyz,vLp)+dot(B.xyz,vLn), up=dot(A.xyz,vUp)+dot(B.xyz,vUn), dn=dot(A.xyz,vUn)+dot(B.xyz,vUp), q=mix(0.45,1.35,clamp(vD.x*0.10,0.0,1.0));
-  vec3 c=vSun*vec3(pow(s,q*1.16),pow(s,q),pow(s,q*0.86))*(0.92-0.14*W+min(vHG.x,2.8)*(1.0-0.80*W)*vec3(1.0,0.74,0.40))+vAmbT*(0.25+0.75*up)+vAmbB*(0.25+0.75*dn);
+  float s=dot(A.xyz,vLp)+dot(B.xyz,vLn), up=dot(A.xyz,vUp)+dot(B.xyz,vUn), dn=dot(A.xyz,vUn)+dot(B.xyz,vUp), thick=clamp((vD.x-1.5)*0.12,0.0,1.0), q=mix(0.36,1.35,thick);
+  vec3 c=vSun*vec3(pow(s,q*1.16),pow(s,q),pow(s,q*0.86))*(0.92-0.14*W+min(vHG.x,2.8)*(1.0-mix(0.25,0.80,thick)*W)*vec3(1.0,0.74,0.40))   // only a dense cloud has a dark heart; a thin one glows right through
+    +vAmbT*(0.25+0.75*up)+vAmbB*(0.25+0.75*dn);
   c=c*vT+vAir; o=vec4(c*a,a);
+}`;
+
+// A heavy cloud is drawn at half size and laid over the frame here. Each of its pixels was held against the depth of one pixel of
+// the scene, so along the outline of anything in front only those that belong to the same surface may contribute.
+const LIFT_FS = FRAME_GLSL + DEPTH_GLSL + `
+in vec2 vUV; out vec4 o; uniform sampler2D uSrc,uDepth; uniform vec2 uPx;
+float at(ivec2 i){ return linZ(texelFetch(uDepth,ivec2((vec2(i)+0.5)*uPx),0).r); }
+void main(){
+  o=textureLod(uSrc,vUV,0.0); if(o.a<0.002) discard;
+  ivec2 hi=textureSize(uSrc,0)-1; vec2 p=vUV*vec2(hi+1)-0.5, f=fract(p); ivec2 a=ivec2(floor(p)), b=min(a+1,hi); a=max(a,ivec2(0));
+  float z=linZ(texelFetch(uDepth,ivec2(gl_FragCoord.xy),0).r); vec4 d=vec4(at(a),at(ivec2(b.x,a.y)),at(ivec2(a.x,b.y)),at(b)); d=abs(d-z)/max(d,z);
+  if(max(max(d.x,d.y),max(d.z,d.w))>0.06){
+    vec4 w=vec4((1.0-f.x)*(1.0-f.y),f.x*(1.0-f.y),(1.0-f.x)*f.y,f.x*f.y)+0.01; w/=0.0004+d*d; w/=w.x+w.y+w.z+w.w;
+    o=texelFetch(uSrc,a,0)*w.x+texelFetch(uSrc,ivec2(b.x,a.y),0)*w.y+texelFetch(uSrc,ivec2(a.x,b.y),0)*w.z+texelFetch(uSrc,b,0)*w.w; }
 }`;
 
 // Grains, clumps, sparks and chips: one quad each, dragged out along its motion across the screen.
 const STREAK_GLSL = `
 // Returns opacity; q.xy spans the quad, q.z is half the streak in units of its width. Specks under a pixel fade rather than flicker,
-// and what passes close to the lens stops growing instead of turning into a disc.
+// and what passes close to the lens stops growing instead of turning into a disc. The limit on length is a soft one: cut off sharply, all of them end up equally long.
 float streak(vec3 p,vec3 v,float size,float minPx,float shut,out vec3 q){
   vec4 c0=uViewProj*vec4(p,1.0); q=vec3(0.0); if(c0.w<0.3){ gl_Position=vec4(0.0,0.0,-2.0,1.0); return 0.0; }
-  vec4 c1=uViewProj*vec4(p-v*shut,1.0); vec2 hr=uRes.xy*0.5, d=(c0.xy/c0.w-c1.xy/max(c1.w,0.2))*hr; float len=length(d),lim=uRes.y*0.075;
-  if(len>lim){ d*=lim/len; len=lim; }
+  vec4 c1=uViewProj*vec4(p-v*shut,1.0); vec2 hr=uRes.xy*0.5, d=(c0.xy/c0.w-c1.xy/max(c1.w,0.2))*hr; float l0=length(d),lim=uRes.y*0.11,len=lim*(1.0-exp(-l0/lim)); d*=len/max(l0,1e-3);
   float px=size*hr.y/(uProj.y*c0.w), w=clamp(px,minPx,uRes.y*0.0095); vec2 ax=len>0.05?d/len:vec2(1.0,0.0); q.xy=vec2(gl_VertexID&1,gl_VertexID>>1)*2.0-1.0; q.z=len*0.5/w;
   vec2 o=ax*q.x*(w+len*0.5)+vec2(-ax.y,ax.x)*q.y*w-d*0.5; q.x*=1.0+q.z;
   gl_Position=vec4(c0.xy+o/hr*c0.w,c0.z,c0.w);
   return min(px*px/(w*w),1.0)*sqrt(w/(w+len*0.6)); }
+`;
+// A trail of light thins out towards both ends. With square or round ones it is a dash.
+const TAPER_GLSL = `
+float taper(inout vec3 q){ float u=abs(q.x)/(1.0+q.z),k=min(q.z*0.35,1.0); q.y*=1.0+k*1.3*u*u; q.x=sign(q.x)*max(abs(q.x)-q.z,0.0); return 1.0-k*smoothstep(0.25,1.0,u); }
 `;
 const GRAIN_VS = FX_GLSL + STREAK_GLSL + `
 layout(location=0) in vec4 aP;  // xyz, radius
@@ -244,22 +265,22 @@ void main(){
   else if(kind==2) vC=vec4(mix(vec3(16.0,4.6,0.7),vec3(34.0,20.0,8.0),h*h)*a,0.0);   // as wide as its glare, not as the spark
   else vC=vec4(kind==3?mix(vec3(0.15,0.078,0.040),vec3(0.50,0.29,0.15),h):kind==4?vec3(0.55,0.80,0.92):vec3(0.90,0.93,0.97),a);
 }`;
-const GRAIN_FS = FRAME_GLSL + DEPTH_GLSL + `
+const GRAIN_FS = FRAME_GLSL + DEPTH_GLSL + TAPER_GLSL + `
 in vec3 vQ; in float vZ; flat in vec4 vC; flat in vec3 vL,vA; flat in float vSd; flat in int vKind; out vec4 o;
 uniform sampler2D uDepth,uNoiseTex;
 void main(){
   float dz=linZ(texelFetch(uDepth,ivec2(gl_FragCoord.xy),0).r)-vZ; if(dz<-0.01) discard;
-  vec2 q=vec2(sign(vQ.x)*max(abs(vQ.x)-vQ.z,0.0),vQ.y);
+  vec3 q3=vQ; float thin=taper(q3); vec2 q=q3.xy;
   if(vKind==3){ float t=vSd*6.28+uCam.w*(5.0+11.0*vSd),c=cos(t),s=sin(t); q=vec2(c*q.x-s*q.y,s*q.x+c*q.y); q.y*=2.6+2.4*fract(vSd*7.0); } // slivers, tumbling
   float r=length(q);
   if(vKind==1||vKind==3){ // lumps: a broken-edged ball with real shading
-    vec2 n2=textureLod(uNoiseTex,q*0.055+vSd*vec2(7.0,13.0),0.0).rg-0.5; float e=r+n2.x*1.5; float a=(1.0-smoothstep(0.55,0.85,e))*vC.a; if(a<0.01) discard;
+    vec2 n2=textureLod(uNoiseTex,q*0.055+vSd*vec2(7.0,13.0),0.0).rg-0.5; float e=r+n2.x*1.5; float a=(1.0-smoothstep(0.55,0.85,e))*vC.a*thin; if(a<0.01) discard;
     vec3 n=vec3(q+n2*1.6,0.0); n.z=sqrt(max(1.0-dot(n.xy,n.xy),0.05)); n=normalize(n);
     vec3 N=vec3(dot(n,uView[0].xyz),dot(n,uView[1].xyz),dot(n,uView[2].xyz)); float nl=dot(N,uSunDir.xyz);
     // Snow lumps let light through; bark does not.
     vec3 lit=vKind==1?vL*(max(nl,0.0)*0.45+vec3(0.50,0.56,0.62)*(0.8+0.2*nl)+0.6*pow(r,3.0)*vSd)+vA*1.4:vL*max(nl*0.9+0.1,0.0)+vA*(0.70+0.30*N.y);
     o=vec4(vC.rgb*lit*a,a); return; }
-  float a=1.0-smoothstep(0.25,1.0,r); o=vec4(vC.rgb*a*(vKind==2?1.0:vC.a),a*vC.a);
+  float a=(1.0-smoothstep(0.25,1.0,r))*thin; o=vec4(vC.rgb*a*(vKind==2?1.0:vC.a),a*vC.a);
 }`;
 
 // Falling snow and diamond dust live in a box that wraps around the camera; nothing touches the CPU.
@@ -281,22 +302,23 @@ void main(){
     vC=vec4(sun*f*(0.8+5.0*smoothstep(0.2,1.0,mu)),0.0)*a; vC.a=0.0; }
   else vC=vec4((sun*clamp(hg(mu,0.6)*0.25,0.30,1.6)+am*1.1+lampAt(p,F)*ex*4.0)*a*0.95,a*0.95);
 }`;
-const FLAKE_FS = FRAME_GLSL + DEPTH_GLSL + `
+const FLAKE_FS = FRAME_GLSL + DEPTH_GLSL + TAPER_GLSL + `
 in vec3 vQ; in float vZ; flat in vec4 vC; out vec4 o; uniform sampler2D uDepth;
 void main(){ if(linZ(texelFetch(uDepth,ivec2(gl_FragCoord.xy),0).r)<vZ) discard;
-  float r=length(vec2(max(abs(vQ.x)-vQ.z,0.0),vQ.y)); o=vC*(1.0-smoothstep(0.2,1.0,r)); }`;
+  vec3 q=vQ; float thin=taper(q); o=vC*thin*(1.0-smoothstep(0.2,1.0,length(q.xy))); }`;
 
 // Laid over the snow itself: the shadow the plume throws, and spindrift snaking low along the wind.
 const GROUND_FS = FRAME_GLSL + DEPTH_GLSL + `
 in vec2 vUV; out vec4 o; uniform sampler2D uDepth,uScene,uGrid,uNoiseTex;
 uniform vec3 uE1,uE2,uC,uN; uniform vec4 uGridK; uniform vec4 uVeil; // uGridK: 1/width, 1/height, strength; uVeil: wind xz, strength
 vec3 amb(vec3 n){ return max(vec3(0.0),uSH[0].rgb+uSH[1].rgb*n.y+uSH[2].rgb*n.z+uSH[3].rgb*n.x+uSH[4].rgb*n.x*n.y+uSH[5].rgb*n.y*n.z+uSH[6].rgb*(3.0*n.z*n.z-1.0)+uSH[7].rgb*n.x*n.z+uSH[8].rgb*(n.x*n.x-n.y*n.y)); }
-// Scarves of snow a hand high, stretched along the wind and wandering across it, in gusts.
-float wisp(vec2 w){ vec2 q=vec2(dot(w,uVeil.xy),dot(w,vec2(-uVeil.y,uVeil.x))); float t=uCam.w;
-  q.y+=(textureLod(uNoiseTex,vec2(q.x-t*5.0,q.y)/83.0,0.0).r-0.5)*17.0;
-  float gust=smoothstep(0.41,0.60,textureLod(uNoiseTex,vec2(q.x-t*9.0,q.y*1.7)/210.0,0.0).g); q.x-=t*12.0;
-  float n=textureLod(uNoiseTex,q/vec2(49.0,5.6),0.0).r*0.50+textureLod(uNoiseTex,(q-vec2(t*3.0,0.0))/vec2(17.0,1.9)+0.3,0.0).g*0.33+textureLod(uNoiseTex,q/vec2(6.3,0.74),0.0).r*0.17;
-  return smoothstep(0.49,0.66,n)*(0.15+0.85*gust); }
+// Snow running a hand high over the surface: long fibres along the wind, gathered into streams that come and go in gusts.
+// k: metres a pixel covers, so that far fibres blur into a sheen instead of crawling.
+float wisp(vec2 w, float k){ vec2 q=vec2(dot(w,uVeil.xy),dot(w,vec2(-uVeil.y,uVeil.x))); float t=uCam.w;
+  q.y+=(textureLod(uNoiseTex,vec2(q.x-t*5.0,q.y)/260.0,1.0).r-0.5)*11.0;
+  float gust=textureLod(uNoiseTex,vec2((q.x-t*9.0)/330.0,q.y/80.0),1.0).g;
+  float n=textureLod(uNoiseTex,vec2((q.x-t*12.0)/170.0,q.y/7.0),log2(max(1.0,k*73.0))).r*0.6+textureLod(uNoiseTex,vec2((q.x-t*15.0)/52.0,q.y/2.1)+0.3,log2(max(1.0,k*244.0))).g*0.4;
+  return smoothstep(0.38,0.62,gust)*smoothstep(0.40,0.66,n); }
 void main(){
   float z=texelFetch(uDepth,ivec2(gl_FragCoord.xy),0).r; if(z>=0.99999) discard;
   vec3 ray=viewRay(vUV); float vz=linZ(z); if(vz>240.0) discard;
@@ -304,27 +326,27 @@ void main(){
   vec4 sc=texelFetch(uScene,ivec2(gl_FragCoord.xy),0); vec3 c=sc.rgb/max(1.0-max(sc.r,max(sc.g,sc.b)),0.0025), am=amb(uN)*uSunCol.w*0.9;
   if(uGridK.z>0.0&&sc.a>0.5){
     vec2 g=vec2(dot(d,uE1),dot(d,uE2))*uGridK.xy; vec2 e=abs(g);
-    if(max(e.x,e.y)<0.5) sh=(1.0-exp(-textureLod(uGrid,g+0.5,0.0).r*4.0))*uGridK.z*(1.0-smoothstep(0.42,0.5,max(e.x,e.y)));
+    if(max(e.x,e.y)<0.5){ float t=textureLod(uGrid,g+0.5,0.0).r*4.0*(0.3+1.4*textureLod(uNoiseTex,vec2(dot(wp,uE1),dot(wp,uE2))*0.16,1.0).g); sh=(1.0-exp(-t*sqrt(t)*0.62))*uGridK.z*(1.0-smoothstep(0.42,0.5,max(e.x,e.y))); }  // haze barely casts one
     // Only what is still in the sun can lose it: pull the pixel down to skylit snow.
     o=vec4(min(c,am)*sh,sh);
   }
   if(uVeil.z>0.0&&sc.a>0.5){
-    float fade=smoothstep(2.5,8.0,dist)*(1.0-smoothstep(110.0,230.0,dist))*uVeil.z, n=wisp(wp.xz)*fade;
+    float fade=smoothstep(2.5,8.0,dist)*(1.0-smoothstep(110.0,230.0,dist))*uVeil.z, k=vz*2.0*uProj.y/uRes.y, n=wisp(wp.xz,k)*fade;
     float g=0.62, mu=dot(normalize(ray),uSunDir.xyz), ph=clamp((1.0-g*g)/pow(1.0+g*g-2.0*g*mu,1.5)*0.32,0.55,2.2);
-    float lit=clamp((c.g-am.g)/max(uSunCol.g*uSunCol.w*0.35,0.01),0.0,1.0);
-    // White on white only shows by its shadow, thrown a little way down-sun.
-    float dark=wisp(wp.xz+uSunDir.xz*(0.32/max(uSunDir.y,0.12)))*fade*(1.0-n)*lit*0.62; o=vec4(o.rgb*(1.0-dark)+min(c,am)*dark,1.0-(1.0-o.a)*(1.0-dark));
-    float a=n*0.78; vec3 v=uSunCol.rgb*uSunCol.w*ph*lit+am*1.15;
+    float lit=clamp((c.g-am.g)/max(uSunCol.g*uSunCol.w*max(uSunDir.y,0.08)*0.7,0.01),0.0,1.0);   // is the snow here in the sun?
+    // White on white only shows by its shadow, thrown a little way down-sun and blurred on the way.
+    float dark=wisp(wp.xz+uSunDir.xz*(0.32/max(uSunDir.y,0.12)),max(k,0.012)*4.0)*fade*(1.0-n)*lit; o=vec4(o.rgb*(1.0-dark)+min(c,am)*dark,1.0-(1.0-o.a)*(1.0-dark));
+    float a=n*0.66; vec3 v=uSunCol.rgb*uSunCol.w*ph*lit+am*1.15;
     o=vec4(o.rgb*(1.0-a)+v*a,1.0-(1.0-o.a)*(1.0-a));
   }
   if(o.a<0.003) discard;
 }`;
 
 // ---- Simulation -----------------------------------------------------------------------------------
-// cover: how many times over the puffs may fill the screen.
+// cover: how many times over the puffs may fill the screen. Beyond that they are drawn at half size, where three times as much costs less.
 const QUAL = {
-  high: { puffs: 760, grains: 5200, snow: 5200, dust: 1600, rate: 1, cover: 4.0 },
-  medium: { puffs: 480, grains: 3000, snow: 3000, dust: 900, rate: 0.62, cover: 2.7 },
+  high: { puffs: 760, grains: 5200, snow: 5200, dust: 1600, rate: 1, cover: 4.2 },
+  medium: { puffs: 480, grains: 3000, snow: 3000, dust: 900, rate: 0.62, cover: 2.8 },
   low: { puffs: 250, grains: 1250, snow: 1300, dust: 400, rate: 0.36, cover: 1.7 },
 };
 const GRAIN = 0, CLUMP = 1, SPARK = 2, BARK = 3, SHARD = 4;
@@ -333,7 +355,7 @@ const NB = 256;                                // depth buckets for the back-to-
 const WIND = [0.72, 0.05, 0.62];               // light air, from down the valley and across
 const DRIFT = [-0.515, 0.857];                 // the way spindrift runs; the sastrugi in the snow shader point along it
 const ALOFT = [-0.86, 0.51];                   // and higher up, where it tears snow off the summits
-const FLAGS = 320, FS = 12;                    // most ridge plumes, numbers kept for each
+const FLAGS = 640, FS = 13;                    // most ridge plumes, numbers kept for each
 
 const SEED = new Uint32Array([1]); // in a typed array so that no draw allocates a number
 const rnd = () => (SEED[0] = Math.imul(SEED[0], 1664525) + 1013904223) && SEED[0] * 2.3283064365386963e-10;
@@ -341,7 +363,7 @@ const rr = (a, b) => a + (b - a) * rnd();
 const sr = (a) => (rnd() + rnd() - 1) * a;     // triangular, centred on 0
 
 // Dense arrays: the living are always 0..n-1, a death moves the last one into the gap.
-const KEYS = 'x y z vx vy vz age life r0 r1 a0 rot spin cell flip drag sink long seed gy tau gs gt mass dim'.split(' ');
+const KEYS = 'x y z vx vy vz age life r0 r1 a0 rot spin cell flip drag sink long seed gy tau gs gt mass dim den'.split(' ');
 class Puffs {
   constructor(cap) { this.cap = cap; this.n = 0; this.all = KEYS.map((k) => (this[k] = new Float32Array(cap))); }
   kill(i) { const j = --this.n; if (i !== j) for (let k = 0; k < this.all.length; k++) this.all[k][i] = this.all[k][j]; }
@@ -361,6 +383,13 @@ class Grains {
   slot() { return this.n < this.cap ? this.n++ : (rnd() * this.cap) | 0; }
 }
 
+// The parts of a run that go through the given kinds of country, [from, to] in metres down it. Neighbours count as one.
+const NOWHERE = [];
+const stretches = (world, ...names) => {
+  const out = []; for (const z of (world.plan && world.plan.zones) || NOWHERE) if (names.includes(z.name)) { const l = out[out.length - 1]; if (l && z.d0 - l[1] < 5) l[1] = z.d1; else out.push([z.d0, z.d1]); }
+  return out;
+};
+
 export class Particles {
   constructor({ quality = 'high' } = {}) {
     const q = this.q = QUAL[quality] || QUAL.high;
@@ -368,12 +397,12 @@ export class Particles {
     this.billows = new Billows(quality);
     this.prog = {
       puff: new Program('fx-puff', PUFF_VS, PUFF_FS), grain: new Program('fx-grain', GRAIN_VS, GRAIN_FS),
-      flake: new Program('fx-flake', FLAKE_VS, FLAKE_FS), ground: new Program('fx-ground', FS_VS, GROUND_FS),
+      flake: new Program('fx-flake', FLAKE_VS, FLAKE_FS), ground: new Program('fx-ground', FS_VS, GROUND_FS), lift: new Program('fx-lift', FS_VS, LIFT_FS),
     };
     this.P = new Puffs(q.puffs); this.G = new Grains(q.grains);
     this.inst = new Float32Array((q.puffs + FLAGS) * 16); this.flags = new Float32Array(FLAGS * FS); this.flagN = 0; this.mapped = null; this.air = [1, 1, 1, 1]; this.pBuf = new DynBuffer(this.inst.byteLength); this.gBuf = new DynBuffer(this.G.g.byteLength);
     const f4 = (buffer, loc, stride, offset, size = 4) => ({ loc, size, buffer, stride, offset, div: 1 }), strip = { count: 4, mode: gl.TRIANGLE_STRIP };
-    this.pMesh = new Mesh({ attrs: [f4(this.pBuf.b, 0, 64, 0), f4(this.pBuf.b, 1, 64, 16), f4(this.pBuf.b, 2, 64, 32), f4(this.pBuf.b, 3, 64, 48)], ...strip });
+    this.pMesh = new Mesh({ attrs: [f4(this.pBuf.b, 0, 64, 0), f4(this.pBuf.b, 1, 64, 16), f4(this.pBuf.b, 2, 64, 32), f4(this.pBuf.b, 3, 64, 48)], count: 8, mode: gl.TRIANGLE_STRIP });
     this.gMesh = new Mesh({ attrs: [f4(this.gBuf.b, 0, 32, 0), f4(this.gBuf.b, 1, 32, 16)], ...strip });
     this.fMesh = new Mesh({ attrs: [], ...strip });
     this.order = new Uint16Array(q.puffs); this.keys = new Uint16Array(q.puffs); this.count = new Uint32Array(NB + 1); this.fill = new Float32Array(NB);
@@ -384,10 +413,10 @@ export class Particles {
     this.E1 = [0, 0, -1]; this.E2 = [1, 0, 0]; this.C = [0, 0, 0]; this.camV = [0, 0, 0]; this.lastCam = [0, 0, 0]; this.fwd = [0, 0, -1]; this.acc = new Float32Array(32);
     this.ev = new Float32Array(8 * 6); this.evn = 0;
     this.U = { uShadowTex: null, uCourseM: null, uDepth: null, uProj: null, uNoiseTex: null, uCamV: this.camV, uShut: 1 / 150 }; // uniforms, filled in rather than made anew each frame
-    this.uPuff = { uA: null, uB: null, uE1: this.E1, uE2: this.E2, uNearK: 0, uGlow: 0, uSkyTex: null, uAirTint: this.air };
+    this.uPuff = { uA: null, uB: null, uE1: this.E1, uE2: this.E2, uGlow: 0, uSkyTex: null, uAirTint: this.air, uPx: [1, 1] }; this.uLift = { uSrc: null, uPx: this.uPuff.uPx };
     this.uGround = { uScene: null, uGrid: this.gridTex, uE1: this.E1, uE2: this.E2, uC: this.C, uN: this.sn, uGridK: [1 / (GW * CELL), 1 / (GH * CELL), 0, 0], uVeil: [DRIFT[0], DRIFT[1], 0, 0] };
     this.uSnow = { uFwd: this.fwd, uDrift: [1.1, 0, 0.7], uBox: [22, 0.0062, 0, 0] }; this.uDust = { uFwd: this.fwd, uDrift: [0.35, 0, 0.25], uBox: [15, 0.0026, 1, 0] };
-    this.side = 0; this.plough = 0; this.stream = 0; this.tumble = 0; this.time = 0; this.frame = 0; this.nearK = 1.7; this.cover = 0; this.veil = 0; this.started = false; this.shade = 0; this.aloft = false;
+    this.side = 0; this.plough = 0; this.even = 1; this.stream = 0; this.tumble = 0; this.time = 0; this.frame = 0; this.near = 1.3; this.soft = false; this.half = null; this.cover = 0; this.veil = 0; this.started = false; this.shade = 0; this.aloft = false;
   }
   bake(tex) { this.tex = tex; this.billows.bake(); }
   reset() { this.P.n = this.G.n = 0; this.started = false; this.stream = this.tumble = this.plough = 0; this.evn = 0; }
@@ -438,34 +467,43 @@ export class Particles {
       }
     }
   }
-  // The boughs let go of their load, the high ones last: it falls as a curtain, thins to smoke and drifts off. x, z is the trunk.
+  // The boughs let go of their load: it falls as a curtain, thins to smoke and drifts off. x, z is the trunk; the tree there says
+  // how tall and wide the curtain hangs, and a knock only travels so far up.
   sift(x, y, z, vx, vy, vz, k) {
-    const q = this.q.rate, hi = 5.2 * Math.min(1, 0.4 + 0.6 * k), at = this.at; // a point on the outside of the tree
-    const from = () => { const h = rnd(), a = rnd() * 6.283, r = (2.0 - 1.35 * h) * rr(0.55, 1.05); at[0] = x + Math.cos(a) * r; at[1] = y - 0.4 + hi * h; at[2] = z + Math.sin(a) * r; };
-    for (let i = 0, c = Math.round(40 * k * q + 2); i < c; i++) { const f = rnd(); from(); this.puff(f < 0.5 ? 4 + (rnd() * 2 | 0) : (rnd() * 4) | 0, at[0], at[1], at[2], vx * 0.12 + sr(0.7), -rr(0.3, 1.8), vz * 0.12 + sr(0.7), rr(0.2, 0.45), rr(0.7, 1.5), rr(1.6, 4.0), rr(1.0, 2.6), 1.8, rr(0.8, 1.9), 0.2); }
-    for (let i = 0, c = 900 * k * q; i < c; i++) { from(); this.grain(GRAIN, at[0], at[1], at[2], vx * rr(0, 0.3) + sr(0.8), -rr(0, 2.2), vz * rr(0, 0.3) + sr(0.8), rr(0.004, 0.012), rr(1.0, 2.8), rr(1.6, 6)); }
-    for (let i = 0, c = 46 * k * q; i < c; i++) { from(); this.grain(CLUMP, at[0], at[1], at[2], vx * 0.15 + sr(0.8), -rr(0.3, 2), vz * 0.15 + sr(0.8), rr(0.014, 0.05), 2, 0.3); }
+    const at = this.at, W = this.world, T = W && W.trees && W.trees.data; let base = y - 1, tall = 7, wide = 0.17, load = 1;
+    if (T) W.treesNear(x, z, 0.6, (i) => { const o = i * 8, v = T[o + 5]; base = T[o + 1]; tall = T[o + 3]; wide = v === 3 ? 0.26 : 0.17; load = v === 4 ? 0.3 : 1; });
+    const lo = tall * 0.12, hi = Math.min(tall * 0.92, 2.4 + 3.6 * k), n = k * load * Math.min(1, 0.2 + tall / 8) * this.q.rate;
+    const from = (up = 1) => { const h = lo + (hi - lo) * rnd() * up, a = rnd() * 6.283, r = ((tall - h) * wide + 0.15) * rr(0.45, 1.05); at[0] = x + Math.cos(a) * r; at[1] = base + h; at[2] = z + Math.sin(a) * r; };
+    // Veils of powder drawn out by the fall, and a little smoke that stays in the air.
+    for (let i = 0, c = Math.round(96 * n + 2); i < c; i++) {
+      if (rnd() < 0.24) { from(0.75); this.puff(rnd() < 0.5 ? 4 + (rnd() * 2 | 0) : (rnd() * 4) | 0, at[0], at[1], at[2], vx * 0.12 + sr(0.6), -rr(0.2, 1.0), vz * 0.12 + sr(0.6), rr(0.45, 0.75), rr(1.1, 2.0), rr(2.0, 4.2), rr(0.2, 0.6), 1.8, rr(0.5, 1.2), 0.3); }
+      else { from(); this.puff(4 + (rnd() * 2 | 0), at[0], at[1], at[2], vx * 0.10 + sr(0.35), -rr(0.8, 2.8), vz * 0.10 + sr(0.35), rr(0.30, 0.55), rr(0.75, 1.4), rr(1.0, 2.4), rr(0.35, 0.95), 1.6, rr(1.8, 3.2), rr(0.4, 1.0)); }
+    }
+    for (let i = 0, c = 1000 * n; i < c; i++) { from(); this.grain(GRAIN, at[0], at[1], at[2], vx * rr(0, 0.3) + sr(0.8), -rr(0, 2.2), vz * rr(0, 0.3) + sr(0.8), rr(0.004, 0.012), rr(1.0, 2.8), rr(1.6, 6)); }
+    for (let i = 0, c = 46 * n; i < c; i++) { from(); this.grain(CLUMP, at[0], at[1], at[2], vx * 0.15 + sr(0.8), -rr(0.3, 2), vz * 0.15 + sr(0.8), rr(0.014, 0.05), 2, 0.3); }
   }
 
   // A throw of snow: where along the board it leaves (a0 to a1, off to the side), the two velocities to blend, how much of each kind per second.
   throwSnow(R, dt, k, a0, a1, off, dir, fwdK, out, up, puffs, sprays, grains, clumps, size, idx, body = 1) {
+    this.even = Math.min(1, puffs * k / (3 + 1.5 * Math.hypot(R.vel[0], R.vel[1], R.vel[2]))); // puffs per metre: too few to run together must be faint, or they are balls of cotton wool
     this.fling(0, this.due(idx, puffs * k, dt), R, dt, a0, a1, off, dir, fwdK, out, up, size, idx, body); this.fling(1, this.due(idx + 1, sprays * k, dt), R, dt, a0, a1, off, dir, fwdK, out, up, size, idx, body);
     this.fling(2, this.due(idx + 2, grains * k, dt), R, dt, a0, a1, off, dir, fwdK, out, up, size, idx, body); this.fling(3, this.due(idx + 3, clumps * k, dt), R, dt, a0, a1, off, dir, fwdK, out, up, size, idx, body);
   }
   fling(kind, n, R, dt, a0, a1, off, dir, fwdK, out, up, size, idx, body) {
-    const { X, N, lp, along, time: t } = this, P = R.pos, v = R.vel, gust = 0.72 + 0.28 * Math.sin(t * 17.3 + idx) + 0.22 * Math.sin(t * 41.7 + idx * 2.1);
+    const low = kind === 1 ? 0.35 + 0.65 * body : 1; // a sheet of spray hangs on to the board: a light one is short and low, or it floats off as a patch of its own
+    const { X, N, lp, along, even, time: t } = this, P = R.pos, v = R.vel, gust = 0.72 + 0.28 * Math.sin(t * 17.3 + idx) + 0.22 * Math.sin(t * 41.7 + idx * 2.1);
     for (let i = 0; i < n; i++) {
       const f = rnd(), a = (a0 + (a1 - a0) * Math.pow(rnd(), 0.8)) * along, s = off + sr(0.05), back = (1 - f) * dt;
       const g = gust * (0.75 + 0.5 * Math.abs(Math.sin(a * 5 + t * 9 + idx))); // fingers along the edge
-      const sp = kind === 1 ? rr(0.72, 1.12) : kind === 0 ? rr(0.22, 0.85) : rr(0.55, 1.45), o = out * g * sp, u = up * g * (kind === 0 ? 0.08 + 1.12 * Math.pow(rnd(), 1.15) : rr(0.35, 1.15) * sp), h = fwdK * (kind === 0 ? rr(0.55, 1.0) : rr(0.8, 1.35));
+      const sp = kind === 1 ? rr(0.72, 1.12) : kind === 0 ? rr(0.22, 0.85) : rr(0.55, 1.45), o = out * g * sp, u = up * g * low * (kind === 0 ? 0.08 + 1.12 * Math.pow(rnd(), 1.15) : rr(0.35, 1.15) * sp), h = fwdK * (kind === 0 ? rr(0.55, 1.0) : rr(0.8, 1.35));
       const vx = v[0] * h + dir[0] * o + N[0] * u + sr(0.5), vy = v[1] * h + dir[1] * o + N[1] * u + sr(0.35), vz = v[2] * h + dir[2] * o + N[2] * u + sr(0.5);
       const x = lp[0] + (P[0] - lp[0]) * f + X[0] * a + dir[0] * s + vx * back, y = lp[1] + (P[1] - lp[1]) * f + X[1] * a + dir[1] * s + N[1] * 0.05 + vy * back, z = lp[2] + (P[2] - lp[2]) * f + X[2] * a + dir[2] * s + vz * back;
-      if (kind === 1) this.puff(6 + (rnd() * 2 | 0), x, y, z, vx + sr(1.2), vy + sr(1.0), vz + sr(1.2), rr(0.16, 0.26), rr(0.42, 0.88) * size, rr(0.22, 0.50), rr(0.78, 0.96), rr(1.3, 2.2), 5, rr(0.35, 1.0));
+      if (kind === 1) this.puff(6 + (rnd() * 2 | 0), x, y, z, vx + sr(1.2), vy + sr(1.0), vz + sr(1.2), rr(0.16, 0.26), rr(0.42, 0.88) * size, rr(0.22, 0.50) * low, rr(0.78, 0.96), rr(1.3, 2.2), 5, rr(0.35, 1.0));
       else if (kind === 0) {
-        const top = sat((u / (up * g + 0.01) - 0.55) / 0.6), w = rnd() < 0.36 + 0.5 * top, cell = w ? 4 + (rnd() * 2 | 0) : (rnd() * 4) | 0, tx = sr(1.3), ty = sr(0.6), tz = sr(1.3), thin = (1 - 0.62 * top) * body;
+        const top = sat((u / (up * g + 0.01) - 0.55) / 0.6), w = rnd() < 0.36 + 0.5 * top + 0.6 * (1 - even), cell = w ? 4 + (rnd() * 2 | 0) : (rnd() * 4) | 0, tx = sr(1.3), ty = sr(0.6), tz = sr(1.3), thin = (1 - 0.62 * top) * body * even, torn = 0.9 * (1 - even);
         // Most of it is the body: thick, close to the board, gone in under a second. The rest is the smoke that stays behind.
-        if (rnd() < 0.62) this.puff(cell, x, y, z, vx + tx, vy + ty, vz + tz, rr(0.18, 0.32), rr(0.55, 1.10) * size, rr(0.55, 1.15), rr(8.0, 14.0) * thin, rr(1.9, 3.4), rr(0.4, 1.4), rr(0.05, 0.4));
-        else this.puff(cell, x, y, z, vx + tx, vy + ty, vz + tz, rr(0.18, 0.34), (0.95 + 1.35 * rnd() * rnd()) * size * (w ? 1.2 : 1), rr(1.5, 3.4) * (0.6 + 0.6 * size), rr(1.8, 3.6) * thin, rr(2.2, 4.0), rr(0.08, 0.38), rr(0.1, 0.6));
+        if (rnd() < 0.62) this.puff(cell, x, y, z, vx + tx, vy + ty, vz + tz, rr(0.18, 0.32), rr(0.55, 1.10) * size, rr(0.55, 1.15), rr(8.0, 14.0) * thin, rr(1.9, 3.4), rr(0.4, 1.4), rr(0.05, 0.4) + torn);
+        else this.puff(cell, x, y, z, vx + tx, vy + ty, vz + tz, rr(0.18, 0.34), (0.95 + 1.35 * rnd() * rnd()) * size * (w ? 1.2 : 1), rr(1.5, 3.4) * (0.6 + 0.6 * size), rr(1.8, 3.6) * thin, rr(2.2, 4.0), rr(0.08, 0.38), rr(0.1, 0.6) + torn);
       } else if (kind === 2) { const s2 = rnd(); this.grain(GRAIN, x, y, z, vx + sr(0.8), vy + sr(0.7), vz + sr(0.8), 0.0042 + 0.0095 * s2 * s2 * s2, rr(0.35, 1.2), rr(1.0, 4.2) * (1.35 - s2 * 0.7)); }
       else this.grain(CLUMP, x, y, z, vx + sr(0.7), vy + sr(0.7), vz + sr(0.7), 0.006 + 0.022 * Math.pow(rnd(), 3), rr(0.7, 1.6), rr(0.15, 0.5));
     }
@@ -518,10 +556,10 @@ export class Particles {
     const b = pw * smooth(5, 19, sp), pl = this.plough > 0.06 ? this.plough * Math.min(1.3, sp / 14) : 0;
     if (pl > 0) for (let s = -1; s < 2; s += 2) { const M = this.neg; M[0] = Z[0] * s; M[1] = Z[1] * s; M[2] = Z[2] * s; this.throwSnow(R, dt, pl, 0.7, -0.5, 0.12, M, 0.62, 1.5 + sp * 0.16, 1.4 + sp * 0.17, 95, 70, 2300, 60, 0.85, s < 0 ? 24 : 28); }
     if (b > 0.02) { // deep snow parts around the nose and closes behind the tail
-      this.throwSnow(R, dt, b, 0.75, 0.30, 0.10, Z, 0.58, 0.8 + sp * 0.10, 0.9 + sp * 0.095, 38, 40, 900, 12, 0.62, 4, 0.45);
+      this.throwSnow(R, dt, b, 0.75, 0.30, 0.10, Z, 0.58, 0.8 + sp * 0.10, 0.9 + sp * 0.095, 38, 64, 900, 12, 0.62, 4, 0.45);
       const M = this.neg; M[0] = -Z[0]; M[1] = -Z[1]; M[2] = -Z[2];
-      this.throwSnow(R, dt, b, 0.75, 0.30, 0.10, M, 0.58, 0.8 + sp * 0.10, 0.9 + sp * 0.095, 38, 40, 900, 12, 0.62, 8, 0.45);
-      this.throwSnow(R, dt, b * (1 - 0.6 * hard), -0.5, -0.85, 0, O, 0.42, 0.6, 1.2 + sp * 0.13, 58, 34, 1100, 12, 0.80, 12, 0.5);
+      this.throwSnow(R, dt, b, 0.75, 0.30, 0.10, M, 0.58, 0.8 + sp * 0.10, 0.9 + sp * 0.095, 38, 64, 900, 12, 0.62, 8, 0.45);
+      this.throwSnow(R, dt, b * (1 - 0.6 * hard), -0.5, -0.85, 0, O, 0.42, 0.6, 1.2 + sp * 0.13, 58, 50, 1100, 12, 0.80, 12, 0.5);
     }
   }
   events(R, sp) {
@@ -540,20 +578,21 @@ export class Particles {
   // Snow driven out in a ring from under the board and forward with it.
   ring(R, k, soft, thick = 1) {
     if (k < 0.04) return;
-    const { X, Z, N } = this, P = R.pos, v = R.vel, q = this.q.rate, m = k * soft;
+    const { X, Z, N } = this, P = R.pos, v = R.vel, q = this.q.rate, m = k * soft, deep = thick < 1 ? 1 : sat(soft * 2 - 1);
+    const many = 1 + Math.hypot(v[0], v[1], v[2]) * 0.022, body = (0.28 + 0.72 * deep) / Math.sqrt(many); // speed strews the cloud down the slope, and on a groomed run it is only a gauze
     const out = (kind, n) => {
       for (let i = 0; i < n; i++) {
         const a = rnd() * 6.283, c = Math.cos(a), s = Math.sin(a), rx = X[0] * c * 1.35 + Z[0] * s, ry = X[1] * c * 1.35 + Z[1] * s, rz = X[2] * c * 1.35 + Z[2] * s, f = rr(0.25, 1), e = kind === 0 ? 0.62 : 1;
-        const o = (1.8 + 5.4 * k) * f * e, u = (0.8 + 6.4 * k) * rr(0.10, 1) * (1.25 - 0.6 * f) * (kind === 0 ? 0.8 : 1), h = rr(0.45, 1.0) * (0.5 + 0.5 * thick);
+        const o = (1.8 + 5.4 * k) * f * e, u = (0.8 + 6.4 * k) * rr(0.10, 1) * (1.25 - 0.6 * f) * (kind === 0 ? 0.8 : 1), h = rr(0.45, 1.0) * (0.5 + 0.5 * thick) * (kind === 0 ? 0.7 + 0.3 * deep : 1);
         const vx = v[0] * h + rx * o + N[0] * u + sr(0.6), vy = v[1] * h + ry * o + N[1] * u, vz = v[2] * h + rz * o + N[2] * u + sr(0.6), d = 0.28 + 0.25 * rnd();
         const x = P[0] + rx * d, y = P[1] + ry * d + 0.06, z = P[2] + rz * d;
-        if (kind === 0) this.puff(rnd() < 1 - 0.8 * thick ? 4 + (rnd() * 2 | 0) : (rnd() * 4) | 0, x, y, z, vx, vy, vz, rr(0.2, 0.4), rr(0.8, 1.7) * (0.45 + 0.75 * m), rr(0.9, 3.2) * (0.6 + 0.5 * k), rr(2.4, 6.5) * thick, rr(1.0, 2.6), rr(0.3, 0.9), rr(0, 0.4));
+        if (kind === 0) this.puff(rnd() < 1 - 0.8 * thick * deep ? 4 + (rnd() * 2 | 0) : (rnd() * 4) | 0, x, y, z, vx, vy, vz, rr(0.2, 0.4), rr(0.8, 1.7) * (0.45 + 0.75 * m), rr(0.9, 3.2) * (0.6 + 0.5 * k), rr(2.8, 7.6) * thick * body, rr(1.0, 2.6) * (2 - deep), rr(0.3, 0.9), rr(0, 0.4) + (1 - deep) * rr(0.4, 1.1));
         else if (kind === 1) this.puff(6 + (rnd() * 2 | 0), x, y, z, vx, vy, vz, rr(0.16, 0.3), rr(0.6, 1.25) * (0.55 + 0.6 * m), rr(0.35, 0.85), rr(0.75, 0.95), rr(1.4, 2.4), 5, rr(0.7, 1.2));
         else if (kind === 2) { const s2 = rnd(); this.grain(GRAIN, x, y, z, vx + sr(1), vy + sr(1), vz + sr(1), 0.003 + 0.0065 * s2 * s2, rr(0.6, 1.7), rr(0.9, 4)); }
         else this.grain(CLUMP, x, y, z, vx, vy + rr(0, 1.5), vz, 0.008 + 0.04 * Math.pow(rnd(), 2.4), rr(0.8, 1.8), rr(0.1, 0.4));
       }
     };
-    out(0, 74 * m * q); out(1, 64 * m * q); out(2, 1700 * m * q); out(3, 120 * m * q); if (thick === 1) this.plough = Math.max(this.plough, m);
+    out(0, 74 * m * q * many); out(1, 64 * m * q); out(2, 1700 * m * q); out(3, 120 * m * q); if (thick === 1) this.plough = Math.max(this.plough, m * (0.1 + 0.9 * deep));
   }
   // Airborne: loose snow streams off the base and the tail in a banner that tears away.
   shed(R, dt) {
@@ -586,8 +625,8 @@ export class Particles {
   }
   // Where snow flies off the skyline: the great summits all round, and the crests that wall in the top of the run.
   survey(world, view) {
-    this.mapped = world; this.flagN = 0; const B = this.flags, reg = view.terrain && view.terrain.region, keep = this.q.rate < 0.5 ? 0.5 : 1;
-    const add = (x, y, z, L, r0, r1, rise, speed, a, w) => { if (this.flagN >= FLAGS) return; const o = this.flagN++ * FS; B[o] = x; B[o + 1] = y; B[o + 2] = z; B[o + 3] = L; B[o + 4] = r0; B[o + 5] = r1; B[o + 6] = rise; B[o + 7] = speed / L; B[o + 8] = a; B[o + 9] = rnd(); B[o + 10] = w[0]; B[o + 11] = w[1]; };
+    this.mapped = world; this.flagN = 0; this.open = stretches(world, 'Summit bowl', 'The gully', 'Boulder field'); const B = this.flags, reg = view.terrain && view.terrain.region, keep = this.q.rate < 0.5 ? 0.5 : 1;
+    const add = (x, y, z, L, r0, r1, rise, speed, a, den, wx = ALOFT[0], wz = ALOFT[1]) => { if (this.flagN >= FLAGS) return; const o = this.flagN++ * FS; B[o] = x; B[o + 1] = y; B[o + 2] = z; B[o + 3] = L; B[o + 4] = r0; B[o + 5] = r1; B[o + 6] = rise; B[o + 7] = speed / L; B[o + 8] = a; B[o + 9] = rnd(); B[o + 10] = wx; B[o + 11] = wz; B[o + 12] = den; };
     if (reg) {
       const { H, w, h, cell } = reg, s = Math.max(1, Math.round(110 / cell)), tops = [];
       for (let k = 2 * s; k < h - 2 * s; k += s) for (let i = 2 * s; i < w - 2 * s; i += s) {
@@ -598,23 +637,36 @@ export class Particles {
         tops.push([reg.x0 + (m % w) * cell, H[m], reg.z0 - ((m / w) | 0) * cell]);
       }
       tops.sort((a, b) => b[1] - a[1]);
-      for (const [x, y, z] of tops.slice(0, 13)) for (let i = 0, n = Math.round(9 * keep), k = rr(0.7, 1.25); i < n; i++) add(x + sr(40), y - rr(0, 45), z + sr(40), rr(1300, 2500) * k, 24, rr(130, 270) * k, rr(-90, 110), 30, rr(0.6, 1), ALOFT);
+      for (const [x, y, z] of tops.slice(0, 13)) for (let i = 0, n = Math.round(9 * keep), k = rr(0.7, 1.25); i < n; i++) add(x + sr(40), y - rr(0, 45), z + sr(40), rr(1300, 2500) * k, 24, rr(130, 270) * k, rr(-90, 110), 30, rr(0.6, 1), 11);
     }
-    for (let d = 10; d < 1080; d += 18) for (let side = -1; side < 2; side += 2) {
-      let best = -1e9, at = 0; const cx = world.plan ? world.plan.at(world.plan.cx, d) : 0;
-      for (let u = 24; u < 440; u += 12) { const y = world.heightAt(cx + side * u, -d); if (y > best) { best = y; at = u; } }
-      const x = cx + side * at, beyond = world.heightAt(x + side * 45, -d); if (at > 420 || best - beyond < 5 || rnd() > 0.62 * keep) continue;
-      for (let i = 0; i < 2; i++) add(x, best + 1, -d + sr(9), rr(60, 130), 2, rr(9, 19), rr(9, 30), rr(9, 14), rr(0.6, 1) * (1 - smooth(850, 1080, d) * 0.6), ALOFT);
+    // Snow streaming off the skyline beside the run and behind the gate, down to where the trees begin. The slopes are rounded, so the
+    // skyline is found the way a rider sees it: from points down the middle of the run, out along lines of sight.
+    const { cx, at: read } = world.plan, edge = []; let all = 0;
+    for (const [a, b] of stretches(world, 'Summit bowl', 'The gully', 'Boulder field', 'Couloir')) for (let d = Math.max(0, a); d < b; d += 60) {
+      const ex = read(cx, d), ey = world.heightAt(ex, -d) + 2.5;
+      for (let q = -2.95; q < 3; q += 0.19) {
+        if (Math.abs(q) < 0.3 || (Math.abs(q) > 2 && d > 320)) continue;
+        const vx = Math.sin(q), vz = -Math.cos(q); let best = -1e9, at = 0;
+        for (let u = 30; u < 520; u += 10) { const k = (world.heightAt(ex + vx * u, vz * u - d) - ey) / u; if (k > best) { best = k; at = u; } }
+        if (at > 500) continue; // nothing but slope as far as the eye goes
+        const x = ex + vx * at, z = vz * at - d; if (edge.some((e) => (e[0] - x) ** 2 + (e[1] - z) ** 2 < 420)) continue;
+        // It blows across the view more than along it: coming straight at you a banner is a ball. What it does move away it has to
+        // climb faster than the line of sight, or the hill hides it.
+        const along = ALOFT[0] * vx + ALOFT[1] * vz, wx = ALOFT[0] - vx * along * 0.75, wz = ALOFT[1] - vz * along * 0.75, l = Math.hypot(wx, wz);
+        // Banners stand where the wind finds an edge, with quiet stretches between.
+        const some = Math.max(0, 0.3 + 0.8 * Math.sin(x * 0.021 + z * 0.013) + 0.5 * Math.sin(z * 0.047 - x * 0.031)); all += some;
+        edge.push([x, z, wx / l, wz / l, Math.max(0, best * (wx * vx + wz * vz) / l), some]);
+      }
     }
-    for (let x = -230; x <= 230; x += 27) { // the skyline behind the start gate
-      const y0 = world.heightAt(0, 0) + 2; let best = -1e9, at = 0, top = 0; for (let u = 20; u < 460; u += 12) { const y = world.heightAt(x, u), a = (y - y0) / u; if (a > best) { best = a; at = u; top = y; } }
-      for (let i = 0; i < 2 * keep; i++) add(x + sr(12), top + 0.4, at, rr(45, 90), 1.5, rr(8, 16), rr(6, 18), rr(9, 14), rr(0.5, 1), ALOFT);
-    }
+    const each = Math.min(5, (FLAGS - this.flagN) / all) * keep; // veils laid over each other, low on the crest
+    for (const [x, z, wx, wz, up, some] of edge) for (let i = 0, n = some * each - 0.5, k = rr(0.8, 1.3); i < n; i++) { const L = rr(45, 95) * k; add(x + sr(5), world.heightAt(x, z) - 0.8, z + sr(5), L, 2.4, rr(9, 17) * k, L * (up + rr(0.01, 0.11)), rr(9, 14), rr(0.34, 0.6), 2.2, wx, wz); }
   }
-  // Spindrift: torn scarves of snow running low over the open summit.
+  // Spindrift: torn scarves of snow running low wherever the top of the run is bare to the wind.
   weather(R, dt, world, view) {
     if (this.mapped !== world && view) this.survey(world, view);
-    const d = -R.pos[2], cam = view && view.cam ? view.cam.pos : R.pos, blow = 1 - smooth(440, 640, d); this.veil = blow * (0.7 + 0.3 * Math.sin(this.time * 0.31) * Math.sin(this.time * 0.83));
+    const d = -R.pos[2], cam = view && view.cam ? view.cam.pos : R.pos, open = this.open || NOWHERE; let blow = 0;
+    for (let i = 0; i < open.length; i++) { const a = open[i][0], b = open[i][1]; blow = Math.max(blow, (a > 0 ? smooth(a, a + 90, d) : 1) * (1 - smooth(b - 265, b - 65, d))); }
+    this.veil = blow * (0.7 + 0.3 * Math.sin(this.time * 0.31) * Math.sin(this.time * 0.83));
     if (blow < 0.02) return;
     const f = view && view.fwd ? view.fwd : this.X;
     for (let i = this.due(19, 13 * blow, dt); i > 0; i--) {
@@ -661,7 +713,7 @@ export class Particles {
     for (let i = 0; i < 3; i++) L[i] = cam[i];
     this.courseM = view.terrain && view.terrain.courseM; this.snow = view.snowfall ?? view.cond.snowfall ?? 0;
     const settle = view.cam.cut || view.cam.vel; if (dt > 0 || settle) this.light(view);
-    if (settle) this.sort(view, 1); this.sort(view, settle ? 1 : 1 - Math.exp(-8 * dt)); // paused: nothing may move, the near fade included
+    if (settle) this.sort(view, true, dt); this.sort(view, settle, dt); // paused: nothing may change, not even how many sit out
     this.gBuf.upload(this.G.g, this.G.n * 8);
   }
   // How much snow hangs between each puff and the sun. The plume is projected along the light onto the slope and
@@ -698,20 +750,23 @@ export class Particles {
       gl.bindTexture(gl.TEXTURE_2D, this.gridTex.t); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, GW, GH, gl.RED, gl.UNSIGNED_BYTE, px); gl.bindTexture(gl.TEXTURE_2D, null);
     }
   }
-  // Back to front by counting sort, dropping what is off screen, and adding up how much of the screen each depth covers.
-  sort(view, ease) {
-    const { P, order, keys, count, fill, inst, nearK } = this, cam = view.cam.pos, F = view.fwd, V = view.view, n = P.n, tany = Math.tan(view.cam.fov / 2), tanx = tany * view.post.w / view.post.h;
-    count.fill(0); fill.fill(0); let m = 0;
+  // Back to front by counting sort, dropping what is off screen. Fill rate is what clouds cost, so the area they cover is added up.
+  // Too much for full size, and they are drawn at half; too much even for that, and the nearest go, which cover the most and show
+  // the least. What comes close to the lens thins to haze in any case: from inside, a cloud is only fog.
+  sort(view, settle, dt) {
+    const { P, order, keys, count, inst, fill, near } = this, cam = view.cam.pos, F = view.fwd, V = view.view, n = P.n, tany = Math.tan(view.cam.fov / 2), tanx = tany * view.post.w / view.post.h;
+    count.fill(0); fill.fill(0); let m = 0, cover = 0, all = 0;
     // The line from the lens to the rider's chest. Snow that hangs on it is thinned so the player never loses the rider.
     const R = this.lp, N = this.N, tx = R[0] + N[0] * 0.9 - cam[0], ty = R[1] + N[1] * 0.9 - cam[1], tz = R[2] + N[2] * 0.9 - cam[2], tl = Math.hypot(tx, ty, tz) || 1, clear = tl < 16 ? (this.aloft ? 0.94 : 0.74) : 0;
     for (let i = 0; i < n; i++) {
-      const dx = P.x[i] - cam[0], dy = P.y[i] - cam[1], dz = P.z[i] - cam[2], d = dx * F[0] + dy * F[1] + dz * F[2]; keys[i] = 65535; if (d < 1.2 || d > 260) continue;
+      const dx = P.x[i] - cam[0], dy = P.y[i] - cam[1], dz = P.z[i] - cam[2], d = dx * F[0] + dy * F[1] + dz * F[2]; keys[i] = 65535; if (d < 1.1 || d > 260) continue;
       const u = P.age[i] / P.life[i], r = P.r0[i] + (P.r1[i] - P.r0[i]) * Math.pow(u, 0.55), e = r * (1 + P.long[i]), kx = 1 / (d * tanx), ky = 1 / (d * tany), sx = (dx * V[0] + dy * V[4] + dz * V[8]) * kx, sy = (dx * V[1] + dy * V[5] + dz * V[9]) * ky;
       const w = Math.min(1, sx + e * kx) - Math.max(-1, sx - e * kx), h = Math.min(1, sy + e * ky) - Math.max(-1, sy - e * ky); if (w <= 0 || h <= 0) continue;
-      const b = NB - 1 - Math.min(NB - 1, (Math.sqrt(d) * 16) | 0); fill[b] += w * h * 0.25 / (1 + P.long[i]);
-      if (d < nearK * 0.75) continue; keys[i] = b; count[b + 1]++; m++;
+      const area = w * h * 0.207 / (1 + P.long[i]), b = NB - 1 - Math.min(NB - 1, (Math.sqrt(d) * 16) | 0); fill[b] += area; all += area;
+      const stay = P.cell[i] < 6 ? smooth(near * 0.85, near * 1.35 + r * 0.45, d) : smooth(near * 1.5, near * 1.5 + 2.8, d); if (stay < 0.02) continue; // a sheet of spray seen from too near is a curtain
+      keys[i] = b; count[b + 1]++; m++; cover += area;
       const t = (dx * tx + dy * ty + dz * tz) / tl, off = Math.sqrt(Math.max(0, dx * dx + dy * dy + dz * dz - t * t));
-      P.dim[i] = t > 0 ? 1 - clear * (1 - smooth(0.25 + r * 0.55, 0.75 + r * 1.15, off)) * (1 - smooth(tl - 0.9, tl + 0.2, t)) : 1;
+      P.dim[i] = stay * (t > 0 ? 1 - clear * (1 - smooth(0.25 + r * 0.55, 0.75 + r * 1.15, off)) * (1 - smooth(tl - 0.9, tl + 0.2, t)) : 1); P.den[i] = Math.min(1.5 + 14.5 * smooth(1.8, 5.5, d), P.mass[i] / (r * r + 0.02));
     }
     for (let b = 0; b < NB; b++) count[b + 1] += count[b];
     for (let i = 0; i < n; i++) if (keys[i] < NB) order[count[keys[i]]++] = i;
@@ -721,34 +776,45 @@ export class Particles {
       inst[o] = P.x[i]; inst[o + 1] = P.y[i]; inst[o + 2] = P.z[i]; inst[o + 3] = P.r0[i] + (P.r1[i] - P.r0[i]) * Math.pow(u, 0.55);
       inst[o + 4] = P.vx[i] * v; inst[o + 5] = P.vy[i] * v; inst[o + 6] = P.vz[i] * v; inst[o + 7] = P.rot[i];
       inst[o + 8] = P.cell[i]; inst[o + 9] = P.dim[i] * (spray ? P.a0[i] : hug ? 0.5 : 0.97) * Math.min(1, P.age[i] / (hug ? 0.4 : 0.05)) * (spray ? 1 - u * u : 1 - smooth(0.40, 1, u)); inst[o + 10] = 0.03 + (spray ? 0.60 : 0.55) * Math.pow(u, 0.85); inst[o + 11] = P.flip[i];
-      inst[o + 12] = P.tau[i]; inst[o + 13] = P.gs[i]; inst[o + 14] = P.gt[i]; inst[o + 15] = Math.min(16, P.mass[i] / (inst[o + 3] * inst[o + 3] + 0.02));
+      inst[o + 12] = P.tau[i]; inst[o + 13] = P.gs[i]; inst[o + 14] = P.gt[i]; inst[o + 15] = P.den[i];
     }
-    // Fill is what this costs. Spend the budget from the back forward; where it runs out, the near fade takes over.
-    let cover = 0, near = 0; for (let b = 0; b < NB; b++) { if (cover + fill[b] > this.q.cover) { near = ((NB - 1 - b) / 16) ** 2; break; } cover += fill[b]; }
-    this.cover = cover; this.drawn = m + far; this.nearK += (clamp(near / 0.75, 1.7, 5.5) - this.nearK) * ease;
+    this.cover = cover; this.drawn = m + far; const full = this.q.cover; if (all > full) this.soft = true; else if (all < full * 0.6) this.soft = false;
+    let b = 0; for (let a = 0; b < NB - 1 && (a += fill[b]) < full * 3; b++); const want = clamp(((NB - 1 - b) / 16) ** 2, 1.3, 5);
+    this.near += (want - near) * (settle ? 1 : 1 - Math.exp(-(want > near ? 24 : 5) * dt));
     this.pBuf.upload(inst, this.drawn * 16);
   }
   // Ridge plumes need no simulation: each piece runs down its own stretch of wind and starts again.
   fly(view) {
-    const { flags: B, inst } = this, pl = view.planes, t = view.time, A = view.cond.air; let m = 0; for (let i = 0; i < 4; i++) this.air[i] = A[i];
+    const { flags: B, inst } = this, pl = view.planes, t = view.time, A = view.cond.air, c = view.cam.pos; let m = 0; for (let i = 0; i < 4; i++) this.air[i] = A[i];
     for (let i = 0; i < this.flagN; i++) {
       const b = i * FS, h = B[b + 9], p = (t * B[b + 7] + h) % 1, x = B[b] + B[b + 10] * B[b + 3] * p, y = B[b + 1] + B[b + 6] * p, z = B[b + 2] + B[b + 11] * B[b + 3] * p, r = B[b + 4] + (B[b + 5] - B[b + 4]) * Math.sqrt(p);
       let out = false; for (let k = 0; k < 4 && !out; k++) { const q = pl[k]; if (q[0] * x + q[1] * y + q[2] * z + q[3] < -r * 3) out = true; }
       if (out) continue;
-      const gust = 0.25 + 0.75 * smooth(-1.1, 0.9, Math.sin(t * 0.21 + B[b] * 0.013) + 0.7 * Math.sin(t * 0.57 + B[b + 2] * 0.017 + h)), a = B[b + 8] * gust * smooth(0, 0.07, p) * Math.pow(1 - p, 1.1); if (a < 0.015) continue;
-      const o = m++ * 16; inst[o] = x; inst[o + 1] = y; inst[o + 2] = z; inst[o + 3] = r; inst[o + 4] = B[b + 10] * 1.5; inst[o + 5] = B[b + 6] / B[b + 3]; inst[o + 6] = B[b + 11] * 1.5; inst[o + 7] = h * 6.28;
-      inst[o + 8] = 4 + (i & 1); inst[o + 9] = a; inst[o + 10] = 0.05 + 0.5 * p; inst[o + 11] = i & 2 ? 1 : -1; inst[o + 12] = inst[o + 13] = inst[o + 14] = 0; inst[o + 15] = 11 - 8.5 * p;
+      const gust = 0.25 + 0.75 * smooth(-1.1, 0.9, Math.sin(t * 0.21 + B[b] * 0.013) + 0.7 * Math.sin(t * 0.57 + B[b + 2] * 0.017 + h)), a = B[b + 8] * gust * smooth(0, 0.07, p) * Math.pow(1 - p, 1.1)
+        * (1 - 0.9 * (B[b + 10] * (x - c[0]) + B[b + 11] * (z - c[2])) ** 2 / ((x - c[0]) ** 2 + (z - c[2]) ** 2 + 1)); if (a < 0.015) continue; // seen end-on a streak is a ball of cotton wool
+      const o = m++ * 16; inst[o] = x; inst[o + 1] = y; inst[o + 2] = z; inst[o + 3] = r; const crest = B[b + 3] < 500, w = crest ? 1.1 : 1.5; inst[o + 4] = B[b + 10] * w; inst[o + 5] = B[b + 6] / B[b + 3] * w; inst[o + 6] = B[b + 11] * w; inst[o + 7] = h * 6.28;
+      inst[o + 8] = 4 + (i & 1); inst[o + 9] = a; inst[o + 10] = (crest ? 0.32 : 0.05) + 0.5 * p; inst[o + 11] = i & 2 ? 1 : -1; inst[o + 12] = inst[o + 13] = inst[o + 14] = 0; inst[o + 15] = B[b + 12] * (1 - 0.77 * p);
     }
     return m;
   }
 
+  small(post) {
+    const w = post.w >> 1, h = post.h >> 1; if (this.half && this.half.w === w && this.half.h === h) return this.half;
+    if (this.half) this.half.free();
+    return (this.half = new Target(w, h, { color: [fmtHDR()] }));
+  }
   draw(pass, post) {
     if (pass !== 'fx' || !this.tex) return;
     const S = shared(), { prog: p, U, uPuff: a, uGround: g, uSnow: f, uDust: d, snow, q } = this;
     U.uShadowTex = S.uShadowTex; U.uCourseM = this.courseM || this.white; U.uDepth = post.scene.depth; U.uProj = post.proj; U.uNoiseTex = this.tex.noise;
     gl.enable(gl.BLEND); gl.blendEquation(gl.FUNC_ADD); gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE); gl.disable(gl.CULL_FACE); gl.disable(gl.DEPTH_TEST);
-    if (this.shade > 0.3 || this.veil > 0.02) { g.uScene = post.scene.tex; g.uGridK[2] = this.shade > 0.3 ? 0.92 : 0; g.uVeil[2] = this.veil; p.ground.use().set(U).set(g); fullscreen(); }
-    if (this.drawn) { a.uA = this.billows.a; a.uB = this.billows.b; a.uNearK = this.nearK; a.uGlow = this.glow; a.uSkyTex = S.uSkyTex; p.puff.use().set(U).set(a); this.pMesh.draw(this.drawn); }
+    if (this.shade > 0.3 || this.veil > 0.02) { g.uScene = post.scene.tex; g.uGridK[2] = this.shade > 0.3 ? 0.8 : 0; g.uVeil[2] = this.veil; p.ground.use().set(U).set(g); fullscreen(); }
+    if (this.drawn) {
+      a.uA = this.billows.a; a.uB = this.billows.b; a.uGlow = this.glow; a.uSkyTex = S.uSkyTex; const T = this.soft ? this.small(post) : null; a.uPx[0] = T ? post.w / T.w : 1; a.uPx[1] = T ? post.h / T.h : 1;
+      if (T) { T.bind(); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); }
+      p.puff.use().set(U).set(a); this.pMesh.draw(this.drawn);
+      if (T) { post.hdr.bind(); gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE); this.uLift.uSrc = T.tex; p.lift.use().set(U).set(this.uLift); fullscreen(); }
+    }
     if (this.G.n) { p.grain.use().set(U); this.gMesh.draw(this.G.n); }
     p.flake.use().set(U);
     if (snow > 0) { f.uBox[3] = Math.min(1, 0.5 + snow); p.flake.set(f); this.fMesh.draw(Math.round(q.snow * Math.min(1, 0.25 + snow))); }
