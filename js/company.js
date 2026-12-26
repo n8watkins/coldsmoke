@@ -141,6 +141,10 @@ export class Company {
       d += 95 + this.r() * 45;
     });
   }
+  // Where the closest of them is within `far` metres, for somebody to look at. Null when there is nobody.
+  near(R, far) { let best = null, d = far; for (const m of this.mates) if (m.act !== 'off') { const q = Math.hypot(m.R.pos[0] - R.pos[0], m.R.pos[2] - R.pos[2]); if (q < d) { d = q; best = m.R.pos; } } return best; }
+  // The player waves: whoever is near enough to see it waves back, one after the other.
+  greeted() { let n = 0; for (const m of this.mates) if (m.act !== 'off' && m.R.mode !== 'crash' && Math.hypot(m.R.pos[0] - this.P.x, m.R.d - this.P.d) < 45) m.hail = 2.2 + 0.35 * n++; return n; }
   off(m, wait) { m.act = 'off'; m.wait = wait; m.person.shown = false; m.role = ''; m.R.wave = m.R.cheer = 0; m.R.look = null; }
 
   // On the snow at x and d, going at so many m/s.

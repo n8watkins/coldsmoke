@@ -15,11 +15,12 @@
 <div id="ui"></div>
 <script type="module">
 // Every screen and state of the interface, with made-up data over a painted stand-in for the 3D scene.
-//   ?screen=loading|title|settings|moves|ride|pause|results|error   &scene=dawn|bluebird|aurora   &device=keyboard|gamepad|touch
+//   ?screen=loading|title|wardrobe|settings|moves|ride|pause|results|error   &scene=dawn|bluebird|aurora   &device=keyboard|gamepad|touch
 //   ride only: &state=...  (see STATES)   &live=1 plays a whole made-up run   &at=ms freezes the movement at that moment
 import { UI, mountainName } from '../js/hud.js';
 import { Input } from '../js/input.js';
-import { OUTFITS } from '../js/rider.js';
+import { PRIZES, prizeOf, readLook } from '../js/looks.js';
+import { TABS } from '../js/wardrobe.js';
 import { Bus } from '../js/bus.js';
 import { planCourse } from '../js/course.js';
 import { LEVELS, levelOf } from '../js/levels.js';
@@ -96,7 +97,9 @@ if (q.has('device')) { // pretend: what the media query and the last event would
 }
 if (q.has('fresh')) try { localStorage.removeItem('coldsmoke.learned'); } catch { /* no storage here */ }
 else if (!(q.get('state') || '').startsWith('coach')) try { localStorage.setItem('coldsmoke.learned', '{"steer":1,"jump":1,"spin":1,"grab":1,"boost":1}'); } catch { /* fine */ }
-const input = new Input(root), ui = new UI(root, bus, input); ui.wardrobe(OUTFITS); if (q.has('gear')) ui.setSettings({ gear: q.get('gear') });
+const input = new Input(root), ui = new UI(root, bus, input); // What has been won: &won=5 the first five prizes, the last one of them new
+const wonNow = PRIZES.slice(0, +(q.get('won') ?? 6)), earn = { has: (k) => !k || wonNow.some((p) => p.key === k), open: (row, id) => earn.has(prizeOf(row, id)), at: (p) => (earn.has(p.key) ? p.of : Math.round(p.of * 0.4 * 10) / 10), fresh: q.has('old') ? [] : wonNow.slice(-1).map((p) => p.key) };
+ui.wardrobe(earn); ui.settings.look = readLook(q.get('look') ?? 0); ui.setSettings(q.has('gear') ? { gear: q.get('gear') } : {});
 const R = {
   mode: 'ground', t: 1, time: 62, speed: 24.4, d: 1420, u: 0, altitude: 2310, height: 0, edge: 0, boost: 0.62, boosting: false, score: +(q.get('score') || 84250), zone: 'Glades',
   combo: { points: 0, mult: 1, timer: 0, names: [] }, crash: { t: 0 }, air: { t: 0, eta: 0, spin: 0, flip: 0, big: false, grab: null },
@@ -163,6 +166,7 @@ const STATES = {
   sketchy() { bus.emit('land', { quality: 'sketchy', air: 1.1, height: 3 }); run(0.2); },
   finish() { bus.emit('finish', results); run(0.5); },
   // Levels: &n= how many goals are reached with this one; a string of gates; a lesson: &id=spin&say=now&way=left&now=perfect&hold=right
+  prize() { const p = PRIZES[+(q.get('n') || 7)]; bus.emit('prize', p); },
   goal() { const n = +(q.get('n') || 1); bus.emit('goal', { i: n - 1, text: tasks[n - 1].text, done: n, of: 3 }); },
   gates() { [1, 1, 0, 1, 1, 1].forEach((hit, i) => { bus.emit(hit ? 'gate' : 'gateMiss', { run: 1, i, of: 8 }); if (hit) bus.emit('progress', { i: 0, at: 8 + i, of: tasks[0].of }); settle(); }); },
   lost() { bus.emit('progress', { i: 2, at: 0, of: 1, lost: true }); },
@@ -216,6 +220,7 @@ ui.onAction((action, value) => {
   if (action === 'songs') ui.dial.stock(value.length);
   if (action === 'next') raise(outcome().next.id);
   if (action === 'level' || action === 'reroll') raise(value || 'free', action === 'reroll' ? 1 + Math.floor(Math.random() * 9999) : undefined);
+  if (action === 'wardrobe') ui.fitting({ look: ui.settings.look }); if (action === 'look') ui.setSettings({ look: value }); if (action === 'dressed') ui.title(title);
   if (action === 'quit') { turn = 0; ui.title(title); }
 });
 Object.assign(window, { ui, bus, input, R, plan, log, mountainName, settle });
@@ -225,7 +230,7 @@ try {
   if (!screen) {
     const link = (s) => `<li><a href="?${s}">${s.replace(/screen=|state=/g, '').replace(/&/g, ', ')}</a></li>`;
     const list = (name, items) => `<h2>${name}</h2><ul>${items.map(link).join('')}</ul>`;
-    document.body.insertAdjacentHTML('beforeend', `<nav>${list('Screens', ['loading', 'title', 'settings', 'moves', 'pause', 'results', 'error', 'error&long', 'error&long&open'].map((s) => `screen=${s}`))}${list('By night', ['title', 'ride&state=busy', 'results'].map((s) => `screen=${s}&scene=aurora`))}${list('Moving', ['screen=ride&live=1', 'screen=ride&live=1&fresh=1', 'screen=title&device=touch'])}${list('Riding', Object.keys(STATES).map((s) => `screen=ride&state=${s}&at=420`))}</nav>`);
+    document.body.insertAdjacentHTML('beforeend', `<nav>${list('Screens', ['loading', 'title', 'wardrobe', 'wardrobe&tab=jacket', 'wardrobe&tab=extras&try=cape', 'settings', 'moves', 'pause', 'results', 'error', 'error&long', 'error&long&open'].map((s) => `screen=${s}`))}${list('By night', ['title', 'ride&state=busy', 'results'].map((s) => `screen=${s}&scene=aurora`))}${list('Moving', ['screen=ride&live=1', 'screen=ride&live=1&fresh=1', 'screen=title&device=touch'])}${list('Riding', Object.keys(STATES).map((s) => `screen=ride&state=${s}&at=420`))}</nav>`);
   } else {
     paint();
     await fonts;
@@ -234,11 +239,12 @@ try {
     // &p= how far the mountain is up (ready without it), &eager pressed early
     if (screen === 'brief') { ui.brief(brief()); if (q.has('p')) { turn = 1; ui.loading(+q.get('p'), 'Planting the forest'); if (q.has('eager')) ui.dropIn.click(); } else ui.brief(brief(level.id, { plan })); }
     if (screen === 'settings') ui.sheets.title.querySelector('.row:last-child button:last-child').click();
+    if (screen === 'wardrobe') { ui.title(title); ui.fitting({ look: ui.settings.look, gear: q.get('gear') }); ui.closet.turnTo(q.get('tab') || TABS[0].id); if (q.has('try')) ui.closet.rows.querySelector(`[value="${q.get('try')}"]`).click(); } // &tab=jacket &try=bear &gear=board
     if (q.has('station')) { if (q.has('songs')) ui.dial.stock(+q.get('songs')); ui.dial.turn(q.get('station')); } // &station=thaw is on, with &songs=3 on the shelf
     if (screen === 'moves') { ui._moves(q.get('id')); ui.book.stop(); ui.book.play(+(q.get('t') || ui.book.act.best)); } // stands still at &t= seconds, or runs with &live
     if (screen === 'moves' && q.has('live')) ui.book.open(q.get('id'));
     if (screen === 'pause') { ui.title(title); drop(); ui.pause(true); }
-    if (screen === 'results') { ui.title(title); ui.results(results, { best: +(q.get('best') || 41200), isNew: q.has('new'), photo: q.has('nophoto') ? null : snapshot(), ...outcome() }); }
+    if (screen === 'results') { ui.title(title); ui.results(results, { best: +(q.get('best') || 41200), isNew: q.has('new'), photo: q.has('nophoto') ? null : snapshot(), won: PRIZES.slice(0, +(q.get('prizes') || 0)), ...outcome() }); }
     if (screen === 'error') {
       if (q.has('long')) ui.error('This device could not run the game with these graphics. Reload to try again with lighter ones.', 'Shader "forest" failed\nVS ' + "ERROR: 0:214: 'instanceMatrixOfTheSecondBranchLevel' : undeclared identifier\n".repeat(20));
       else ui.error('This game needs WebGL 2, and this browser did not offer it. A current Chrome, Edge, Firefox or Safari will do, with hardware acceleration on.');

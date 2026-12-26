@@ -164,6 +164,8 @@ function rider(pose, { x, y, size = 24, spin = 0, flip = 0, tilt = 0, lean = 0, 
   return `<g fill="none" stroke-linecap="round" stroke-linejoin="round">${parts.sort((a, b) => a[0] - b[0]).map((p) => p[1]).join('')}</g>`;
 }
 
+export { rider as figure, as as onto }; // the same little person on other boards, see swatches.js
+
 // ---- Scenery ------------------------------------------------------------------------------------
 
 const SKY = '#8fb7dc', FAR = '#c9dcea', SNOW = '#f4f8fb', SHADE = '#b7d0e8', INK = '#0b211b', YELLOW = '#ffc21a', RED = '#cf2e24', SPRUCE = '#123c30', STEEL = '#5b7080';

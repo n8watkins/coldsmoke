@@ -268,6 +268,13 @@ export class Terrain {
     return (this.lit[o] * this.lit[o + 3]) / 65025;
   }
 
+  // The same for the mountain alone, without the trees, and without a step from one metre to the next: for those who move about on it.
+  hillAt(x, z) {
+    const { lit } = this; if (!lit) return 1;
+    const u = clamp(x - X0, 0, MAP_W - 1.001), v = clamp(-z - D0, 0, MAP_H - 1.001), i = u | 0, j = v | 0, o = (j * MAP_W + i) * 4, a = u - i, w = MAP_W * 4;
+    return lerp(lerp(lit[o], lit[o + 4], a), lerp(lit[o + w], lit[o + w + 4], a), v - j) / 255;
+  }
+
   bounds() {
     // Min/max height per 64 m cell, then a pyramid for culling larger nodes.
     const r = this.region, cells = REG_SPAN / 64, k = 64 / r.cell;

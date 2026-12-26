@@ -1,7 +1,7 @@
 // Board or skis: what changes in words when the player changes what is under their feet. Points, ids and timing are the same for both,
 // and every name on skis stands for exactly one on the board, so that a trick done twice counts as done twice either way.
 
-export const GEARS = [{ id: 'board', name: 'Board' }, { id: 'ski', name: 'Skis' }];
+export const GEARS = [{ id: 'board', name: 'Board', long: 'Snowboard' }, { id: 'ski', name: 'Skis', long: 'Skis' }];
 export const known = (gear) => (gear === 'ski' ? 'ski' : 'board'); // whatever an old save or a stranger says
 
 // ---- Tricks, for tricks.js -------------------------------------------------------------------------

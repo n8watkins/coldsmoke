@@ -8,6 +8,7 @@
 //   (what a bear is up to counts as an event: roar, chase, growl, away, caught, sniff)
 //   &stats counts draws and triangles per module
 //   &keys=back:0-3,jump:5-5.4   somebody with a script, see keys.js, instead of the autopilot   &sit=sit starts them at rest
+//   &look=L17hi0000003225   in these clothes, see packLook in looks.js
 //   &names puts names over their heads, as people elsewhere have
 //   &gear=ski on skis
 //   &pace=17 a calm rider, who meets the others for longer
@@ -36,7 +37,7 @@ function meetings(game, asks) {
 }
 
 export async function film(game) {
-  game.held = true;
+  game.held = true; if (Q.has('look')) game.wear(Q.get('look'));
   const { canvas, world } = game, w = num('fw', 640), h = num('fh', 360), cols = num('cols', 3);
   canvas.style.cssText = `position:fixed;left:0;top:0;width:${w}px;height:${h}px`;
   game.fixedScale = num('scale', 1); game.fit();

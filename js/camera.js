@@ -1,6 +1,7 @@
 // Two camera operators. Chase rides behind the player; Cinema shoots the title screen and the results.
 // Both return { pos, dir, up, fov, cut } and never let the lens go under the snow.
-import { clamp, sat, lerp, smooth, damp, wrapPi, rng, DEG, TAU } from './math.js';
+import { joyOf } from './party.js';
+import { clamp, sat, lerp, smooth, damp, wrapPi, qrot, rng, DEG, TAU } from './math.js';
 import { PipeCam } from './pipecam.js';
 
 const MODES = [
@@ -33,7 +34,7 @@ export class Chase {
     bus.on('pop', (e) => { this.dip = 0.35 * e.power; });
     bus.on('brush', () => { this.trauma = Math.min(1, this.trauma + 0.22); });
     bus.on('respawn', () => { this.fresh = true; });
-    this.fresh = true; this.pipe = new PipeCam(); this.dip = 0; this.sag = 0; this.sagV = 0; this.lift = this.low = this.round = this.roundV = this.idle = this.way = 0;
+    this.fresh = true; this.pipe = new PipeCam(); this.dip = 0; this.sag = 0; this.sagV = 0; this.lift = this.low = this.fete = this.round = this.roundV = this.idle = this.way = 0;
   }
   setWorld(world) { this.world = world; this.fresh = true; }
   cycle() { this.mode = (this.mode + 1) % MODES.length; }
@@ -59,7 +60,8 @@ export class Chase {
 
     // Pull back as speed builds, further in the air so the whole trick stays in frame.
     const grindy = R.mode === 'grind' ? 1 : 0;
-    const wantBack = M.back - this.low * (0.2 + 0.9 * sat(Math.abs(this.round))) + 1.0 * smooth(8, 34, v) + (flying ? 0.5 + 1.1 * sat(R.height / 14) : 0) + (R.boosting ? 0.6 : 0) + (down ? 1.6 : 0);
+    const fete = this.fete = cut ? 0 : damp(this.fete, R.mode === 'finish' && R.yay >= 0 && R.speed < 3 && !this.calm ? 1 : 0, 1.8, dt); // they are the picture now
+    const wantBack = M.back - (this.floor ? 1.9 : 1.1) * fete - this.low * (0.2 + 0.9 * sat(Math.abs(this.round))) + 1.0 * smooth(8, 34, v) + (flying ? 0.5 + 1.1 * sat(R.height / 14) : 0) + (R.boosting ? 0.6 : 0) + (down ? 1.6 : 0);
     this.back = cut ? wantBack : damp(this.back, wantBack, flying ? 1.7 : 3, dt);
     this.side = cut ? 0 : damp(this.side, grindy * 1.35, 2.5, dt);
 
@@ -68,7 +70,7 @@ export class Chase {
 
     // Height: ride a fixed distance over the snow behind the rider, or hang just above them in the air.
     const snow = world.heightAt(px, pz);
-    let over = snow + M.clear - 0.45 * this.low - P[1];
+    let over = snow + M.clear + (this.floor ? (R.gear === 'ski' ? 2.0 : 1.1) * fete : 0) - 0.45 * this.low - P[1];
     if (flying) over = lerp(over, CHEST + 0.75 + 0.05 * this.back, sat(R.height / 2.2));
     over = clamp(over, 0.9, 9);
     this.over = cut ? over : damp(this.over, over, flying ? 2.2 : 5.5, dt);
@@ -77,7 +79,7 @@ export class Chase {
     let y = P[1] + this.over + this.sag * 0.55;
 
     // Nothing may come between lens and rider.
-    const chest = CHEST - 0.45 * this.low;
+    const chest = CHEST - 0.45 * this.low - (this.floor ? 0.8 * fete : 0);
     for (let i = 1; i <= 3; i++) {
       const k = i / 4, gx = lerp(px, P[0], k), gz = lerp(pz, P[2], k), need = world.heightAt(gx, gz) + 0.35;
       const line = lerp(y, P[1] + chest, k);
@@ -92,7 +94,7 @@ export class Chase {
 
     // Aim so the rider sits low in the frame with the mountain above them. In the air they rise toward the middle.
     const dx = P[0] - px, dz = P[2] - pz, dist = Math.hypot(dx, dz), dy = P[1] + chest - y;
-    const place = M.place - 0.05 * this.low - (flying ? 0.20 * sat(R.height / 5) : 0);
+    const place = lerp(M.place, 0.02, fete) - 0.05 * this.low - (flying ? 0.20 * sat(R.height / 5) : 0);
     this.place = cut ? place : damp(this.place, place, 2.4, dt);
     const half = this.fov * DEG * 0.5;
     let pitch = Math.atan2(dy, dist) + Math.atan(this.place * Math.tan(half));
@@ -125,14 +127,18 @@ export class Chase {
   // Somebody sitting in the snow: come down to them, and after a while stroll round to where both they and the valley are in the
   // picture, unless there is no room or they would rather have a still picture. Rolling over does not bother us, but the moment they
   // stir to leave go straight back, for they will be off in half a second.
+  // And somebody who has something to celebrate at the bottom is worth walking round to the front of.
   wait(R, sitting, dt, cut) {
-    const stay = sitting && !this.calm && R.crouch < 0.01 && (R.restT > 2.5 || (this.idle > 0 && R.restWas !== 'stand'));
+    const party = R.mode === 'finish' && R.yay >= 0 && R.speed < 3, stay = party ? !this.calm : sitting && !this.calm && R.crouch < 0.01 && (R.restT > 2.5 || (this.idle > 0 && R.restWas !== 'stand'));
     this.low = cut ? +sitting : damp(this.low, sitting ? 1 : 0, sitting ? 2 : 5, dt);
-    if (stay && !this.idle) { const a = this.room(R, 1), b = this.room(R, -1); this.way = Math.max(a, b) < 4 ? 0 : a >= b ? 1 : -1; }
+    if (stay && !this.idle) { const a = this.room(R, 1), b = this.room(R, -1); this.way = Math.max(a, b) < 4 ? 0 : a >= b ? 1 : -1; this.front = 0; this.floor = party && !!joyOf(R.joy).down; if (party) { // almost to where the chest looks: over the toe edge on a board, along the skis on skis. Those may point straight down the hill, and then go round where there is room
+      const ski = R.gear === 'ski', c = qrot(R.q, ski ? [1, 0, 0] : [0, 0, 1]), f = wrapPi(Math.atan2(-c[0], c[2]) - this.yaw), s = ski && Math.abs(f) > 2.4 ? this.way || Math.sign(f) : Math.sign(f);
+      this.front = (s * f < 0 ? f + s * 2 * Math.PI : f) - s * (this.floor ? (ski ? 1.3 : 1.05) : 0.35);
+    } }
     this.idle = stay ? this.idle + dt : 0; // seconds we have been at it
     if (stay) {
-      const to = this.way * (1.05 + 0.3 * Math.sin(this.idle * 0.13)), v = clamp((to - this.round) * 0.5, -0.26, 0.26) * smooth(0, 2.5, this.idle);
-      this.roundV = damp(this.roundV, v, 2, dt); this.round += this.roundV * dt;
+      const to = party ? this.front : this.way * (1.05 + 0.3 * Math.sin(this.idle * 0.13)), v = party ? clamp((to - this.round) * 1.6, -1.5, 1.5) : clamp((to - this.round) * 0.5, -0.26, 0.26) * smooth(0, 2.5, this.idle);
+      this.roundV = damp(this.roundV, v, party ? 3 : 2, dt); this.round += this.roundV * dt;
     } else if (this.round || this.roundV) { // a spring without a swing
       const w = 7; let left = Math.min(dt, 0.1);
       while (left > 0) { const h = Math.min(left, 1 / 120); this.roundV += (-w * w * this.round - 2 * w * this.roundV) * h; this.round += this.roundV * h; left -= h; }
@@ -167,7 +173,7 @@ export class Chase {
 function under(x, top, soft) { const k = clamp((x - top) / soft, -1, 1); return Math.min(x, top) - soft * (1 - Math.abs(k)) ** 2 / 4; }
 
 // yaw 0 looks straight down the hill, + right; pitch + up; roll + clockwise.
-function aimAt(cam, yaw, pitch, roll) {
+export function aimAt(cam, yaw, pitch, roll) {
   const c = Math.cos(pitch), s = Math.sin(pitch), sy = Math.sin(yaw), cy = Math.cos(yaw), cr = Math.cos(roll), sr = Math.sin(roll);
   cam.dir[0] = sy * c; cam.dir[1] = s; cam.dir[2] = -cy * c;
   // up = (perpendicular to dir in the vertical plane) rotated about dir

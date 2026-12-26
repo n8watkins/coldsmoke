@@ -101,7 +101,7 @@ export class Others {
       if (p === this.trial) { p.seen = true; p.far = 6; p.level = 0; continue; }
       const P = p.R.pos, o = p.rider.pose.origin; if (p.posed) for (let i = 0; i < 3; i++) { o[i] += P[i] - p.at[i]; p.at[i] = P[i]; }
       const far = p.far = Math.hypot(P[0] - c[0], P[1] - c[1], P[2] - c[2]) * tan; p.seen = far < FAR && sphereInFrustum(view.planes, P[0], P[1] + 0.9, P[2], 1.5);
-      p.level = far < NEAR[this.quality] ? 0 : far < MID[this.quality] ? 1 : 2;
+      p.rider.prepare(view); p.level = far < NEAR[this.quality] ? 0 : far < MID[this.quality] ? 1 : 2;
     }
   }
   draw(pass, post) {

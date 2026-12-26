@@ -8,23 +8,27 @@ import { smooth, TAU, rng } from './math.js';
 const MOST = { high: 200, medium: 120, low: 56 }; // the oldest goes when there is no more room
 const PLATE = 0, LUMP = 1, SHARD = 2, IN = 12;    // three shapes; numbers sent for each piece
 
+// Snow with a colour in it, see `tint`: only what the player throws up. In w the strength, below zero for a rainbow laid along the hill.
+export const TINT_GLSL = `uniform vec4 uTint;
+vec3 tinted(vec3 p){ return uTint.w<0.0?0.42+0.98*pow(0.5+0.5*cos(6.2832*(p.z*0.055+p.x*0.02+vec3(0.0,0.33,0.67))),vec3(1.4)):mix(vec3(1.0),uTint.rgb,uTint.w); }
+`;
 const VS = FRAME_GLSL + `
 layout(location=0) in vec3 aP; layout(location=1) in vec3 aN;
 layout(location=2) in vec4 iP; layout(location=3) in vec4 iQ; layout(location=4) in vec4 iS; // place, seed; turn; half sizes, wet (2: ice)
-uniform mat4 uVP; uniform sampler2D uCourseM; out vec3 vP,vN; out vec3 vK; flat out float vHill;
+uniform mat4 uVP; uniform sampler2D uCourseM; out vec3 vP,vN; out vec3 vK; flat out float vHill, vDye;
 vec3 turn(vec4 q,vec3 v){ vec3 t=2.0*cross(q.xyz,v); return v+q.w*t+cross(q.xyz,t); }
 void main(){
   // No two alike: every corner is pushed in or out a little, by its own amount for each piece.
   float h=fract(sin(dot(floor(aP*37.0+0.5),vec3(12.9,78.2,37.7))+iP.w*91.7)*43758.5); vec3 p=aP*(0.80+0.42*h)*iS.xyz;
-  vP=iP.xyz+turn(iQ,p); vN=turn(iQ,normalize(aN/max(iS.xyz,vec3(1e-3)))); vK=vec3(aP.y,iS.w,iP.w);
+  vP=iP.xyz+turn(iQ,p); vN=turn(iQ,normalize(aN/max(iS.xyz,vec3(1e-3)))); vDye=step(3.5,iS.w); vK=vec3(aP.y,iS.w-4.0*vDye,iP.w);
 #ifdef SHADOW
   gl_Position=uVP*vec4(vP,1.0);
 #else
   gl_Position=uViewProj*vec4(vP,1.0); vHill=textureLod(uCourseM,vec2(iP.x-(${X0}.0)+0.5,-iP.z-(${D0}.0)+0.5)/vec2(${MAP_W}.0,${MAP_H}.0),0.0).r; // the shadow of the mountain itself is baked, and not in the cascades
 #endif
 }`;
-const FS = FRAME_GLSL + SHADE_GLSL + `
-in vec3 vP,vN; in vec3 vK; flat in float vHill; out vec4 o;
+const FS = FRAME_GLSL + SHADE_GLSL + TINT_GLSL + `
+in vec3 vP,vN; in vec3 vK; flat in float vHill, vDye; out vec4 o;
 void main(){
   vec3 n=normalize(vN), v=normalize(uCam.xyz-vP); if(dot(n,v)<0.0) n=normalize(n-v*dot(n,v)*1.02);
   vec3 g=textureLod(uNoiseTex,vP.xz*0.41+vP.y*0.33+vK.z,1.0).rga-0.5; n=normalize(n+g*vec3(0.55,0.35,0.55)); // crumbly, not cut from soap
@@ -32,7 +36,7 @@ void main(){
   if(vK.y>1.5){ // ice: you look into it, and now and then a face is a mirror
     vec3 r=reflect(-v,n), sun=uSunCol.rgb*s; float f=0.04+0.96*pow(1.0-max(dot(n,v),0.0),5.0), thru=pow(max(dot(-v,uSunDir.xyz)*0.5+0.5,0.0),3.0);
     vec3 c=(ambient(n)*0.75+sun*(0.10+0.55*thru)+lampLight(vP,n)*0.5)*mix(vec3(0.34,0.62,0.76),vec3(0.70,0.90,0.96),smoothstep(-0.8,0.9,vK.x)*0.6+0.4*f);
-    c+=ambient(r)*f*1.4+(sun*9.0+lampLight(vP,r)*2.0)*pow(max(dot(r,uSunDir.xyz),0.0),60.0); o=finish(c,0.0); return; }
+    c+=ambient(r)*f*1.4+(sun*9.0+lampLight(vP,r)*2.0)*pow(max(dot(r,uSunDir.xyz),0.0),60.0); if(vDye>0.5) c*=tinted(vP); o=finish(c,0.0); return; }
   float side=1.0-smoothstep(0.3,0.8,abs(n.y)), ao=mix(0.72,1.0,smoothstep(-0.9,0.5,vK.x));
   vec3 c=snowShade(vP,n,v,s,ao);
   c*=1.0-side*0.16*smoothstep(0.42,0.60,textureLod(uNoiseTex,vec2(vK.z,vP.y*0.9),2.0).r);           // a broken edge shows the storms it was laid down in
@@ -40,6 +44,7 @@ void main(){
   c+=(ambient(vec3(0.0,1.0,0.0))*0.35+uSunCol.rgb*vHill*0.10)*max(-n.y,0.0);                                   // the slope below throws light back up at it
   c*=mix(vec3(1.0),vec3(0.90,0.97,1.03),vK.y);                                                          // wet snow is grey glass, not chalk
   float up=max(dot(reflect(-v,n),uSunDir.xyz),0.0); c+=uSunCol.rgb*s*vK.y*pow(up,40.0)*0.35;
+  if(vDye>0.5) c*=tinted(vP);
   o=finish(c,1.0);
 }`;
 
@@ -67,10 +72,11 @@ function shard() { // a crystal: a crooked prism, pointed at one end
 export class Chunks {
   constructor(quality) {
     const n = (this.cap = MOST[quality] || MOST.high); this.low = quality === 'low'; this.big = this.low ? 1.45 : quality === 'medium' ? 1.15 : 1; this.n = 0; // fewer, and larger for it
-    this.kind = new Uint8Array(n); for (const k of 'x y z vx vy vz nx ny nz w h l yaw spin tip roll age life wait seed wet'.split(' ')) this[k] = new Float32Array(n);
+    this.kind = new Uint8Array(n); for (const k of 'x y z vx vy vz nx ny nz w h l yaw spin tip roll age life wait seed wet dye'.split(' ')) this[k] = new Float32Array(n);
     this.all = Object.values(this).filter((a) => ArrayBuffer.isView(a)); this.r = rng(3); this.nn = [0, 1, 0]; this.stats = { calls: 0, tris: 0 };
+    this.mine = false; // what is added now takes the colour of the player's trail, see dye() in particles.js
     this.data = [0, 1, 2].map(() => new Float32Array(n * IN)); this.count = [0, 0, 0];
-    this.p = { main: new Program('chunk', VS, FS), shadow: new Program('chunk-sh', VS, SHADOW_FS, { SHADOW: true }) }; this.u = { uVP: null }; this.hill = { uCourseM: null };
+    this.p = { main: new Program('chunk', VS, FS), shadow: new Program('chunk-sh', VS, SHADOW_FS, { SHADOW: true }) }; this.u = { uVP: null }; this.hill = { uCourseM: null, uTint: [1, 1, 1, 0] };
     this.buf = [0, 1, 2].map(() => new DynBuffer(n * IN * 4));
     this.mesh = [plate(), lump(), shard()].map(([P, N], i) => new Mesh({ attrs: [{ loc: 0, size: 3, data: new Float32Array(P) }, { loc: 1, size: 3, data: new Float32Array(N) }, ...[2, 3, 4].map((loc, k) => ({ loc, size: 4, buffer: this.buf[i].b, stride: IN * 4, offset: k * 16, div: 1 }))], count: P.length / 3 }));
   }
@@ -79,7 +85,7 @@ export class Chunks {
   add(kind, x, y, z, vx, vy, vz, w, h, l, life, wait = 0, wet = 0) {
     let i = this.n; if (i < this.cap) this.n++; else { i = 0; for (let k = 1; k < this.cap; k++) if (this.age[k] / this.life[k] > this.age[i] / this.life[i]) i = k; }
     const { r } = this; this.kind[i] = kind; this.x[i] = x; this.y[i] = y; this.z[i] = z; this.vx[i] = vx; this.vy[i] = vy; this.vz[i] = vz; this.w[i] = w; this.h[i] = h; this.l[i] = l; this.nx[i] = 0; this.ny[i] = 1; this.nz[i] = 0;
-    this.yaw[i] = r() * TAU; this.spin[i] = (r() - 0.5) * 3; this.tip[i] = 0; this.roll[i] = r() * TAU; this.age[i] = 0; this.life[i] = life; this.wait[i] = wait; this.seed[i] = r(); this.wet[i] = wet; return i;
+    this.yaw[i] = r() * TAU; this.spin[i] = (r() - 0.5) * 3; this.tip[i] = 0; this.roll[i] = r() * TAU; this.age[i] = 0; this.life[i] = life; this.wait[i] = wait; this.seed[i] = r(); this.wet[i] = wet; this.dye[i] = this.mine ? 4 : 0; return i;
   }
   // A plate as wide as w lifts at the edge and slides off; a lump of radius w bounces away.
   plate(x, y, z, vx, vy, vz, w, wait = 0) { const { r } = this, i = this.add(PLATE, x, y, z, vx, vy, vz, w * (0.7 + 0.5 * r()), 0.028 + 0.05 * w * (0.6 + 0.8 * r()), w * (0.55 + 0.45 * r()), 2.6 + 2.2 * r(), wait); this.tip[i] = 0.25 + 0.6 * r(); return i; }
@@ -122,7 +128,7 @@ export class Chunks {
       const yw = kind === LUMP ? Math.atan2(this.vx[i], this.vz[i]) : this.yaw[i], ys = Math.sin(yw / 2), yc = Math.cos(yw / 2), t = (kind === LUMP ? this.roll[i] : this.tip[i]) / 2, ts = Math.sin(t), tc = Math.cos(t);
       const b0 = yc * ts, b1 = ys * tc, b2 = -ys * ts, b3 = yc * tc; // yaw, then pitch
       D[o + 4] = a3 * b0 + a0 * b3 - a2 * b1; D[o + 5] = a3 * b1 - a0 * b2 + a2 * b0; D[o + 6] = a3 * b2 + a2 * b3 + a0 * b1; D[o + 7] = a3 * b3 - a0 * b0 - a2 * b2;
-      const big = kind === PLATE ? fade : fade * this.big; D[o + 8] = this.w[i] * big; D[o + 9] = this.h[i] * big; D[o + 10] = this.l[i] * big; D[o + 11] = this.wet[i];
+      const big = kind === PLATE ? fade : fade * this.big; D[o + 8] = this.w[i] * big; D[o + 9] = this.h[i] * big; D[o + 10] = this.l[i] * big; D[o + 11] = this.wet[i] + this.dye[i];
     }
     for (let k = 0; k < 3; k++) if (count[k]) this.buf[k].upload(data[k], count[k] * IN);
   }

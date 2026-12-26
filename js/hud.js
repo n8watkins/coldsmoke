@@ -12,6 +12,9 @@ import { MOVES, SCENE, moveOf, riding, scene, tile } from './moves.js';
 import { GEARS, NAMES, known, said } from './gear.js';
 import { RunMap } from './runmap.js';
 import { Dial, radioMark } from './dial.js';
+import { Closet } from './wardrobe.js';
+import { pictureOf, outfitVars } from './swatches.js';
+import { READY, dress, putOn, readLook, readyOf, same } from './looks.js';
 import { h, picture, flag, num, clock, count, units, CODE_COLOUR, GRADE, codeSvg, codeOf, viewOf, bust, medalDisc, tick, ARROW, ARROWS, key, stickCap, LEFT_HAND, ON_ARROWS, ON_PAD, UNDER_THUMB, PUSH,
   LIGHTS, lamp, POSTER, trail, trailMap } from './plates.js';
 
@@ -236,8 +239,9 @@ export class UI {
     this._sheets();
     this.rideHud = new Ride(this);
     this.thumbs = new Thumbs(this);
+    this.closet = new Closet(this);
     this.news = h('div', 'board');
-    root.append(this.painting, this.rideHud.el, this.thumbs.el, this.sign, this.resultsEl, h('div', 'note', this.news), this.dial.board);
+    root.append(this.painting, this.rideHud.el, this.thumbs.el, this.sign, this.resultsEl, this.closet.el, h('div', 'note', this.news), this.dial.board);
 
     this.fitTo(root.clientWidth || innerWidth, root.clientHeight || innerHeight);
     new ResizeObserver(([e]) => this.fitTo(e.contentRect.width, e.contentRect.height)).observe(root);
@@ -280,6 +284,7 @@ export class UI {
   title({ levels, level, settings }) {
     const from = this.screen;
     if (settings) this.setSettings(settings);
+    this._hangers();
     this._runs(levels, level);
     if (from === 'title') return;
     const opening = from === 'loading', chosen = from === 'brief' && this._run(this.level.id);
@@ -298,6 +303,7 @@ export class UI {
   brief({ level, goals = level.goals, plan, conditions, condition, mountain, seed }) {
     const first = this.screen !== 'brief', other = first || level.id !== this.level.id || seed !== this.seed, free = !level.light;
     if (conditions) this._conditions(conditions);
+    this._hangers();
     this._pick(condition);
     this.waiting = !plan;
     if (first) this._clear();
@@ -364,7 +370,7 @@ export class UI {
 
   // `r` is the data of the `finish` event. `photo` is an image URL, a canvas or an image element. What was asked for comes first,
   // then the one thing to do next, and beside them how the run went.
-  results(r, { best, isNew, photo, goals = [], medal, next, level = this.level } = {}) {
+  results(r, { best, isNew, photo, goals = [], medal, next, level = this.level, won: prizes = [] } = {}) {
     this._clear();
     this.screen = 'results';
     this.level = level;
@@ -377,7 +383,7 @@ export class UI {
     this.sumMedal.replaceChildren(picture(medalDisc(won)));
     this.plate.classList.toggle('yellow', !left && grown);
     this._aims(this.sumAims, goals, (g) => (g.fresh ? 'New' : g.done ? 'Reached before' : missed(g, r)));
-    this._onward(r, goals, next, level);
+    this._onward(r, goals, next, level); this._hangers(); this._prizes(prizes);
 
     // How it went.
     L.paint(this.totalText, num(r.score), () => this.wing(this.column() + 40) - 40, () => (this.form === 'short' ? 50 : 64), { max: 106 });
@@ -437,8 +443,26 @@ export class UI {
     this.onwardNote.data = note;
     this.onward.onclick = () => { this.sound(again ? 'start' : 'click'); this.fn(name, 'results'); };
     const button = (label, action, sound = 'click') => h('button', 'board small', { type: 'button', onclick: () => { this.sound(sound); this.fn(action, 'results'); } }, label);
-    this.others.replaceChildren(...[!again && button(retry, 'restart', 'start'), again && next && button(`Next: ${next.name}`, 'next'), level && !level.light && button('New mountain', 'reroll'), button('All levels', 'quit', 'back')].filter(Boolean));
+    this.others.replaceChildren(...[!again && button(retry, 'restart', 'start'), again && next && button(`Next: ${next.name}`, 'next'), level && !level.light && button('New mountain', 'reroll'), button('All levels', 'quit', 'back'), this.dressing()].filter(Boolean));
   }
+
+  // The wardrobe, see wardrobe.js.
+  fitting(what) { this._clear(); this.screen = 'fitting'; this.closet.open(what); this._device(); this._menu(this.closet.el, this.closet.tabs.querySelector('[aria-selected="true"]')); }
+  get trying() { return this.screen === 'fitting' ? this.closet.row : null; }
+  // What has been won since the last results, and a button that puts it on.
+  _prizes(list) {
+    const { prizeEl } = this; prizeEl.hidden = !list.length; if (!list.length) return;
+    const n = list.length, last = list[n - 1], name = n < 3 ? list.map((p) => p.name).join(', ') : `${n} new things`, does = list.every((p) => p.row === 'joy' || p.row === 'trail'); // not worn, done
+    const worn = () => h('b', 'on', 'On'), wear = same(putOn(this.settings.look, list), this.settings.look) ? worn() : h('button', 'board yellow small', { type: 'button', onclick: () => {
+      const look = putOn(this.settings.look, list); this.sound('start'); wear.replaceWith(worn());
+      this.fn('look', look); this._menu(this.resultsEl, this.onward);
+    } }, (does ? 'Use ' : 'Put ') + (n === 1 ? 'it' : 'them') + (does ? '' : ' on'));
+    prizeEl.replaceChildren(...list.slice(-2).map((p) => picture(pictureOf(p.row, p.id, this.settings.gear))), h('span', '', h('b', '', name), n === 1 ? last.how : n < 3 ? 'New in your wardrobe' : 'Waiting in your wardrobe'), wear);
+  }
+  // Another picture of the same jump, in other clothes.
+  reshoot(photo) { this.photo.firstChild?.replaceWith(photo); }
+  // A dot on every way into the wardrobe while there is something new in it.
+  _hangers() { const on = !!this.closet.earn?.fresh.length; for (const b of this.root.querySelectorAll('.dress')) flag(b, 'new', on); }
 
   hide() { this._clear(); this.screen = null; this._menu(null); this._device(); }
 
@@ -454,14 +478,13 @@ export class UI {
 
   // Keep the switches honest when something else changes a setting, such as the M key.
   setSettings(s) {
-    const { gear: was } = this.settings, { quality, music, effects, muted, outfit, keys } = Object.assign(this.settings, s), gear = this.settings.gear = known(this.settings.gear), check = (buttons, value) => { for (const b of buttons) b.setAttribute('aria-checked', b.value === value); };
+    const { gear: was } = this.settings, { quality, music, effects, muted, look, keys } = Object.assign(this.settings, s), gear = this.settings.gear = known(this.settings.gear), check = (buttons, value) => { for (const b of buttons) b.setAttribute('aria-checked', b.value === value); };
     check(this.qualities, quality); check(this.sounds, muted ? 'off' : 'on'); check(this.airKeys, keys === false ? 'off' : 'on');
-    for (const b of this.outfits.children) { const on = +b.value === (outfit || 0); b.setAttribute('aria-checked', on); if (on) this.wearing.textContent = b.getAttribute('aria-label'); }
     for (const [el, v] of [[this.music, music], [this.effects, effects]]) { el.value = Math.round(v * 100); el.style.setProperty('--at', v); }
     check(this.gears.children, gear); this.under.textContent = GEARS.find((g) => g.id === gear).name; if (gear !== was) this._shod(gear);
     // The rider on the plates wears what the player wears.
-    const o = this.clothes?.[outfit || 0];
-    if (o) for (const [part, colour] of Object.entries({ ink: o.ink, jacket: o.main, pants: o.pant, boots: o.boot, mitts: o.mitt, helmet: o.shell, lens: o.lensA, top: o.board[0], base: o.board[3] })) this.root.style.setProperty(`--fig-${part}`, colour);
+    this._hangers(); const o = dress(look); if (o === this.dressed) return;
+    this.dressed = o; outfitVars(this.root, o); this.outfits.replaceChildren(...this._outfits(o));
   }
 
   // Board or skis: the pictures and the words that show or say which.
@@ -471,8 +494,8 @@ export class UI {
     this.rideHud.coach.reword(); this.rideHud.lesson.reword();
   }
 
-  // What there is to wear: a list of names with their colours.
-  wardrobe(list) { this.clothes = list; this.outfits.replaceChildren(...list.map(this._outfit)); this.setSettings({}); }
+  // Who knows what has been won, see earn.js.
+  wardrobe(earn) { this.closet.earn = earn; this.setSettings({}); }
 
   // A line of news that belongs to no screen: note('Sound off').
   note(text) {
@@ -490,6 +513,7 @@ export class UI {
     const go = (text, onclick, width = this.column) => { const t = h('span', 'let'); this._later.push(() => L.paint(t, text, () => width() - 24, cut(54, 48), { max: 128 })); return h('button', 'finger go', { type: 'button', onclick }, t); };
     const act = (name, value, sound = 'click') => () => { this.sound(sound); this.fn(name, value); };
     const gap = () => h('div', 'gap');
+    const dressing = () => button('dress', 'Wardrobe', act('wardrobe')); this.dressing = dressing;
     const learn = (text) => h('button', 'board small learn', { type: 'button', onclick: (e) => this._moves(null, e.currentTarget) }, h('span', '', text), key('H'));
 
     // Title, which is also the loading screen: the wordmark goes up first and stays up.
@@ -500,7 +524,7 @@ export class UI {
     this.runs.addEventListener('scroll', () => this._long(), { passive: true });
     const title = h('section', 'sheet front', { 'aria-label': 'Coldsmoke' }, this.mark, this.step,
       h('p', 'board snow small rule', 'Every level has three goals. Reach all three for gold.', picture(medalDisc('gold'))), this.runs, gap(),
-      h('div', 'row more', learn('Moves'), button('', 'Settings', (e) => this._settings(e))));
+      h('div', 'row more', learn('Moves'), dressing(), button('', 'Settings', (e) => this._settings(e))));
 
     // The briefing. Free Ride also lets you choose the mountain and the light.
     this.levelCode = h('span'); this.levelNumber = new Text(); this.levelName = h('span', 'let'); this.levelAbout = new Text();
@@ -513,7 +537,7 @@ export class UI {
     this.dropIn = h('button', 'finger go drop', { type: 'button', onclick: () => this._drop() }, h('i'), h('span', 'word', this.dropText, h('span', 'under', this.dropNote)), this.dropKey);
     const brief = h('section', 'sheet brief', { 'aria-label': 'About this level' },
       h('h2', 'board plate', h('span', 'code', this.levelCode, h('b', '', this.levelNumber)), h('span', 'what', this.levelName, h('span', 'about', this.levelAbout))),
-      this.wild, this.goals, this.map.el, this.dropIn, h('div', 'row more', button('', 'All levels', act('quit', undefined, 'back')), learn('Moves'), button('', 'Settings', (e) => this._settings(e))));
+      this.wild, this.goals, this.map.el, this.dropIn, h('div', 'row more four', button('', 'All levels', act('quit', undefined, 'back')), learn('Moves'), dressing(), button('', 'Settings', (e) => this._settings(e))));
 
     this.resume = go('Resume', act('resume'));
     this.allControls = h('dl', 'board keys');
@@ -556,7 +580,7 @@ export class UI {
     // The line that adds them up stays in sight, with an arrow while there are more to scroll to.
     this.tricks = h('ul', 'tricks', { tabIndex: 0, 'aria-label': 'Tricks landed', onscroll: () => this._more() });
     this.resultsEl = h('section', 'results', { 'aria-label': 'Results', hidden: true },
-      h('div', 'head', this.plate, this.sumAims),
+      h('div', 'head', this.plate, this.sumAims, this.prizeEl = h('div', 'board prize', { hidden: true })),
       this.tally = h('div', 'tally', { onscroll: () => this._more() }, this.panel, this.total, this.bestTrick, this.photo, this.facts, this.tricks),
       h('div', 'foot', this.onward, this.others));
   }
@@ -578,8 +602,16 @@ export class UI {
     this.warning = h('p', '', 'Changing this ends the run');
     const row = (cls, label, ...control) => h('div', `board option ${cls}`, h('div', '', ...[label].flat()), ...control);
     const group = (label, kids) => h('div', 'choices', { role: 'radiogroup', 'aria-label': label }, ...kids);
+    // The four finished ones, and what they put together in the wardrobe if it is none of those.
     this.outfits = group('Outfit', []); this.wearing = h('span');
-    this._outfit = (o, i) => { const b = choice(i, picture(bust(o)), () => set({ outfit: i }, 'outfit', i)); b.setAttribute('aria-label', o.name); return b; };
+    this._outfits = (now) => {
+      const at = readyOf(this.settings.look = readLook(this.settings.look)), mine = at < 0 ? this.settings.look : this.settings.own && readLook(this.settings.own);
+      this.wearing.textContent = at < 0 ? 'Your own' : READY[at].name;
+      return [...READY.map((r) => [dress(r.look), r.name, r.look]), mine && [dress(mine), 'Your own', mine]].filter(Boolean).map(([o, name, look], i) => {
+        const b = choice(i, picture(bust(o)), () => { const l = { ...look, trail: this.settings.look.trail, joy: this.settings.look.joy }; set({ look: l }, 'look', l); this.outfits.children[i]?.focus({ preventScroll: true }); });
+        b.setAttribute('aria-label', name); b.setAttribute('aria-checked', at < 0 ? i === 4 : i === at); return b;
+      });
+    };
     // Board or skis. All of it: whoever builds a better place for clothes can put this row there.
     this.gears = group('Board or skis', GEARS.map(({ id, name }) => { const b = choice(id, picture(riding(id)), () => set({ gear: id }, 'gear', id)); b.setAttribute('aria-label', name); return b; })); this.under = h('span');
     return [row('flat gear', ['Ride', this.under], this.gears), row('wear', ['Outfit', this.wearing], this.outfits), row('picture', 'Graphics', group('Graphics quality', this.qualities), this.warning),
@@ -687,9 +719,9 @@ export class UI {
       touch: [[['Left thumb'], 'Steer. In the air, spin and flip'], [['Right thumb'], 'Hold Jump, then let go. Slide Grab to pick one']],
     }[d];
     const more = {
-      keyboard: [[['up', 'down'], 'Tuck for speed. Brake, stop, sit down'], [['Q'], 'Change camera'], [['R'], 'Put me back on the run'], [['T'], 'Next radio station'], [['M'], 'Sound on or off'], [['Esc'], 'Pause']],
-      gamepad: [[['Left stick'], 'Up to tuck. Down to brake, stop, sit down'], [['LB'], 'Change camera'], [['Back'], 'Put me back on the run'], [['R3'], 'Next radio station'], [['Start'], 'Pause']],
-      touch: [[['Left thumb'], 'Up to tuck. Down to brake, stop, sit down']],
+      keyboard: [[['up', 'down'], 'Tuck for speed. Brake, stop, sit down'], [['Q'], 'Change camera'], [['G'], 'Wave'], [['R'], 'Put me back on the run'], [['T'], 'Next radio station'], [['M'], 'Sound on or off'], [['Esc'], 'Pause']],
+      gamepad: [[['Left stick'], 'Up to tuck. Down to brake, stop, sit down'], [['LB'], 'Change camera'], [['L3'], 'Wave'], [['Back'], 'Put me back on the run'], [['R3'], 'Next radio station'], [['Start'], 'Pause']],
+      touch: [[['Left thumb'], 'Up to tuck. Down to brake, stop, sit down'], [['Top right'], 'Pause, next radio station, wave']],
     }[d];
     const fill = (el, list, foot) => el.replaceChildren(...list.flatMap(([k, text]) => [h('dt', '', ...k.map(key)), h('dd', '', text)]), foot ? h('p', '', foot) : '');
     fill(this.allControls, [...rows, ...more]);
@@ -721,6 +753,7 @@ export class UI {
       if (!sheet.hidden && !this.sign.hidden) flag(sheet, 'over', sheet.scrollHeight > sheet.clientHeight + 1);
     }
     if (this.screen === 'results' && !this.aside) this.opening = this._between();
+    if (this.screen === 'fitting') this.opening = this.closet.opening;
     if (this.sheets[this.screen]?.hidden !== false) return;
     const upright = this.form === 'pane' || this.form === 'tall', { sign, width, height } = this;
     // Offsets, not client rectangles: the boards may still be in the air. In between them is the room; beside them on a page that lies.
@@ -766,7 +799,7 @@ export class UI {
 
   _clear(keepPainting) {
     this.rideHud.el.hidden = true;
-    this.resultsEl.hidden = true;
+    this.resultsEl.hidden = true; this.closet.close();
     if (!keepPainting) this.painting.hidden = true;
     this._shut();
     if (this.screen === 'title' || this.screen === 'brief' || this.screen === 'pause') { this.open = null; this._lower(); } else if (!keepPainting) this.sign.hidden = true;
@@ -794,6 +827,7 @@ export class UI {
     flag(this.root, 'keys', true);
     if (cmd === 'back') return this._back();
     if (cmd === 'moves') return this._moves();
+    if (cmd === 'turnleft' || cmd === 'turnright') return this.screen === 'fitting' ? this.fn('turn', cmd === 'turnleft' ? -0.5 : 0.5) : undefined;
     if (cmd === 'start') return this.aside ? this._return() : [...this.open.querySelectorAll('.finger')].find((b) => b.getClientRects().length)?.click(); // the yellow one, wherever the ring is
     if (cmd === 'confirm') return (at || this.first)?.click();
     if (!at) return this.first?.focus();
@@ -815,6 +849,8 @@ export class UI {
       const cost = along + off * 4 + Math.abs(across ? cy - y : cx - x) * 0.05;
       if (cost < least) { least = cost; best = el; }
     }
+    const tabs = best?.getAttribute('role') === 'tab' && best.parentNode; // tabs open as the ring comes by; and coming up to them, it goes to the open one
+    if (tabs) { if (at.parentNode === tabs) best.click(); else best = tabs.querySelector('[aria-selected="true"]') || best; }
     if (best) { best.focus({ preventScroll: false }); this.sound('hover'); }
   }
   _more() { flag(this.tricks, 'more', this._scrolls(this.tricks, 1) || this._scrolls(this.tally, 1)); }
@@ -822,6 +858,7 @@ export class UI {
 
   _back() {
     if (this.aside) return this._return();
+    if (this.screen === 'fitting') return this.closet.leave();
     if (this.screen === 'pause') { this.sound('back'); this.fn('resume'); }
     if (this.screen === 'brief') { this.sound('back'); this.fn('quit'); }
     if (this.screen === 'results') { this.sound('back'); this.fn('quit', 'results'); }
@@ -846,12 +883,13 @@ export class UI {
     this.room = (w - (form === 'tall' ? 24 : 44)) / u; this.unit = u;
     this.root.dataset.form = form;
     flag(this.root, 'narrow', w < 820);
-    for (const [el, size] of [[this.root, u], [this.sign, menu], [this.resultsEl, sums]]) el.style.setProperty('--u', `${size.toFixed(4)}px`);
+    for (const [el, size] of [[this.root, u], [this.sign, menu], [this.resultsEl, sums], [this.closet.el, menu]]) el.style.setProperty('--u', `${size.toFixed(4)}px`);
     // On ultrawide screens the ride's signs come in from the far edges, to stay in sight.
     const inset = Math.max(0, Math.round((w - h * 2) / 2));
     this.root.style.setProperty('--in', `${inset}px`);
     this.rideHud.hands.place(form, u, (w - 2 * (inset + { wide: 28 * u, pane: 22, tall: 12, short: 14 }[form])) / u);
     if (this._later) { for (const f of this._later) f(); this._later = null; } else this.letters.repaint();
+    if (this.screen === 'fitting') this.closet.letter();
     this._settle();
     this._more();
     this.thumbs.place();
@@ -866,6 +904,7 @@ export class UI {
     this.rideHud?.coach.reword(); this.rideHud?.lesson.reword();
     this.rideHud?.hands.label();
     if (this.aside === 'moves') this.book.reword();
+    if (this.screen === 'fitting') this.closet.say();
   }
 }
 
@@ -909,7 +948,7 @@ class Ride {
     on('trick', this.trick); on('land', this.land); on('near', this.near); on('bear', this.bear); on('zone', this.zone);
     on('combo', this.comboUp); on('bank', this.bank); on('comboLost', this.lost); on('crash', this.crash);
     on('boostReady', this.boostReady); on('respawn', this.respawn); on('finish', this.finish); on('pop', this.pop);
-    on('progress', this.progress); on('goal', this.goal); on('gate', (e) => this.gate(e, true)); on('gateMiss', (e) => this.gate(e, false)); on('lesson', (e) => this.lesson.hear(e));
+    on('progress', this.progress); on('goal', this.goal); on('prize', this.prize); on('gate', (e) => this.gate(e, true)); on('gateMiss', (e) => this.gate(e, false)); on('lesson', (e) => this.lesson.hear(e));
     this.reset();
   }
 
@@ -999,6 +1038,13 @@ class Ride {
     const el = h('div', done === of ? 'board cheer yellow' : 'board cheer', picture(medalDisc(medalFor(done))), h('div', '', h('div', 'let', text), h('p', '', done === of ? 'All goals reached. That is gold!' : `Goal reached, ${done} of ${of}`)));
     this.cheers.append(el); this.cheering.push({ el, age: 0 });
     if (this.cheering.length > 2) this.cheering.shift().el.remove();
+    slam(el, 0, 1.1, 1); this.glint(el, 0);
+  }
+
+  prize({ row, id, name }) {
+    if (this.finale) return; // won at the line: the results say so in a moment, and here it would lie across the time
+    const el = h('div', 'board cheer yellow', picture(pictureOf(row, id, this.ui.settings.gear)), h('div', '', h('div', 'let', name), h('p', '', 'New in your wardrobe')));
+    this.cheers.append(el); this.cheering.push({ el, age: 0 }); if (this.cheering.length > 2) this.cheering.shift().el.remove();
     slam(el, 0, 1.1, 1); this.glint(el, 0);
   }
 
@@ -1572,7 +1618,8 @@ class Thumbs {
     this.picks = [['tail', 'Tail'], ['indy', 'Indy'], ['mute', 'Mute'], ['melon', 'Melon']].map(([id, name]) => h('span', '', { 'data-grab': id }, name));
     this.grabs = h('div', 'grabs', ...this.picks);
     this.el = h('div', 'touch', { hidden: true }, this.stick, this.pads.grab, this.pads.boost, this.pads.jump, this.grabs,
-      h('button', 'halt', { type: 'button', 'aria-label': 'Pause' }), h('button', 'tuner', { type: 'button', 'aria-label': 'Next radio station' }, radioMark()));
+      h('button', 'halt', { type: 'button', 'aria-label': 'Pause' }), h('button', 'tuner', { type: 'button', 'aria-label': 'Next radio station' }, radioMark()),
+      h('button', 'hail', { type: 'button', 'aria-label': 'Wave' }, picture('<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.6 21.5C6.4 19.4 4 17 3 15c-.6-1.3 1-2.3 2-1.300l2.2 2V7.300c0-1.7 2.500-1.7 2.5 0V5.400c0-1.7 2.500-1.7 2.5 0v1.500c0-1.7 2.500-1.7 2.5 0v1.900c0-1.6 2.400-1.6 2.4 0V15c0 3-1 4.700-2 6.500zM19.5 2.500l2-1 .8 1.600-2 1zM1.5 5.500l2-1.2 1 1.500-2 1.200z"/></svg>')));
     const on = (type, fn) => this.el.addEventListener(type, fn, { passive: false });
     on('pointerdown', (e) => this.down(e));
     on('pointermove', (e) => this.move(e));
@@ -1619,6 +1666,7 @@ class Thumbs {
   down(e) {
     e.preventDefault();
     if (e.target.closest('.halt')) return this.ui.input.setTouch(this.state, 'pause');
+    if (e.target.closest('.hail')) return this.ui.input.setTouch(this.state, 'wave');
     if (e.target.closest('.tuner')) return this.ui.input.setTouch(this.state, 'radio');
     const kind = this.aim(e.clientX, e.clientY) || (e.clientX < this.ui.width * 0.5 ? 'stick' : null);
     if (!kind || [...this.holds.values()].includes(kind)) return;

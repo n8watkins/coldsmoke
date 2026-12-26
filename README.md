@@ -27,10 +27,14 @@ Ten runs, and all of them are open from the start. Each has three goals: reach o
 | **Free Ride** | A new mountain every time | Every seed is a different mountain with its own name, at first light, on a bluebird day or under the northern lights |
 
 Spin, flip, grab and slide rails to build a combo. Ride through gates and pass close to trees to stretch it. Land it to bank the points;
-crash and they are gone. The biggest jump of every run is played back at the end. There are four outfits to do all this in.
+crash and they are gone. The biggest jump of every run is played back at the end.
 
 Do it on a snowboard or on skis. **Ride**, in the settings, changes them whenever you like, even in the middle of a run. The mountain, the keys and the
 points stay the same. The body, the poles, the tracks, the sound and the names of the tricks are a skier's.
+
+**Wardrobe**, on the title, dresses your rider: colours for jacket, trousers, helmet, gloves and lens, the picture on the board or the skis, something for
+the head and the back, the colour of the snow you throw, and how you celebrate at the finish and after a big landing. Most of it is yours from the
+start. Twenty-one things have to be won, and each says how: finish a run without a crash, hop over a bear, sit in the snow under the northern lights.
 
 The snow tells you where you are. In the gully a hard turn throws a wave of powder over your head. The couloir cracks off in plates and slides down
 beside you. In the trees the branches drop their load as you pass. The low runs skitter with splinters of ice, the pipe glitters under its lamps, the wind
@@ -60,6 +64,7 @@ you dare, and keep away from the cubs. If you sit down for long enough, one may 
 | Boost; in the air, press it again to stretch out | Shift | RT |
 | Camera, reset, pause | Q, R, Esc | LB, Back, Start |
 | How to do every move | H | |
+| Wave | G | L3 |
 | Next radio station | T | R3 |
 | Sound on or off | M | |
 

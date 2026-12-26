@@ -222,7 +222,8 @@ export function simplify({ pos, nrm, idx }, tol, maxEdge, passes = 5) {
 // own silhouette curve, then folds are cut where cloth really buckles (elbows, waist, knees, over the boots).
 const { sin, cos, exp, atan2, PI } = Math;
 const N = new Noise(77);
-export const PART = { jacket: 0, cuff: 1, collar: 2, hood: 3, pants: 4, boot: 5, mitt: 6, helmet: 7, pads: 8, gaiter: 9, pack: 10, strap: 11, frame: 12, band: 13, lens: 14, plate: 15, buckle: 16, top: 17, base: 18, edge: 19 };
+export const PART = { jacket: 0, cuff: 1, collar: 2, hood: 3, pants: 4, boot: 5, mitt: 6, helmet: 7, pads: 8, gaiter: 9, pack: 10, strap: 11, frame: 12, band: 13, lens: 14, plate: 15, buckle: 16, top: 17, base: 18, edge: 19,
+  lamp: 20, knit: 21, fluff: 22, wool: 23, cape: 24, tape: 25, torch: 26, bead: 27, pole: 28 }; // from here on: the lamp on the helmet, and what is put on over it all, see clothes.js
 
 const gauss = (x, c, w) => { const t = (x - c) / w; return t * t > 9 ? 0 : exp(-t * t); };
 // Cloth pushed together makes round rolls with tight valleys. Zero mean, so silhouettes keep their size.

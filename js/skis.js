@@ -7,7 +7,7 @@ import { SKI, POLE } from './skipose.js';
 import { norm, add, sub, mul, dot, cross, qaxis, qrot } from './math.js';
 
 const { PART, sstep, smax, smin } = S, { sin, cos, abs, min, max, sqrt, PI } = Math;
-export const POLE_PART = 20; // on from the parts in sdf.js
+export const POLE_PART = PART.pole;
 const BX = J.ankle[0], TIP = SKI.half, POLES = [BONES.length, BONES.length + 1];
 
 // ---- the boot, left foot -------------------------------------------------------------------------------
@@ -126,20 +126,43 @@ export function poles(b, w, few = 0) {
 // ---- artwork ------------------------------------------------------------------------------------------------------
 // The two topsheets together are the poster that the boarder has on one: half on each ski. Drawn upright, nose at the top, `W` across both.
 export function signs(c, o, { letter, badge, wordWidth }, W, L) {
-  const [c0, , , , c4] = o.board, ink = o.cut === 2 ? o.ink : c4;
-  c.fillStyle = c.strokeStyle = ink; const s = 520 / wordWidth('COLDSMOKE');
+  const cut = o.deck ?? o.cut, at = signInks(o), long = cut === 2 ? 170 : cut === 5 ? 420 : 520, foot = cut === 2 ? 60 : 120, s = long / wordWidth('COLDSMOKE'); // the slab of type has room for a small one at the very end, and the northern lights have a white summit further up
   for (const k of [0, 1]) { // up the tail on the outside of each ski, a badge under the tip
-    c.save(); c.translate(k ? W - 78 : 78, k ? L - 640 : L - 120); c.rotate(k ? PI / 2 : -PI / 2); letter(c, 'COLDSMOKE', 0, -s * 0.72, s, 1.35); c.restore();
-    c.fillStyle = o.cut === 2 ? o.ink : c0; badge(c, W * (k ? 0.75 : 0.25) - 34, 172, 68); c.fillStyle = ink;
+    const bx = W * (k ? 0.75 : 0.25); let x = cut === 2 ? 100 : 78; if (k) x = W - x;
+    c.save(); c.translate(x, k ? L - long - foot : L - foot); c.rotate(k ? PI / 2 : -PI / 2); put(c, at.tail, 9, () => letter(c, 'COLDSMOKE', 0, -s * 0.72, s, 1.35)); c.restore();
+    put(c, at.tip, 9, () => badge(c, bx - 34, 172, 68));
   }
 }
+// What lies under the lettering at the tail and under the badge at the tip, picture by picture, as paintArt puts it there; and what can be read on it.
+const DEEP = '#05070f', UNDER = [
+  ([c0, c1, , c3], ink) => [[c3, ink], [c0, c0, c1]], ([, , , c3]) => [[c3], [c3]], ([c0]) => [[c0], [c0]], ([, , , c3]) => [[c3], [c3]],
+  ([c0, c1, c2, c3]) => [[c3, c2], [c0, c1]], ([, , , c3]) => [[c3, DEEP], [DEEP]], ([, c1, c2, c3], ink) => [[ink, c3, c2, c1], [ink]], ([c0, c1]) => [[c0, c1], [c0, c1]],
+];
+export function signInks(o) {
+  const cut = o.deck ?? o.cut, dark = cut === 2 || cut === 7, c4 = o.board[4], [tail, tip] = UNDER[cut](o.board, o.ink), pick = (own, under) => legible([own, ...o.board, o.ink], under);
+  return { tail: pick(dark ? o.ink : c4, tail), tip: pick(dark ? o.ink : cut === 4 ? c4 : o.board[0], tip) };
+}
 export function bases(c, o, { letter, wordWidth }, W, L) { // seen from below, nose to the right
-  const [c0, c1, c2, c3, c4] = o.board, [bg, fg, flash] = [[c1, c4, o.ink], [c1, o.ink, c0], [c0, o.ink, c1], [c2, c0, c3]][o.cut], H = W / 2, big = 900 / wordWidth('COLDSMOKE');
+  const [c0, c1, c2, c3, c4] = o.board, cut = o.deck ?? o.cut, H = W / 2;
+  const [bg, fg, flash] = [[c1, c4, o.ink], [c1, o.ink, c0], [c0, o.ink, c1], [c2, c0, c3], [c1, o.ink, c0], [o.ink, c0, c2], [c3, c0, c1], [c0, o.ink, c2]][cut], big = 900 / wordWidth('COLDSMOKE');
   for (const k of [0, 1]) {
     c.fillStyle = k ? flash : bg; c.fillRect(0, k * H, L, H); c.fillStyle = k ? bg : flash;
     for (const x of [150, 260, 340]) for (const m of [0, 1]) { const q = (v) => (m ? L - v : v), w = 60 - (x - 150) * 0.2; c.beginPath(); c.moveTo(q(x + 80), k * H); c.lineTo(q(x + w + 80), k * H); c.lineTo(q(x + w), (k + 1) * H); c.lineTo(q(x), (k + 1) * H); c.fill(); }
-    c.fillStyle = c.strokeStyle = k ? (o.cut === 1 ? c3 : c4) : fg; letter(c, 'COLDSMOKE', (L - 900) / 2, k * H + (H - big * 1.35) / 2, big, 1.35, 0.10);
+    c.fillStyle = c.strokeStyle = legible([k ? (cut === 1 || cut === 4 ? c3 : c4) : fg, ...o.board, o.ink], [k ? flash : bg]).ink; letter(c, 'COLDSMOKE', (L - 900) / 2, k * H + (H - big * 1.35) / 2, big, 1.35, 0.10);
   }
+}
+// Which colour can be read on what lies there. The first of them is the one that was meant, and stays if it will do. Where nothing will,
+// on a picture that is light here and dark there, the best of them gets a line round it.
+export const bright = (hex) => { const [r, g, b] = [1, 3, 5].map((i) => { const v = parseInt(hex.slice(i, i + 2), 16) / 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+export const contrast = (a, b) => (max(a, b) + 0.05) / (min(a, b) + 0.05);
+export function legible(inks, under) {
+  const ground = under.map(bright), worst = (ink) => { const v = bright(ink); return Math.min(...ground.map((g) => contrast(v, g))); };
+  let ink = inks[0], at = worst(ink); if (at < 2.6) for (const i of inks) { const w = worst(i); if (w > at) { ink = i; at = w; } }
+  const v = bright(ink), line = at < 2.6 ? inks.reduce((a, b) => (contrast(bright(b), v) > contrast(bright(a), v) ? b : a)) : null; return { ink, line, at };
+}
+function put(c, { ink, line }, width, draw) { // letter() strokes some of its signs, so the line round them is the same thing drawn all round
+  if (line) { c.fillStyle = c.strokeStyle = line; for (let i = 0; i < 12; i++) { c.save(); c.translate(cos(i * PI / 6) * width * 0.6, sin(i * PI / 6) * width * 0.6); draw(); c.restore(); } }
+  c.fillStyle = c.strokeStyle = ink; draw();
 }
 
 // ---- shader ----------------------------------------------------------------------------------------------------------

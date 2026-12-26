@@ -5,6 +5,7 @@ import * as S from './sdf.js';
 import { Pose, B, BONES, STANCE, BOARD } from './pose.js';
 import { SkiPose, SKI_BONES } from './skipose.js';
 import * as Ski from './skis.js';
+import { sew, HIDE, DRAPE, CLOTHES_GLSL } from './clothes.js';
 import { norm, add, sub, mul, mad, dot, cross, len, mix3, reject, qaxis, qrot, rng, sat, damp } from './math.js';
 
 const { PART, sstep } = S;
@@ -183,18 +184,24 @@ function goggles(b, few = false) { // few: for a body seen from further off, as 
   }
   b.sheet(ring, PART.frame, weigh.head, { closeI: true, flip: true });
   if (few) return;
-  // Strap: off the outriggers and around the shell.
+  strapOver(b, S.helmet, PART.band);
+  headlamp(b, [0, 1.7435, 0.1065], -0.52, PART.lamp); // let into the brow of the shell
+}
+// Strap: off the outriggers and around whatever is on the head.
+function strapOver(b, field, part) {
   const path = []; for (let i = 0; i <= 16; i++) { const a = (0.82 + (2 * PI - 1.64) * (i / 16)); path.push([sin(a) * 0.128, 1.640 + 0.006 * cos(a), cos(a) * 0.142 - 0.004]); }
   path[0] = [0.096, 1.641, 0.094]; path[16] = [-0.096, 1.641, 0.094];
   const edge = (u) => sstep(0.0, 0.10, min(u, 1 - u));
-  b.sheet(webbing(path, (u) => 0.036 + 0.006 * edge(u), 0.0028, S.helmet, { n: 40, lift: 0.0015, free: (u) => sstep(0.03, 0.085, min(u, 1 - u)) }), PART.band, weigh.head, { uv: (i, j) => [i / 39, j / 6] });
-  // Headlamp let into the brow of the shell. u above 1.5 marks the glass.
-  const N = 14, lamp = [], tilt = qaxis([1, 0, 0], -0.52), at = [0, 1.7435, 0.1065];
+  b.sheet(webbing(path, (u) => 0.036 + 0.006 * edge(u), 0.0028, field, { n: 40, lift: 0.0015, free: (u) => sstep(0.03, 0.085, min(u, 1 - u)) }), part, weigh.head, { uv: (i, j) => [i / 39, j / 6] });
+}
+// u above 1.5 marks the glass.
+function headlamp(b, at, tip, part) {
+  const N = 14, lamp = [], tilt = qaxis([1, 0, 0], tip);
   for (let i = 0; i < N; i++) {
     const a = (i / N) * 2 * PI, x = Math.sign(cos(a)) * abs(cos(a)) ** 0.6, y = Math.sign(sin(a)) * abs(sin(a)) ** 0.6;
     lamp.push([[1.0, -0.008], [1.0, 0.007], [0.90, 0.0115], [0.76, 0.0115], [0.72, 0.0085], [0.72, 0.0085], [0.45, 0.0105], [0, 0.0115]].map(([k, h]) => add(at, qrot(tilt, [x * k * 0.0265, y * k * 0.0145, h]))));
   }
-  b.sheet(lamp, PART.frame, weigh.head, { closeI: true, uv: (i, j) => [j > 4 ? 2 : 0, j / 7] });
+  b.sheet(lamp, part, weigh.head, { closeI: true, uv: (i, j) => [j > 4 ? 2 : 0, j / 7] });
 }
 
 // ---- board and bindings, in board space ----------------------------------------------------------------------
@@ -321,7 +328,7 @@ const linear = (hex) => [1, 3, 5].map((i) => { const c = parseInt(hex.slice(i, i
 
 // ---- artwork --------------------------------------------------------------------------------------------
 // One sheet holds both sides of the board and the logos. Letters are drawn here so no font has to load first.
-const ART = { w: 2048, h: 1024, long: 2048, wide: 400, base: 408, word: [8, 824, 1500, 132], mark: [1536, 822, 196, 196] };
+export const ART = { w: 2048, h: 1024, long: 2048, wide: 400, base: 408, word: [8, 824, 1500, 132], mark: [1536, 822, 196, 196] };
 // Glyph outlines in units of cap width, `h` tall: a wide, heavy grotesque. `s` strokes, `f` fills.
 const GLYPHS = {
   C: [1.14, 's', (h) => `M1.14 .135H.46Q.135 .135 .135 .46V${h - 0.46}Q.135 ${h - 0.135} .46 ${h - 0.135}H1.14`],
@@ -352,27 +359,59 @@ function ridge(c, r, y, rough, step, from, to) { // a jagged skyline from left t
   let h = 0; for (let x = from; x <= to; x += step) { h = h * 0.62 + (r() - 0.5) * rough; c.lineTo(x, y + h); c.lineTo(x + step * (0.35 + 0.3 * r()), y + h * 0.45 - rough * 0.55 * r()); }
   c.lineTo(to, 4000); c.closePath(); c.fill();
 }
-function paintArt(canvas, o, skis = false) {
-  const c = canvas.getContext('2d'), k = canvas.width / ART.w, W = ART.wide, L = ART.long, [c0, c1, c2, c3, c4] = o.board, r = rng(9 + o.cut);
+// The four pictures that have to be won, drawn upright like the others.
+function wonArt(c, o, cut, W, L, r) {
+  const [c0, c1, c2, c3, c4] = o.board, X = W / 2, disc = (x, y, a, b = a) => { c.beginPath(); c.ellipse(x, y, a, b, 0, 0, 7); c.fill(); };
+  if (cut === 4) { // a big bear in front of the sun
+    c.fillStyle = c1; c.fillRect(0, 0, W, L); c.fillStyle = c0; for (let i = 0; i < 24; i++) { const a = (i / 24) * 2 * PI; c.beginPath(); c.moveTo(X, 700); c.lineTo(X + cos(a) * 1600, 700 + sin(a) * 1600); c.lineTo(X + cos(a + 0.13) * 1600, 700 + sin(a + 0.13) * 1600); c.fill(); }
+    c.fillStyle = c4; disc(X, 690, 192); c.fillStyle = o.ink;
+    disc(X - 104, 560, 52); disc(X + 104, 560, 52); disc(X, 700, 150, 158); // head, then shoulders in rough fur, down to the tail of the board
+    c.beginPath(); c.moveTo(X - 110, 780); for (let i = 0; i <= 26; i++) { const t = i / 26, w = 110 + 130 * Math.min(1, t * 3); c.lineTo(X - w - 16 * (i % 2), 800 + t * 1300); } for (let i = 26; i >= 0; i--) { const t = i / 26, w = 110 + 130 * Math.min(1, t * 3); c.lineTo(X + w + 16 * (i % 2), 800 + t * 1300); } c.fill();
+    c.fillStyle = c2; disc(X - 104, 562, 27); disc(X + 104, 562, 27); c.fillStyle = c4; disc(X, 762, 74, 62); c.fillStyle = o.ink; disc(X, 730, 34, 23); c.fillRect(X - 4, 745, 8, 36); c.lineWidth = 8; c.strokeStyle = o.ink; c.beginPath(); c.arc(X - 24, 780, 24, 0.1, PI - 0.3); c.moveTo(X + 48, 780); c.arc(X + 24, 780, 24, 0.1, PI - 0.3); c.stroke();
+    c.fillStyle = c4; disc(X - 62, 664, 15); disc(X + 62, 664, 15); c.fillStyle = o.ink; disc(X - 60, 667, 9); disc(X + 60, 667, 9);
+    c.fillStyle = c2; ridge(c, r, 1330, 190, 58, -40, W + 60); c.fillStyle = c3; ridge(c, r, 1520, 200, 66, -40, W + 60);
+  } else if (cut === 5) { // northern lights over a tent
+    const g = c.createLinearGradient(0, 0, 0, L); g.addColorStop(0, '#05070f'); g.addColorStop(0.7, o.ink); g.addColorStop(1, c3); c.fillStyle = g; c.fillRect(0, 0, W, L);
+    c.fillStyle = c4; for (let i = 0; i < 90; i++) { c.globalAlpha = 0.3 + 0.7 * r(); disc(r() * W, r() * 1500, 1 + 3.2 * r() * r()); } c.globalAlpha = 1; c.globalCompositeOperation = 'lighter';
+    [[c0, 260, 1], [c2, 470, 2.4], [c1, 660, 4.1]].forEach(([col, y, p], k) => { for (let x = -4; x < W + 4; x += 5) { const top = y + 150 * sin(x * 0.013 + p) + 60 * sin(x * 0.031 + p * 2), tall = 330 + 210 * sin(x * 0.021 + p * 3) + 60 * r(), f = c.createLinearGradient(0, top - tall * 0.25, 0, top + tall); f.addColorStop(0, col + '00'); f.addColorStop(0.24, col + (k ? 'a0' : 'd0')); f.addColorStop(1, col + '00'); c.fillStyle = f; c.fillRect(x, top - tall * 0.25, 6, tall * 1.25); } });
+    c.globalCompositeOperation = 'source-over'; c.fillStyle = c3; ridge(c, r, 1380, 230, 60, -40, W + 60); c.fillStyle = '#05070f'; ridge(c, r, 1600, 150, 52, -40, W + 60);
+    c.fillStyle = c4; c.beginPath(); c.moveTo(X + 30, 1500); c.lineTo(X + 108, 1636); c.lineTo(X - 48, 1636); c.fill(); c.fillStyle = c1; c.beginPath(); c.moveTo(X + 30, 1540); c.lineTo(X + 56, 1636); c.lineTo(X + 4, 1636); c.fill();
+  } else if (cut === 6) { // a comet that has the whole length of the board to itself
+    c.fillStyle = o.ink; c.fillRect(0, 0, W, L); c.fillStyle = c4; for (let i = 0; i < 60; i++) disc(r() * W, r() * L, 1.5 + 3 * r() * r());
+    [[c3, 176], [c2, 132], [c1, 88], [c0, 46], [c4, 16]].forEach(([col, w], i) => { c.fillStyle = col; c.beginPath(); c.moveTo(X - w, 420); c.bezierCurveTo(X - w, 1000, X - 150 + i * 26, 1400, X - 210 + i * 46, L); c.lineTo(X + 120 - i * 14, L); c.bezierCurveTo(X + 150 - i * 20, 1400, X + w, 1000, X + w, 420); c.fill(); disc(X, 420, w); });
+    c.fillStyle = c4; disc(X, 420, 74); c.fillStyle = c0; disc(X, 420, 50); c.fillStyle = c4; disc(X - 14, 404, 20);
+    c.strokeStyle = c1; c.lineWidth = 6; for (const a of [226, 262]) { c.beginPath(); c.arc(X, 420, a, PI * 1.08, PI * 1.92); c.stroke(); }
+  } else { // planks, with a mountain let into them
+    [c0, c1, c0, c1].forEach((col, i) => { c.fillStyle = col; c.fillRect(i * W / 4, 0, W / 4 + 1, L); c.save(); c.beginPath(); c.rect(i * W / 4, 0, W / 4, L); c.clip(); c.strokeStyle = o.ink; c.lineWidth = 2.5; const kx = (i + 0.3 + 0.4 * r()) * W / 4, ky = 300 + r() * 1300;
+      for (let n = -9; n < 14; n++) { c.globalAlpha = 0.16 + 0.16 * r(); c.beginPath(); for (let y = 0; y <= L; y += 32) { const near = Math.exp(-(((y - ky) / 120) ** 2)), x = i * W / 4 + n * 11 + 7 * sin(y * 0.004 + i * 2 + n * 0.2); c.lineTo(x + near * 34 * Math.sign(x - kx), y); } c.stroke(); } c.globalAlpha = 0.5; c.fillStyle = o.ink; disc(kx, ky, 9, 22); c.restore(); });
+    c.globalAlpha = 0.6; c.fillStyle = o.ink; for (let i = 1; i < 4; i++) c.fillRect(i * W / 4 - 2, 0, 4, L); c.globalAlpha = 1;
+    c.fillStyle = c4; disc(X, 560, 118); c.fillStyle = c2; c.beginPath(); c.moveTo(0, 1180); c.lineTo(X - 60, 620); c.lineTo(X + 34, 800); c.lineTo(X + 96, 700); c.lineTo(W, 1180); c.fill(); c.fillStyle = c4; c.beginPath(); c.moveTo(X - 60, 620); c.lineTo(X - 116, 773); c.lineTo(X - 76, 742); c.lineTo(X - 44, 800); c.lineTo(X - 14, 730); c.lineTo(X + 4, 742); c.fill();
+    c.fillStyle = c3; for (let i = 0; i < 7; i++) { const x = 10 + i * 64, y = 1180 - 60 * (i % 2); for (let k = 0; k < 3; k++) { c.beginPath(); c.moveTo(x, y - 170 + k * 52); c.lineTo(x + 44, y - 60 + k * 50); c.lineTo(x - 44, y - 60 + k * 50); c.fill(); } } c.fillRect(0, 1180, W, 26);
+  }
+}
+export function paintArt(canvas, o, skis = false) {
+  const cut = o.deck ?? o.cut; // the picture; by itself a jacket brings its own
+  const c = canvas.getContext('2d'), k = canvas.width / ART.w, W = ART.wide, L = ART.long, [c0, c1, c2, c3, c4] = o.board, r = rng(9 + cut);
   c.setTransform(k, 0, 0, k, 0, 0); c.clearRect(0, 0, ART.w, ART.h);
   // Topsheet, drawn upright with the nose at the top: from behind the rider it reads as a poster.
   c.save(); c.beginPath(); c.rect(0, 0, L, W); c.clip(); c.transform(0, 1, -1, 0, L, 0);
   const sky = c.createLinearGradient(0, 0, 0, L);
-  if (o.cut === 0) { // sunrise behind five ranges
+  if (cut === 0) { // sunrise behind five ranges
     sky.addColorStop(0, c0); sky.addColorStop(0.30, c1); sky.addColorStop(0.62, c2); c.fillStyle = sky; c.fillRect(0, 0, W, L);
     c.fillStyle = c4; c.beginPath(); c.arc(W * 0.5, 470, 132, 0, 7); c.fill();
     c.globalAlpha = 0.35; for (let i = 0; i < 9; i++) c.fillRect(0, 640 + i * i * 9, W, 5 + i); c.globalAlpha = 1;
     [[c1, 560, 150], [c2, 800, 190], ['#5d2050', 1040, 210], [c3, 1290, 230], [o.ink, 1560, 230]].forEach(([f, y, a], i) => { c.fillStyle = f; ridge(c, r, y, a, 58 + i * 9, -40, W + 60); });
-  } else if (o.cut === 1) { // contour map with a route up it
+  } else if (cut === 1) { // contour map with a route up it
     c.fillStyle = c3; c.fillRect(0, 0, W, L); c.lineWidth = 7; c.strokeStyle = c1;
     for (let i = 1; i < 26; i++) { c.globalAlpha = i % 5 ? 0.55 : 1; c.beginPath(); for (let a = 0; a <= 90; a++) { const t = (a / 90) * 2 * PI, q = i * 46 * (1 + 0.16 * sin(t * 3 + 1 + i * 0.05) + 0.09 * sin(t * 5 + i * 0.12)); c.lineTo(W * 0.42 + cos(t) * q * 0.62, 640 + sin(t) * q); } c.stroke(); }
     c.globalAlpha = 1; c.fillStyle = c2; c.beginPath(); c.arc(W * 0.42, 640, 30, 0, 7); c.fill();
     c.strokeStyle = c0; c.lineWidth = 12; c.setLineDash([34, 24]); c.beginPath(); c.moveTo(W * 0.42, 640); c.bezierCurveTo(W * 1.0, 980, W * 0.0, 1300, W * 0.62, L); c.stroke(); c.setLineDash([]);
-  } else if (o.cut === 2) { // one huge slab of type
+  } else if (cut === 2) { // one huge slab of type
     c.fillStyle = c3; c.fillRect(0, 0, W, L); c.fillStyle = c0; c.fillRect(0, 0, W, 330); c.fillRect(0, L - 420, W, 420);
     c.fillStyle = o.ink; for (let i = -3; i < 12; i++) { c.beginPath(); c.moveTo(i * 74, L - 330); c.lineTo(i * 74 + 40, L - 330); c.lineTo(i * 74 - 50, L - 240); c.lineTo(i * 74 - 90, L - 240); c.fill(); }
     c.save(); c.translate(W - 34, 366); c.rotate(PI / 2); c.fillStyle = c.strokeStyle = c1; letter(c, 'COLD', 0, 0, 262, 1.27); c.restore();
-  } else { // surf-shop stripes over a grid
+  } else if (cut > 3) wonArt(c, o, cut, W, L, r);
+  else { // surf-shop stripes over a grid
     c.fillStyle = c3; c.fillRect(0, 0, W, L); c.strokeStyle = c4; c.lineWidth = 4; c.globalAlpha = 0.8;
     for (let i = 0; i <= 8; i++) { c.beginPath(); c.moveTo(i * 50, 1250); c.lineTo((i - 4) * 160 + 200, L); c.stroke(); } for (let i = 0; i < 12; i++) { const y = 1250 + 6 * i * i + 14 * i; c.beginPath(); c.moveTo(0, y); c.lineTo(W, y); c.stroke(); } c.globalAlpha = 1;
     const g = c.createLinearGradient(0, 350, 0, 850); g.addColorStop(0, c0); g.addColorStop(0.5, c1); g.addColorStop(1, c2); c.fillStyle = g; c.beginPath(); c.arc(W / 2, 640, 180, 0, 7); c.fill();
@@ -380,13 +419,13 @@ function paintArt(canvas, o, skis = false) {
     c.fillStyle = o.ink; ridge(c, r, 960, 260, 66, -40, W + 60); c.fillStyle = c2; c.fillRect(0, 1240, W, 14);
   }
   if (skis) Ski.signs(c, o, { letter, badge, wordWidth }, W, L);
-  else { c.fillStyle = c.strokeStyle = o.cut === 2 ? o.ink : c4; const small = 176 / wordWidth('COLDSMOKE'); letter(c, 'COLDSMOKE', W / 2 - 88, L - 150, small, 1.3); badge(c, W / 2 - 34, L - 240, 68); }
+  else { c.fillStyle = c.strokeStyle = cut === 2 || cut === 7 ? o.ink : c4; const small = 176 / wordWidth('COLDSMOKE'); letter(c, 'COLDSMOKE', W / 2 - 88, L - 150, small, 1.3); badge(c, W / 2 - 34, L - 240, 68); }
   c.restore();
 
   // Base: the wordmark, as large as it goes.
   c.save(); c.translate(0, ART.base); c.beginPath(); c.rect(0, 0, L, W); c.clip();
   if (skis) Ski.bases(c, o, { letter, wordWidth }, W, L); else {
-  const [bg, fg, flash] = [[c1, c4, o.ink], [c1, o.ink, c0], [c0, o.ink, c1], [c2, c0, c3]][o.cut];
+  const [bg, fg, flash] = [[c1, c4, o.ink], [c1, o.ink, c0], [c0, o.ink, c1], [c2, c0, c3], [c1, o.ink, c0], [o.ink, c0, c2], [c3, c0, c1], [c0, o.ink, c2]][cut];
   c.fillStyle = bg; c.fillRect(0, 0, L, W); c.fillStyle = flash;
   for (const [x, w] of [[-70, 150], [118, 54], [204, 20]]) for (const m of [0, 1]) { const q = (v) => (m ? L - v : v); c.beginPath(); c.moveTo(q(x + 160), 0); c.lineTo(q(x + w + 160), 0); c.lineTo(q(x + w), W); c.lineTo(q(x), W); c.fill(); }
   const big = 1500 / wordWidth('COLDSMOKE'); c.fillStyle = c.strokeStyle = fg; letter(c, 'COLDSMOKE', 262, (W - big * 1.95) / 2, big, 1.95, 0.10);
@@ -401,6 +440,7 @@ function paintArt(canvas, o, skis = false) {
 
 // ---- shaders ----------------------------------------------------------------------------------------------------
 const f = (x) => x.toFixed(5), v3 = (v) => `vec3(${v.map(f)})`;
+const CLOSE = 1.7; // metres from the lens at which somebody else begins to dissolve, so that they never fill the picture
 const FLEX0 = 0.35, FLEXL = BOARD.half - FLEX0;
 const VS = FRAME_GLSL + `
 layout(location=0) in vec3 aPos; layout(location=1) in vec3 aNrm; layout(location=2) in uvec4 aBone; layout(location=3) in vec4 aWt; layout(location=4) in uvec4 aInfo; layout(location=5) in vec2 aUV;
@@ -409,7 +449,7 @@ uniform vec4 uBones[${SKI_BONES.length * 3}], uSki;
 #else
 uniform vec4 uBones[${BONES.length * 3}];
 #endif
-uniform vec3 uOrg; uniform vec4 uFlex, uWind;
+uniform vec3 uOrg; uniform vec4 uFlex, uWind; uniform int uHide; uniform float uPuff;
 #ifdef SHADOW
 uniform mat4 uVP;
 #else
@@ -417,6 +457,7 @@ out vec3 vQ, vN, vB, vNB; out vec4 vX; out float vLoose; flat out int vPart;
 #endif
 void main(){
   ivec4 b = ivec4(aBone)*3; int part = int(aInfo.x);
+  if ((uHide>>part&1) != 0) { gl_Position = vec4(0.0,0.0,2.0,1.0); return; } // something else is worn there
   vec4 r0 = uBones[b.x]*aWt.x + uBones[b.y]*aWt.y + uBones[b.z]*aWt.z + uBones[b.w]*aWt.w;
   vec4 r1 = uBones[b.x+1]*aWt.x + uBones[b.y+1]*aWt.y + uBones[b.z+1]*aWt.z + uBones[b.w+1]*aWt.w;
   vec4 r2 = uBones[b.x+2]*aWt.x + uBones[b.y+2]*aWt.y + uBones[b.z+2]*aWt.z + uBones[b.w+2]*aWt.w;
@@ -425,18 +466,20 @@ void main(){
 ${Ski.SKI_VS}
 #else
   // The board bends beyond the bindings: nose and tail each follow their own curve.
-  if (part >= ${PART.top}) {
+  if (part >= ${PART.top} && part <= ${PART.edge}) {
     float a = max(abs(p.x)-${f(FLEX0)}, 0.0)/${f(FLEXL)}, k = p.x > 0.0 ? uFlex.x : uFlex.y, sl = 2.0*k*a/${f(FLEXL)}*sign(p.x);
     p.y += k*a*a; n = normalize(vec3(n.x-sl*n.y, n.y+sl*n.x, n.z));
   }
 #endif
+  if (uPuff > 0.0 && (part <= ${PART.pants} || part == ${PART.mitt} || part == ${PART.strap})) p += n*uPuff*(part == ${PART.mitt} ? 0.5 : part == ${PART.collar} ? 0.3 : 1.0); // fur is thick
   vec3 w = vec3(dot(r0,vec4(p,1.0)), dot(r1,vec4(p,1.0)), dot(r2,vec4(p,1.0)));
   vec3 wn = vec3(dot(r0.xyz,n), dot(r1.xyz,n), dot(r2.xyz,n));
   // Loose cloth shivers in the airflow, most at hems and on the lee side.
-  float loose = float(aInfo.z)/255.0, sway = loose*uWind.w;
+  float loose = float(aInfo.z)/255.0, sway = loose*uWind.w; vec3 out0 = wn;
+  if (part == ${PART.cape} || part == ${PART.wool}) { sway *= 2.2; if (aNrm.z > 0.0) out0 = -wn; } // both sides of one cloth go the same way
   if (sway > 0.0) {
-    float t = uFlex.w, ph = dot(aPos, vec3(23.0,31.0,19.0)), lee = 0.45+0.55*clamp(dot(wn,uWind.xyz),0.0,1.0);
-    w += wn*sway*lee*0.0075*(sin(t*31.0-ph)+0.6*sin(t*47.0-ph*1.7+1.0)) + uWind.xyz*sway*0.010*(0.6+0.4*sin(t*9.0+ph*0.4));
+    float t = uFlex.w, ph = dot(aPos, vec3(23.0,31.0,19.0)), lee = 0.45+0.55*clamp(dot(out0,uWind.xyz),0.0,1.0);
+    w += out0*sway*lee*0.0075*(sin(t*31.0-ph)+0.6*sin(t*47.0-ph*1.7+1.0)) + uWind.xyz*sway*0.010*(0.6+0.4*sin(t*9.0+ph*0.4));
   }
 #ifdef SHADOW
   gl_Position = uVP*vec4(w+uOrg,1.0);
@@ -449,7 +492,7 @@ ${Ski.SKI_VS}
 // Everything is painted from the bind pose in metres, so a seam is a distance and stays sharp at any range.
 const FS = FRAME_GLSL + SHADE_GLSL + `
 in vec3 vQ, vN, vB, vNB; in vec4 vX; in float vLoose; flat in int vPart; out vec4 o; // vQ is measured from the rider: world coordinates are too coarse to differentiate
-uniform vec3 uPal[16]; uniform int uCut; uniform sampler2D uArt; uniform vec4 uSnow, uFold, uBody[9]; uniform vec3 uOrg;
+uniform vec3 uPal[16]; uniform int uCut; uniform sampler2D uArt; uniform vec4 uSnow, uFold, uBody[9]; uniform vec3 uOrg; uniform float uBare; uniform vec2 uStand; // how much of the sun the mountain lets through to them, and how close to the lens they begin to dissolve (0: never)
 #define MAIN uPal[0]
 #define SECOND uPal[1]
 #define ACCENT uPal[2]
@@ -486,8 +529,10 @@ float crinkle(float k){ vec4 m = cloud(k); return m.x-0.5+(m.z-0.45)*0.45; }
 // Woven shell: fine diagonal twill with a ripstop grid over it.
 void weave(inout Surf s, vec2 u, float k){ vec2 g = abs(fract(u/0.0052)-0.5); s.h += k*(micro*0.00006*sin((u.x+u.y)*3600.0) + fine*0.00016*smoothstep(0.44,0.5,max(g.x,g.y))); }
 float zig(float x, float p){ return abs(fract(x/p)-0.5)*2.0; }
-
+vec3 vGlow = vec3(0.0);
+${CLOTHES_GLSL}
 vec3 shellCut(float x, float y, float t, float arm, bool front, out float edge){
+  if (uCut > 3) return wonCut(x,y,t,arm,front,edge);
   float ax = abs(x), d; vec3 a = MAIN; edge = 1.0;
   if (uCut == 0) { // yoke over the shoulders with a stripe under it, dark flanks and forearms
     d = arm > 0.5 ? t-0.118 : (front ? 1.268+0.34*ax : 1.262+0.16*ax)-y; a = mix(a,SECOND,fill(d)); a = mix(a,ACCENT,line(d-0.013,0.0095)); edge = d;
@@ -506,20 +551,21 @@ vec3 shellCut(float x, float y, float t, float arm, bool front, out float edge){
 
 void jacket(inout Surf s){
   float x = P.x, y = P.y, t = vX.x, arm = vX.w; bool front = B.z > 0.0; float e;
-  s.a = shellCut(x,y,t,arm,front,e); if (e < 0.05) seam(s,e,arm > 0.5 ? P.z*1.3+P.x : x);
+  s.a = shellCut(x,y,t,arm,front,e); if (uCut == 7) { furry(s,1.0); return; }
+  if (e < 0.05) seam(s,e,arm > 0.5 ? P.z*1.3+P.x : x);
   float sh = arm-0.5; if (y > 1.02 && t < 0.12) seam(s,sh*0.085,y+P.z);                    // armhole
   if (arm < 0.5) {
     if (y < 1.40) seam(s,P.z+0.010,y);                                                       // side seams
     seam(s,y-0.866,x+P.z); s.h += 0.0006*sin((x+P.z)*900.0)*fine*fill(y-0.862);             // hem band
     if (front) {
       float ax = abs(x);
-      s.h += 0.0022*raised(ax-0.024)*step(y,1.45); s.a = mix(s.a, uCut == 1 ? SECOND : uCut == 2 ? SECOND : uCut == 3 ? uPal[7] : ACCENT, line(x,0.0190)*step(y,1.47)); // storm flap and zip
+      s.h += 0.0022*raised(ax-0.024)*step(y,1.45); s.a = mix(s.a, uCut == 0 || uCut == 4 ? ACCENT : uCut == 6 ? MAIN*0.5 : uCut == 3 || uCut == 5 ? uPal[7] : SECOND, line(x,0.0190)*step(y,1.47)); // storm flap and zip
       seam(s,ax-0.0215,y); zipper(s,x,y,uPal[4]*0.6);
       float pull = rbox(vec2(x,y-1.395),vec2(0.0055,0.017),0.004); s.a = mix(s.a,vec3(0.75),fill(pull)); s.h += 0.002*raised(pull); s.rough = mix(s.rough,0.3,fill(pull));
       // Hand pockets, slanted, with a welt; one chest pocket behind a vertical zip.
       vec2 q = vec2(ax-0.126,y-0.985); q = vec2(q.x*0.94-q.y*0.34,q.x*0.34+q.y*0.94); float w = rbox(q,vec2(0.0115,0.072),0.006); s.h += 0.0016*raised(w); seam(s,w,q.y+q.x); if (w < 0.0) zipper(s,q.x+0.004,q.y,ACCENT*0.7);
       if (x > 0.0) { float c = rbox(vec2(x-0.056,y-1.190),vec2(0.0095,0.055),0.004); s.h += 0.0012*raised(c); if (c < 0.004) zipper(s,x-0.056,y,uPal[4]*0.6); }
-      s.a = mix(s.a, uCut == 1 || uCut == 3 ? uPal[4] : uCut == 2 ? ACCENT : SECOND, logo(vec3(-0.062,1.222,0.0),vec3(1,0,0),vec3(0,-1,0),0.066,WORD)*0.95);
+      if (uCut != 4) s.a = mix(s.a, uCut == 1 || uCut == 3 || uCut == 5 ? uPal[4] : uCut == 2 ? ACCENT : SECOND, logo(vec3(-0.062,1.222,0.0),vec3(1,0,0),vec3(0,-1,0),0.066,WORD)*0.95);
     } else s.a = mix(s.a,uCut == 0 ? SECOND : ACCENT,logo(vec3(0.0,0.905,0.0),vec3(-1,0,0),vec3(0,-1,0),0.20,WORD));
   } else {
     seam(s,vX.y+0.035,t); if (t > 0.2) seam(s,t-0.292+0.05*vX.y,vX.y+P.z);                    // underarm and elbow
@@ -528,19 +574,21 @@ void jacket(inout Surf s){
     float r = length(vec2(dot(P-c,ux),dot(P-c,uy)))-0.034;
     if (vX.y > 0.0 && r < 0.01) { s.a = mix(s.a,mix(uCut == 2 ? ACCENT : SECOND,uPal[4]*0.7,logo(c-uy*0.003,ux,uy,0.050,MARK)),fill(r)); s.a = mix(s.a,uCut == 1 ? MAIN*0.6 : uPal[4]*0.7,line(r+0.0035,0.0011)); s.h += 0.0009*raised(r); }
   }
-  weave(s,arm > 0.5 ? vec2(t,P.z) : vec2(x+P.z,y),1.0);
+  if (uCut == 4) { s.rough = 0.95; s.sheen = 0.45; } else weave(s,arm > 0.5 ? vec2(t,P.z) : vec2(x+P.z,y),1.0);
   float bend = x > 0.0 ? uFold.x : uFold.y; s.h += crinkle(2.3)*(0.0042+0.0040*arm*bend*exp(-pow((t-0.285)/0.08,2.0)));
 }
 void cuffPart(inout Surf s){
+  if (uCut == 7) { s.a = MAIN; furry(s,1.0); return; }
   float u = atan(P.z,P.x*sign(P.x)-0.52); s.a = uCut == 1 ? SECOND : uCut == 3 ? ACCENT : uPal[4]*0.8+ACCENT*0.2; s.h += 0.0009*sin(u*70.0)*fine; s.h += crinkle(4.0)*0.002; s.rough = 0.9;
 }
 void collarPart(inout Surf s){
-  float r = length(vec2(P.x,P.z+0.004)), inside = fill(r-0.0915); s.a = uCut == 0 ? SECOND : uCut == 3 ? SECOND : MAIN; vec3 lining = uCut == 0 ? ACCENT : uCut == 2 ? SECOND : ACCENT*0.9;
+  float r = length(vec2(P.x,P.z+0.004)), inside = fill(r-0.0915); if (uCut == 7) { s.a = MAIN; furry(s,1.0); return; } s.a = uCut == 0 || (uCut > 2 && uCut < 6) ? SECOND : MAIN; vec3 lining = uCut == 0 ? ACCENT : uCut == 2 ? SECOND : ACCENT*0.9;
   if (B.z > 0.3 && abs(P.x) < 0.05) zipper(s,abs(P.x)-0.0165,P.y,uPal[4]*0.6);
   seam(s,P.y-1.520+0.014*B.z,P.x+P.z); s.a = mix(s.a,lining,inside); s.sheen = mix(s.sheen,0.9,inside); s.h += crinkle(3.2)*0.0045;
 }
 void hoodPart(inout Surf s){
-  s.a = SECOND; if (uCut == 1) s.a = MAIN; vec3 q = (P-vec3(0.0,1.488,-0.128))/vec3(0.104,0.070,0.027); float in0 = length(q)-1.0;
+  if (uCut == 7) { s.a = MAIN; furry(s,1.0); return; }
+  s.a = SECOND; if (uCut == 1 || uCut == 6) s.a = MAIN; vec3 q = (P-vec3(0.0,1.488,-0.128))/vec3(0.104,0.070,0.027); float in0 = length(q)-1.0;
   s.a = mix(s.a,uCut == 0 ? ACCENT : uCut == 2 ? MAIN : uCut == 1 ? SECOND : ACCENT,fill(in0*0.03));
   if (P.z < -0.10) { seam(s,abs(P.x)-0.046-0.10*(1.40-P.y)*0.2,P.y+P.z); seam(s,in0*0.05-0.012,P.x); }
   s.h += crinkle(2.6)*0.0060; weave(s,P.xy,1.0);
@@ -548,17 +596,21 @@ void hoodPart(inout Surf s){
 void pants(inout Surf s){
   float t = vX.x, so = vX.y, L = 0.415, az = t < L ? mix(-0.004,0.016,t/L) : mix(0.016,-0.014,(t-L)/0.396), fr = P.z-az, ph = atan(so,fr), u = ph*0.098;
   s.a = uPal[3]; s.rough = 0.72; s.sheen = 0.20;
+  if (uCut == 7) { s.a = MAIN; furry(s,1.0); return; }
+  vec3 knees = uPal[4]; if (uCut == 5) { knees = s.a; s.a = MAIN; } // the suit goes on down
   if (t > 0.02) {
     seam(s,u-0.158,t);                                                                     // outer seam with a vent zip
     if (t > 0.06 && t < 0.20) zipper(s,u-0.139,t,uPal[4]);
-    float kn = max(abs(t-0.415-0.10*abs(u)*abs(u)*8.0)-0.098,abs(u)-0.112); s.a = mix(s.a,uPal[4],fill(kn)*0.85); seam(s,kn,u+t);   // knee panel
+    float kn = max(abs(t-0.415-0.10*abs(u)*abs(u)*8.0)-0.098,abs(u)-0.112); s.a = mix(s.a,knees,fill(kn)*0.85); seam(s,kn,u+t);   // knee panel
     float gu = max(0.655-t,abs(u+0.150)-0.075); s.a = mix(s.a,uPal[4]*0.8,fill(gu)); seam(s,gu,u+t);                               // scuff guard
     // Cargo pocket with a flap.
     vec2 q = vec2(u-0.160,t-0.262); float b = rbox(q,vec2(0.064,0.078),0.012), fl = rbox(q+vec2(0.0,0.060),vec2(0.068,0.026),0.008); s.h += 0.0016*raised(b)+0.0022*raised(fl); seam(s,b,q.x+q.y); seam(s,fl,q.x+q.y);
     s.a = mix(s.a,s.a*1.35,fill(fl)); float tab = rbox(q+vec2(0.0,0.043),vec2(0.010,0.012),0.003); s.a = mix(s.a,uCut == 3 ? ACCENT : MAIN,fill(tab)); s.h += 0.001*raised(tab);
     s.h -= 0.0010*groove(t-0.752,0.003);
   } else { seam(s,P.x,P.y); }
-  if (P.z > 0.0 && P.x > 0.0) s.a = mix(s.a,uCut == 1 ? uPal[4]*0.6 : uCut == 2 ? uPal[13] : SECOND,logo(vec3(0.112,0.650,0.0),vec3(1,0,0),vec3(0.05,-1,0),0.082,WORD)*0.9);
+  if (P.z > 0.0 && P.x > 0.0) s.a = mix(s.a,uCut == 1 ? uPal[4]*0.6 : uCut == 2 ? uPal[13] : uCut == 4 ? ACCENT : SECOND,logo(vec3(0.112,0.650,0.0),vec3(1,0,0),vec3(0.05,-1,0),0.082,WORD)*0.9);
+  if (uCut == 5) { float b = abs(u-0.158)-0.034, z = t-0.30-0.5*abs(u-0.158); s.a = mix(s.a,SECOND,fill(b)); s.a = mix(s.a,ACCENT,line(b-0.007,0.0035)); if (t < 0.02 || P.y > 0.90) s.a = mix(s.a,ACCENT,line(P.y-0.925,0.013)); }
+  if (uCut == 6 && t > 0.02) { float b = abs(abs(u-0.158)-0.016)-0.0032; float k = fill(b); s.a = mix(s.a,mix(SECOND,vec3(0.8),0.25),k); vGlow += SECOND*(k+0.10*exp(-max(b,0.0)*70.0))*dark()*(0.82+0.18*sin(uCam.w*1.7+P.y*9.0)); }
   float bend = P.x > 0.0 ? uFold.z : uFold.w; s.h += crinkle(2.0)*(0.0052+0.0045*bend*exp(-pow((t-0.42)/0.10,2.0))); weave(s,vec2(t,u),1.2);
 }
 void boot(inout Surf s){
@@ -577,9 +629,12 @@ void boot(inout Surf s){
 }
 void mitt(inout Surf s){ // vX: along the hand, toward the palm, toward the thumb
   float l = vX.x, n = vX.y, h = (vX.w-0.5)*0.2; s.a = uPal[10]; s.rough = 0.80; s.sheen = 0.25;
+  if (uCut == 7) { // a paw: fur, one large pad and four small ones
+    s.a = MAIN; furry(s,1.0); if (n > 0.0) { float p = length(vec2((l-0.062)/0.034,h/0.030))-1.0; p = min(p*0.03,min(min(length(vec2(l-0.112,h-0.030)),length(vec2(l-0.122,h-0.010))),min(length(vec2(l-0.122,h+0.011)),length(vec2(l-0.110,h+0.031))))-0.0095); s.a = mix(s.a,SECOND*0.55,fill(p)); s.h += 0.003*raised(p); } return;
+  }
   float pl = 0.004-n; s.a = mix(s.a,uPal[11],fill(pl)); seam(s,pl,l); s.rough = mix(s.rough,0.55,fill(pl)); s.spec = 0.05;
   if (n < 0.0) { for (int i=-1;i<=1;i++) { float d = h-float(i)*0.022; s.h -= 0.0016*groove(d,0.0032)*smoothstep(0.035,0.06,l)*smoothstep(0.15,0.12,l); } float kn = abs(l-0.070)-0.012; s.h -= 0.0012*groove(kn,0.003); }
-  float st = abs(l-0.006)-0.0125; s.a = mix(s.a,uCut == 0 ? ACCENT : uCut == 2 ? SECOND : uPal[13],fill(st)); s.h += 0.002*raised(st); s.h -= 0.001*groove(st,0.002);
+  float st = abs(l-0.006)-0.0125; s.a = mix(s.a,uCut == 0 || uCut == 5 ? ACCENT : uCut == 2 || uCut == 6 ? SECOND : uPal[13],fill(st)); s.h += 0.002*raised(st); s.h -= 0.001*groove(st,0.002);
   s.h += crinkle(5.5)*0.0030;
 }
 void helmet(inout Surf s){
@@ -625,6 +680,7 @@ float bodyShade(vec3 n){
 float ggx(float nh, float a2){ float d = nh*nh*(a2-1.0)+1.0; return a2/(d*d); } // no pi: sun colour already carries it
 
 void main(){
+  if (uStand.y > 0.0) { float d = distance(vQ+uOrg,uCam.xyz); if (d < uStand.y && fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(0.06711056,0.00583715)))) >= smoothstep(0.45*uStand.y,uStand.y,d)) discard; }
   P = vB; B = normalize(vNB); dBx = dFdx(vB); dBy = dFdy(vB); pw = max(0.5*(length(dBx)+length(dBy)),1.0e-5); fine = smoothstep(0.0022,0.0010,pw); micro = smoothstep(0.0009,0.0004,pw);
   vP = vQ+uOrg; vec3 g = normalize(vN), v = normalize(uCam.xyz-vP), px = dFdx(vQ), py = dFdy(vQ);
   // Where cloth is pulled right across a joint its skinned normal means nothing: lean on the triangle's own.
@@ -654,20 +710,29 @@ void main(){
     case ${PART.pack}: packPart(s); break;
     case ${PART.strap}: webbing(s,uPal[8]*1.15,uPal[4]*0.7); break;
     case ${PART.band}: webbing(s,uCut == 2 ? MAIN : ACCENT,uCut == 0 ? SECOND : uPal[6]); s.rough = 0.7; break;
-    case ${PART.frame}: s.a = uCut == 3 ? uPal[5] : vec3(0.030,0.031,0.035); s.rough = 0.42; s.spec = 0.05; s.sheen = 0.0; if (vX.x > 1.5) { s.a = vec3(0.62,0.64,0.66); s.rough = 0.12; s.coat = 0.9; } break;
+    case ${PART.knit}: hatPart(s); break;
+    case ${PART.fluff}: fluffPart(s); break;
+    case ${PART.wool}: woolPart(s); break;
+    case ${PART.cape}: capePart(s); break;
+    case ${PART.tape}: webbing(s,uCut == 7 ? SECOND : ACCENT,uPal[13]); s.rough = 0.7; break;
+    case ${PART.bead}: s.a = vec3(0.012,0.010,0.010); s.rough = 0.12; s.spec = 0.05; s.sheen = 0.0; s.coat = 0.8; break;
+    case ${PART.torch}: case ${PART.lamp}: case ${PART.frame}: s.a = uCut == 3 ? uPal[5] : vec3(0.030,0.031,0.035); s.rough = 0.42; s.spec = 0.05; s.sheen = 0.0; if (vX.x > 1.5) { s.a = vPart == ${PART.torch} && uCut == 7 ? vec3(0.02,0.015,0.015) : vec3(0.62,0.64,0.66); s.rough = 0.12; s.coat = 0.9; } break;
     case ${PART.plate}: { s.a = vec3(0.040,0.042,0.048); s.rough = 0.52; s.sheen = 0.0; s.spec = 0.045;
 #ifdef SKI
-      s.a = mix(s.a,uCut == 1 || uCut == 2 ? SECOND : uCut == 3 ? ACCENT : MAIN,vX.x); s.coat = 0.3*vX.x; } break;
+      s.a = mix(s.a,uCut == 1 || uCut == 2 || uCut == 6 ? SECOND : uCut == 3 || uCut == 5 ? ACCENT : MAIN,vX.x); s.coat = 0.3*vX.x; } break;
 #else
-      s.a = mix(s.a,uCut == 1 ? SECOND : uCut == 2 ? SECOND : uCut == 3 ? ACCENT : MAIN,band(0.205,0.232,P.y)); } break;
+      s.a = mix(s.a,uCut == 1 || uCut == 2 || uCut == 6 ? SECOND : uCut == 3 || uCut == 5 ? ACCENT : MAIN,band(0.205,0.232,P.y)); } break;
 #endif
     case ${PART.buckle}: { if (vX.x > 3.5) { s.a = vec3(0.50,0.51,0.53); s.metal = 0.9; s.rough = 0.34; s.sheen = 0.0; break; } float u = fract(vX.x), e = min(u,1.0-u); s.a = vec3(0.045,0.047,0.052); s.rough = 0.6; s.sheen = 0.1; s.h += 0.0012*step(e,0.24)*sin(u*420.0)*fine; s.h -= 0.0016*groove((vX.y-0.5)*0.04,0.004)*step(0.3,e); s.a = mix(s.a,uPal[13]*0.8+0.02,step(0.30,e)); } break;
     default: break;
   }
 #endif
 
+  float open = vX.z; // how much sky there is. Without pack and hood the back is out in the open
+  if (vPart == ${PART.jacket}) open = max(open,uBare*0.92*smoothstep(-0.05,-0.11,P.z)*smoothstep(0.24,0.17,abs(P.x)));
+
   // Snow that has stuck: a grainy crust that gathers in folds and on whatever faces up, thickest after a fall.
-  bool board = vPart >= ${PART.plate}; float amt = uSnow.x*(vPart == ${PART.lens} ? 0.3 : 1.0);
+  bool board = vPart >= ${PART.plate} && vPart <= ${PART.edge}; float amt = uSnow.x*(vPart == ${PART.lens} ? 0.3 : 1.0);
   if (vPart != ${PART.base} && vPart != ${PART.edge}) amt = max(amt,uSnow.y*(board ? 1.0 : smoothstep(0.55,0.05,P.y)*float(vPart == ${PART.pants} || vPart == ${PART.boot})));
   if (amt > 0.001) {
     vec4 far = cloud(2.3), near = cloud(9.0); float grain = 0.5*(far.a+near.a);
@@ -677,7 +742,7 @@ void main(){
 #else
       vPart == ${PART.top} ? 0.30*smoothstep(0.09,0.145,abs(P.z))+0.26*smoothstep(0.17,0.05,abs(abs(P.x)-0.27))-0.30 :
 #endif
-      0.75*(1.0-vX.z)-clamp(s.h*60.0,-0.30,0.30);
+      0.75*(1.0-open)-clamp(s.h*60.0,-0.30,0.30);
     float cover = amt*(1.05-0.38*amt)-0.86+0.8*(far.r-0.5)+0.9*(near.g-0.5)+0.40*g.y+lie, cake = smoothstep(-0.42,0.42,cover-1.1*(grain-0.5))*0.93;
     s.a = mix(s.a,vec3(0.86,0.90,0.95),cake); s.h += cake*0.0022*(0.5+grain); s.rough = mix(s.rough,0.9,cake); s.metal *= 1.0-cake; s.coat *= 1.0-cake; snowed = cake;
   }
@@ -687,7 +752,7 @@ void main(){
   vec3 bend = sign(det)*(dFdx(s.h)*r1+dFdy(s.h)*r2); float lim = abs(det)*1.1/max(length(bend),1.0e-12); vec3 n = normalize(abs(det)*g-bend*min(1.0,lim));
 
   vec3 l = uSunDir.xyz, sun = uSunCol.rgb, h = normalize(l+v); float ndl = dot(n,l), nv = max(dot(n,v),0.04), nh = max(dot(n,h),0.0), vh = max(dot(v,h),0.0), fres = pow(1.0-nv,5.0);
-  float shade = dot(g,l) > -0.25 ? sunShadow(vP,g) : 0.0, ao = vX.z*bodyShade(g); vec3 c;
+  float shade = dot(g,l) > -0.25 ? sunShadow(vP,g)*uStand.x : 0.0, ao = open*bodyShade(g); vec3 c;
   if (vPart == ${PART.lens}) {
     // Mirror coat: orange through violet with angle, showing the sky and a line of peaks.
     vec3 r = reflect(-v,n); float az = atan(r.x,r.z); float peaks = 0.10*textureLod(uNoiseTex,vec2(az*0.55,0.37),2.0).b+0.05*textureLod(uNoiseTex,vec2(az*1.9,0.71),1.0).b; r.y -= peaks-0.03;
@@ -695,20 +760,21 @@ void main(){
     c = env*(tint*0.95+0.06+0.5*fres); c += tint*sun*shade*ggx(nh,0.0012)*0.20 + tint*0.05*ambient(g); c = mix(c,s.a*(sun*max(ndl,0.0)*shade+ambient(n)),snowed);
   } else {
     float cloth = s.sheen > 0.0 ? 1.0 : 0.0, dif = clamp((ndl+0.10*cloth)/(1.0+0.10*cloth),0.0,1.0);
-    vec3 skyl = ambient(n), alb = s.a*(1.0-s.metal); dif *= 0.62+0.20*smoothstep(0.35,0.95,vX.z); // full sun is held back a little, most in the folds, so bright cloth keeps its shape
+    vec3 skyl = ambient(n), alb = s.a*(1.0-s.metal); dif *= 0.62+0.20*smoothstep(0.35,0.95,open); // full sun is held back a little, most in the folds, so bright cloth keeps its shape
     c = alb*(sun*dif*shade + skyl*ao);
     // Sheen: fibres catch light at grazing angles.
     c += mix(vec3(1.0),s.a,0.6)*s.sheen*pow(1.0-nv,3.0)*(skyl*ao*0.55+sun*shade*max(ndl,0.0)*0.22);
     // Against the light, edges catch the sun and loose cloth lets some of it through in its own colour.
     float against = clamp(dot(-v,l),0.0,1.0); against *= against; float rim = against*pow(1.0-nv,3.2)*(1.05+0.45*cloth), through = against*0.50*vLoose*cloth*clamp(-ndl,0.0,1.0);
-    if (rim+through > 0.004) c += sun*(mix(s.a,vec3(1.0),0.25)*rim+s.a*through)*sunShadow(vP+l*0.30+g*0.03,l)*1.15;
+    if (rim+through > 0.004) c += sun*(mix(s.a,vec3(1.0),0.25)*rim+s.a*through)*sunShadow(vP+l*0.30+g*0.03,l)*uStand.x*1.15;
     vec3 f0 = mix(vec3(s.spec),s.a,s.metal), F = f0+(1.0-f0)*pow(1.0-vh,5.0), r = reflect(-v,n); float a2 = s.rough*s.rough; a2 *= a2;
     c += sun*shade*max(ndl,0.0)*F*ggx(nh,max(a2,0.0012))*0.25/max(mix(nv*max(ndl,0.0),1.0,0.12+0.3*s.rough),0.02);
     vec3 env = s.rough < 0.5 ? mix(skyReflect(r),ambient(r),smoothstep(0.15,0.5,s.rough)) : ambient(r); c += env*(f0+(max(vec3(1.0-s.rough),f0)-f0)*fres)*ao;
     if (s.coat > 0.0) { float Fc = (0.04+0.96*pow(1.0-vh,5.0))*s.coat; c += sun*shade*max(ndl,0.0)*Fc*ggx(max(dot(g,h),0.0),0.004)*0.25/max(mix(nv*max(ndl,0.0),1.0,0.2),0.05); c += skyReflect(reflect(-v,normalize(mix(g,n,0.4))))*(0.04+0.96*fres)*s.coat*ao; }
   }
   c += s.a*lampLight(vP,n)*0.8;
-  if (vPart == ${PART.frame} && vX.x > 1.5) c += vec3(1.0,0.93,0.80)*uLamp.w*(4.0+10.0*smoothstep(0.7,1.0,vX.y));
+  c += vGlow*2.6*(1.0-snowed);
+  if ((vPart == ${PART.lamp} || vPart == ${PART.torch}) && vX.x > 1.5) c += vec3(1.0,0.93,0.80)*uLamp.w*(4.0+10.0*smoothstep(0.7,1.0,vX.y));
   o = finish(c,0.0);
 }`;
 
@@ -724,7 +790,7 @@ export class Rider {
     this.points = this.pose.points;
     this.snowed = 0; this.dust = 0.3;
     this.wind = new Float32Array(4); this.flex = new Float32Array(4); this.fold = new Float32Array(4); this.snow = new Float32Array(4); this.pal = new Float32Array(ROLES.length * 3);
-    this.wear = 0;
+    this.stand = new Float32Array([1, like ? CLOSE : 0]); this.wear = 0; this.hide = 0; this.puff = 0; this.on = []; // parts of the body something else takes the place of, how thick the fur is, what is worn over it
   }
   async build(tick) {
     const b = new Builder(), { low } = this, names = Object.keys(FIELDS), steps = names.length + 1;
@@ -784,14 +850,23 @@ export class Rider {
       { loc: 4, ...u8, data: b.info.subarray(0, b.n * 4) }, { loc: 5, size: 2, data: b.uv.subarray(0, b.n * 2) },
     ], index: b.idx.subarray(0, b.i) });
   }
-  // One of the outfits, by its number, or any other of the same make.
+  // A hat, a scarf, a cape: made when it is first asked for, and kept with the body, for everyone who shares it.
+  extra(name, few) {
+    const own = this.like || this, all = own.extras || (own.extras = new Map()), key = name + (few ? 1 : 0); if (all.has(key)) return all.get(key);
+    const b = new Builder(9000, 14000);
+    sew(b, name, { put, strap: strapOver, lamp: headlamp, skin: (to, { f, lo, hi, cell }, part, w, tol, edge, o = {}) => to.field(S.simplify(S.surfaceNets(f, lo, hi, cell), tol, edge), part, w, { near: [{ f, lo, hi, loose: true }], ...o }) }, few || own.low);
+    const mesh = this.upload(b); mesh.tris = b.i / 3; all.set(key, mesh); return mesh;
+  }
+  // One of the outfits, by its number, or any other of the same make. Colours are there at once. The picture on the board is only painted again if it is another one.
   setOutfit(i) {
     if (typeof i !== 'object') i = ((i % OUTFITS.length) + OUTFITS.length) % OUTFITS.length;
     this.wear = i;
-    const o = typeof i === 'object' ? i : OUTFITS[i], c = document.createElement('canvas'); c.width = ART.w >> this.shrink; c.height = ART.h >> this.shrink;
-    this.cut = o.cut;
+    const o = typeof i === 'object' ? i : OUTFITS[i], head = o.head || 'helmet', back = o.back || 'pack';
+    this.cut = o.cut; this.hide = HIDE[head] | HIDE[back]; this.puff = o.cut === 7 ? 0.012 : 0;
+    this.on = [head !== 'helmet' && head, back !== 'pack' && back !== 'none' && back, o.cut === 7 && 'tail'].filter(Boolean); this.pose.wear(DRAPE[back]);
     ROLES.forEach((r, k) => this.pal.set(linear(o[r]), k * 3));
-    this.art?.free();
+    const art = [this.gear, o.deck ?? o.cut, o.ink, ...o.board].join(); if (art === this.painted) return;
+    this.painted = art; const c = document.createElement('canvas'); c.width = ART.w >> this.shrink; c.height = ART.h >> this.shrink; this.art?.free();
     this.art = new Tex({ data: paintArt(c, o, this.gear === 'ski'), ifmt: gl.SRGB8_ALPHA8, fmt: gl.RGBA, type: gl.UNSIGNED_BYTE, mips: true, aniso: true });
   }
   update(R, dt, env = {}) {
@@ -806,11 +881,14 @@ export class Rider {
     this.dust = damp(this.dust, 0.34 + 0.40 * on * (R.powder || 0) * sat(s / 12), 0.6, dt);
     this.snow[0] = this.snowed; this.snow[1] = this.dust;
   }
+  // The shadow of the mountain is baked into the map of the hill, and not in the cascades.
+  prepare(view) { const { terrain } = view, o = this.pose.origin; this.stand[0] = terrain?.hillAt ? terrain.hillAt(o[0], o[2]) : 1; }
   // coarse: 0 the whole body, 1 or 2 one of the lighter ones, if they have been made.
   draw(pass, coarse = 0) {
     const { pose } = this, main = pass === 'main', ski = this.gear === 'ski', body = this.like || this, kit = ski ? body.ski : body, p = (main ? kit.main : kit.shadow).use();
-    if (main) p.set(shared()).set({ uPal: this.pal, uCut: this.cut, uArt: this.art, uSnow: this.snow, uFold: this.fold, uBody: pose.balls }); else p.set({ uVP: pass.viewProj });
-    p.set({ uBones: pose.m, uOrg: pose.origin, uFlex: this.flex, uWind: this.wind }); if (ski) p.set({ uSki: pose.bends });
+    if (main) p.set(shared()).set({ uPal: this.pal, uCut: this.cut, uArt: this.art, uSnow: this.snow, uFold: this.fold, uBody: pose.balls, uBare: this.hide & HIDE.none ? 1 : 0, uStand: this.stand }); else p.set({ uVP: pass.viewProj });
+    p.set({ uBones: pose.m, uOrg: pose.origin, uFlex: this.flex, uWind: this.wind, uHide: this.hide, uPuff: this.puff }); if (ski) p.set({ uSki: pose.bends });
     (kit.lite && (coarse || !kit.mesh) ? kit.lite[Math.max(coarse, 1) - 1] : kit.mesh).draw();
+    if (this.on.length) { if (this.hide) p.set({ uHide: 0 }); for (const name of this.on) this.extra(name, coarse > 0).draw(); }
   }
 }

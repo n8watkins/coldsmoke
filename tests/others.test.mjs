@@ -172,3 +172,14 @@ test('the player sits down in the middle of the run: the others go round, nobody
     assert.equal(o.hits, 0, `${id}: somebody rode into the player`); assert.equal(o.blinks, 0, `${id}: ${o.blink}`); assert(o.still < 6, `${id}: somebody stood on the run for ${o.still.toFixed(1)} s`);
   }
 });
+
+test('whatever the player mixes in the wardrobe, nobody rides along in the same jacket, and everybody near waves back', async () => {
+  const { ROWS, dress, readLook } = await import('../js/looks.js'), rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+  const level = LEVELS[1], world = await worldOf(level); let o = dress(readLook(0)); const co = new Company(crowd(world), { wears: () => o });
+  for (const m of ROWS.main) {
+    o = dress({ ...readLook(0), main: m.id }); co.setWorld(world, { ...level, company: 4 }); assert(co.mates.length >= 3, m.id);
+    for (const q of co.mates) assert(Math.hypot(...rgb(q.c.outfit.main).map((c, i) => c - rgb(o.main)[i])) > 100, `${m.id} beside ${q.c.outfit.main}`);
+  }
+  co.mates.forEach((q, i) => { q.act = 'ride'; q.R.pos[0] = 3; q.R.d = i ? 20 : 300; }); co.P.x = 0; co.P.d = 10;
+  assert.equal(co.greeted(), co.mates.length - 1); assert(!co.mates[0].hail && co.mates[1].hail > 1);
+});

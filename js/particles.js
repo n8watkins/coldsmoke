@@ -6,7 +6,7 @@ import { SKY_MAP_GLSL } from './atmosphere.js';
 import { MAP_W, MAP_H, X0, D0 } from './course.js';
 import { sat, clamp, smooth } from './math.js';
 import { Ground, Snow, falling, glitter } from './snows.js';
-import { Chunks } from './chunks.js';
+import { Chunks, TINT_GLSL } from './chunks.js';
 import { Sluff } from './sluff.js';
 
 // ---- Billow atlas ---------------------------------------------------------------------------------
@@ -168,7 +168,7 @@ vec3 lampAt(vec3 wp,vec3 v){
   return vec3(1.0,0.93,0.80)*uLamp.w*spot*(0.20+0.16*hg(dot(-l,v),0.5))/(1.0+d2*0.011)+floodAt(wp,v); }
 `;
 
-const PUFF_VS = FX_GLSL + SKY_MAP_GLSL + `
+const PUFF_VS = FX_GLSL + SKY_MAP_GLSL + TINT_GLSL + `
 layout(location=0) in vec4 aPos;   // xyz, radius
 layout(location=1) in vec4 aAxis;  // axis it is stretched along (length = how much), rotation
 layout(location=2) in vec4 aLook;  // atlas cell, opacity, erosion, mirror
@@ -184,7 +184,7 @@ void main(){
   vec3 A=aAxis.xyz-F*dot(aAxis.xyz,F); float al=length(A), k=smoothstep(0.02,0.25,al);
   vec3 Rr=R*cs+U*sn; if(al>0.02){ Rr=normalize(mix(Rr,A/al,k)); sc=vec2(1.0+al,1.0-0.25*min(al,1.0)); }
   vec3 Ur=cross(F,Rr); int c4=gl_VertexID>>1; bool side=c4==0||c4==3; vec2 q=vec2(side?1.0:0.4142,side?0.4142:1.0)*vec2(c4<2?-1.0:1.0,(gl_VertexID&1)*2-1);  // an octagon: the corners are empty
-  vec3 o=(Rr*q.x*sc.x+Ur*q.y*sc.y)*r, wp=p+o; float my=aLook.w;
+  vec3 o=(Rr*q.x*sc.x+Ur*q.y*sc.y)*r, wp=p+o; float my=sign(aLook.w);
   gl_Position=uViewProj*vec4(wp,1.0); vZ=-(uView*vec4(wp,1.0)).z;
   float cell=aLook.x; vUV=(vec2(mod(cell,${NX}.0),floor(cell/${NX}.0))+vec2(q.x,q.y*my)*0.492+0.5)/vec2(${NX}.0,${NY}.0);
   vec3 L=uSunDir.xyz,l=vec3(dot(L,Rr),dot(L,Ur)*my,dot(L,F)),u=vec3(Rr.y,Ur.y*my,F.y);
@@ -200,6 +200,7 @@ void main(){
   if(cell>5.5) vSun*=mix(vec3(0.66,0.74,0.86),vec3(1.0),max(uMood.x,smoothstep(0.35,0.85,dot(-F,L)))); // a sheet of cut snow turns its shaded side to you, and has to be told from the white slope behind it; against the sun it glows
   vec3 lamp=lampAt(p,F)*ex, field=uSunCol.rgb*ex*lift*uGlow*mix(sh,1.0,0.3)*mix(vec3(0.85),vec3(0.52,0.74,1.30),cool);  // light coming back off the open slope
   vAmbT=amb(vec3(0.0,1.0,0.0))*ex*lift*0.86+field*0.02+lamp; vAmbB=amb(vec3(0.0,1.0,0.0))*ex*lift*0.30+field*0.17+lamp;
+  if(abs(aLook.w)>1.5){ vec3 t=tinted(p); vSun*=t; vAmbT*=t; vAmbB*=t; }
   vK=vec4(op,aLook.z,1.0/(0.25+r*0.55),r*0.45); vD=vec4(aTau.w,step(5.5,cell),0.5+min(r,1.6)*0.6,fract(aAxis.w*3.7));
   vHG=vec2(0.55*max(hg(dot(-F,L),0.62)-0.7,0.0),max(log2(947.0*vD.z*uProj.y*dist*uPx.y/(r*uRes.y)),0.0));   // glow, and which mip of the noise is a pixel wide
   // The same clear-air haze post.js lays over the mountains, for the plumes that fly from distant summits.
@@ -260,13 +261,14 @@ float streak(vec3 p,vec3 v,float size,float minPx,float shut,out vec3 q){
 const TAPER_GLSL = `
 float taper(inout vec3 q){ float u=abs(q.x)/(1.0+q.z),k=min(q.z*0.35,1.0); q.y*=1.0+k*1.3*u*u; q.x=sign(q.x)*max(abs(q.x)-q.z,0.0); return 1.0-k*smoothstep(0.25,1.0,u); }
 `;
-const GRAIN_VS = FX_GLSL + STREAK_GLSL + `
+const GRAIN_VS = FX_GLSL + STREAK_GLSL + TINT_GLSL + `
 layout(location=0) in vec4 aP;  // xyz, radius
 layout(location=1) in vec4 aV;  // velocity, kind + random fraction
 uniform vec3 uCamV; uniform float uShut; uniform vec2 uSnow; // how much it glitters, how wet it is
 out vec3 vQ; out float vZ; flat out vec4 vC; flat out vec3 vL,vA; flat out float vSd; flat out int vKind;
 void main(){
-  int kind=int(aV.w); float h=fract(aV.w); vec3 p=aP.xyz,F=normalize(uCam.xyz-p);
+  int kind=int(aV.w)&7; float h=fract(aV.w); // and 8 for a tinted one
+  vec3 p=aP.xyz,F=normalize(uCam.xyz-p);
   float a=streak(p,aV.xyz-uCamV,aP.w,kind==0?0.62:0.8,kind==1||kind==3?uShut*0.4:uShut,vQ);
   vZ=-(uView*vec4(p,1.0)).z; vKind=kind; vSd=h; float ex=uSunCol.w;
   a*=smoothstep(0.6,1.5,vZ);
@@ -279,6 +281,7 @@ void main(){
     float t=uCam.w*(9.0+16.0*fract(h*17.0))+h*90.0, f=pow(max(sin(t)*sin(t*0.61+h*31.0),0.0),6.0); vC=vec4((sun*0.26+vA*0.55)*vec3(0.30,0.62,0.86)+(sun*12.0+vA*6.0)*f,a*(0.80+0.20*f)); } // darker than the snow behind it, or nobody would see it
   else if(kind==2) vC=vec4(mix(vec3(16.0,4.6,0.7),vec3(34.0,20.0,8.0),h*h)*a,0.0);   // as wide as its glare, not as the spark
   else vC=vec4(kind==3?mix(vec3(0.15,0.078,0.040),vec3(0.50,0.29,0.15),h):kind==4?vec3(0.55,0.80,0.92):vec3(0.90,0.93,0.97),a);
+  if(int(aV.w)>7) vC.rgb*=tinted(p);
 }`;
 const GRAIN_FS = FRAME_GLSL + DEPTH_GLSL + TAPER_GLSL + `
 in vec3 vQ; in float vZ; flat in vec4 vC; flat in vec3 vL,vA; flat in float vSd; flat in int vKind; out vec4 o;
@@ -434,7 +437,7 @@ export class Particles {
     this.X = [0, 0, -1]; this.Z = [1, 0, 0]; this.N = [0, 1, 0]; this.O = [1, 0, 0]; this.neg = [0, 0, 0]; this.at = [0, 0, 0]; this.lp = [0, 0, 0]; this.lv = [0, 0, 0]; this.sn = [0, 1, 0];
     this.E1 = [0, 0, -1]; this.E2 = [1, 0, 0]; this.C = [0, 0, 0]; this.camV = [0, 0, 0]; this.lastCam = [0, 0, 0]; this.fwd = [0, 0, -1]; this.acc = new Float32Array(56);
     this.ev = new Float32Array(8 * 6); this.evn = 0;
-    this.U = { uShadowTex: null, uCourseM: null, uDepth: null, uProj: null, uNoiseTex: null, uCamV: this.camV, uShut: 1 / 150 }; // uniforms, filled in rather than made anew each frame
+    this.U = { uShadowTex: null, uCourseM: null, uDepth: null, uProj: null, uNoiseTex: null, uCamV: this.camV, uShut: 1 / 150, uTint: [1, 1, 1, 1] }; // uniforms, filled in rather than made anew each frame
     this.uPuff = { uA: null, uB: null, uE1: this.E1, uE2: this.E2, uGlow: 0, uSkyTex: null, uAirTint: this.air, uPx: [1, 1] }; this.uLift = { uSrc: null, uPx: this.uPuff.uPx };
     this.uGround = { uScene: null, uGrid: this.gridTex, uE1: this.E1, uE2: this.E2, uC: this.C, uN: this.sn, uGridK: [1 / (GW * CELL), 1 / (GH * CELL), 0, 0], uVeil: [DRIFT[0], DRIFT[1], 0, 0] };
     this.uSnow = { uFwd: this.fwd, uDrift: [1.1, 0, 0.7], uOff: [0, 0, 0], uFall: [0, 1.2, 0.28, 0], uBox: [22, 0.0062, 0, 0] }; this.uDust = { uFwd: this.fwd, uDrift: [0.35, 0, 0.25], uOff: [0, 0, 0], uFall: [0, 0.12, 0.35, 0], uBox: [15, 0.0026, 1, 0] };
@@ -444,6 +447,9 @@ export class Particles {
     this.chunks = new Chunks(quality); this.sluff = new Sluff(quality); this.shook = new Int32Array(24).fill(-1); this.shookN = 0; this.nextBough = 0; this.heard = { ice: 0, wet: 0, slide: 0, pan: 0 }; // for the ears, see audio.js
     this.uGrain = { uSnow: [1, 0] }; this.uLit = { uFloodP: new Float32Array(12), uFloodD: new Float32Array(12), uFloodC: new Float32Array(9) };
   }
+  // What the player's snow is dyed: [r, g, b] in linear light, 'rainbow', or null for snow as it falls.
+  dye(tint) { this.tint = tint || null; }
+  dyed() { const t = this.tint, c = this.U.uTint; if (t) { if (t === 'rainbow') c[3] = -1; else { c[0] = t[0]; c[1] = t[1]; c[2] = t[2]; c[3] = 1; } } this.chunks.hill.uTint = c; }
   bake(tex) { this.tex = tex; this.billows.bake(); }
   reset() { this.chunks.reset(); this.sluff.reset(); this.K.fresh = true; this.wave = this.dazzle = 0; this.shook.fill(-1); this.P.n = this.G.n = 0; this.started = false; this.stream = this.tumble = this.plough = 0; this.evn = 0; }
 
@@ -467,13 +473,13 @@ export class Particles {
   puff(cell, x, y, z, vx, vy, vz, r0, r1, life, a, drag = 3, sink = 0.25, long = 0) {
     const P = this.P, i = P.slot(), { thin } = this; if (thin < 1) { a *= thin; r1 *= 0.5 + 0.5 * thin; life *= 0.4 + 0.6 * thin; }
     P.x[i] = x; P.y[i] = y; P.z[i] = z; P.vx[i] = vx; P.vy[i] = vy; P.vz[i] = vz; P.age[i] = 0; P.life[i] = life; P.r0[i] = r0 * this.big; P.r1[i] = r1 * this.big; P.a0[i] = a;
-    P.rot[i] = rnd() * 6.283; P.spin[i] = sr(0.9); P.cell[i] = cell; P.flip[i] = rnd() < 0.5 ? -1 : 1; P.drag[i] = drag; P.sink[i] = sink; P.long[i] = long; P.seed[i] = rnd() * 40;
+    P.rot[i] = rnd() * 6.283; P.spin[i] = sr(0.9); P.cell[i] = cell; P.flip[i] = (rnd() < 0.5 ? -1 : 1) * (this.mine ? 2 : 1); P.drag[i] = drag; P.sink[i] = sink; P.long[i] = long; P.seed[i] = rnd() * 40;
     P.gy[i] = y - 0.2; P.lie[i] = 0.16; P.mass[i] = a * r1 * r1 * this.big * this.big; P.tau[i] = 0; P.gs[i] = 0; P.gt[i] = 0;
     return i;
   }
   grain(kind, x, y, z, vx, vy, vz, size, life, drag) {
     const G = this.G, i = G.slot(), o = i * 8, g = G.g;
-    g[o] = x; g[o + 1] = y; g[o + 2] = z; g[o + 3] = size; g[o + 4] = vx; g[o + 5] = vy; g[o + 6] = vz; g[o + 7] = kind + rnd() * 0.99;
+    g[o] = x; g[o + 1] = y; g[o + 2] = z; g[o + 3] = size; g[o + 4] = vx; g[o + 5] = vy; g[o + 6] = vz; g[o + 7] = kind + rnd() * 0.99 + (this.mine && kind < 2 ? 8 : 0);
     G.age[i] = 0; G.life[i] = life; G.drag[i] = drag; G.size[i] = size;
   }
   // Whole number to emit this frame at a steady rate, carrying the remainder.
@@ -549,13 +555,14 @@ export class Particles {
     const { X, Z, N, O, lp, lv } = this, P = R.pos, v = R.vel, sp = Math.hypot(v[0], v[1], v[2]);
     const jump = Math.hypot(P[0] - lp[0], P[1] - lp[1], P[2] - lp[2]);
     if (!this.started || jump > 3 + sp * dt * 3) { lp[0] = P[0]; lp[1] = P[1]; lp[2] = P[2]; lv[0] = v[0]; lv[1] = v[1]; lv[2] = v[2]; this.started = true; }
-    this.basis(R, sp, dt);
+    this.basis(R, sp, dt); this.mine = this.chunks.mine = !!this.tint;
     this.events(R, sp);
     const soft = R.surface === 'powder' ? 0.42 + 0.58 * R.powder : R.surface === 'groomed' ? 0.30 + 0.26 * sat(R.slip * 1.6 - 0.5) : R.surface === 'ice' ? 0.045 : 0;
     if (R.mode === 'ground' || R.mode === 'finish') this.ride(R, sp, dt, soft);
     else if (R.mode === 'grind') this.grind(R, sp, dt, view);
     else if (R.mode === 'crash') this.wreck(R, sp, dt, soft);
     this.aloft = R.mode === 'air'; if (this.stream > 0) { this.stream -= dt; if (this.aloft) this.shed(R, dt); }
+    this.mine = this.chunks.mine = false; // what falls off a bough or slides down the gully is white
     this.boughs(R, sp, dt);
     this.sluff.step(dt, world, R); this.tongue(dt); this.chunks.step(dt, world);
     const H = this.heard, { K } = this; H.ice = sat(K.chip / 300); H.wet = K.wet; H.slide = this.sluff.load; H.pan = this.sluff.pan;
@@ -850,7 +857,8 @@ export class Particles {
       if (hop[i] && (i + f) % 2 === 0) { const y = world.heightAt(g[o], g[o + 2]); if (g[o + 1] < y + 0.012) { const n = world.normalAt(g[o], g[o + 2], this.neg), fall = -(g[o + 4] * n[0] + g[o + 6] * n[2]) / n[1]; g[o + 1] = y + 0.012; g[o + 5] = fall + Math.max(0.25, (fall - g[o + 5]) * rr(0.25, 0.6)) + 2.2 * rnd() * rnd(); const e = rr(0.86, 0.97); g[o + 4] = g[o + 4] * e + sr(0.8); g[o + 6] *= e; hop[i]--; } } // splinters skip over hard snow
       g[o] += g[o + 4] * dt; g[o + 1] += g[o + 5] * dt; g[o + 2] += g[o + 6] * dt; if (u > 0.7) g[o + 3] = size[i] * (1 - u) / 0.3;
       if (i % 6 === f && g[o + 1] < world.heightAt(g[o], g[o + 2]) - 0.02) {
-        if (g[o + 7] >= SPARK && g[o + 5] < 0) { g[o + 5] *= -0.35; g[o + 4] *= 0.6; g[o + 6] *= 0.6; g[o + 1] += 0.03; if (g[o + 7] < SPARK + 1) life[i] *= 0.6; } else G.kill(i--);
+        const kind = g[o + 7] % 8;
+        if (kind >= SPARK && g[o + 5] < 0) { g[o + 5] *= -0.35; g[o + 4] *= 0.6; g[o + 6] *= 0.6; g[o + 1] += 0.03; if (kind < SPARK + 1) life[i] *= 0.6; } else G.kill(i--);
       }
     }
   }
@@ -861,7 +869,7 @@ export class Particles {
     if (view.cam.vel) { c[0] = view.cam.vel[0]; c[1] = view.cam.vel[1]; c[2] = view.cam.vel[2]; } // a still can say how fast it is moving
     else if (dt > 0) { const cut = view.cam.cut || Math.hypot(cam[0] - L[0], cam[1] - L[1], cam[2] - L[2]) > 60 * dt + 1, k = cut ? 0 : 1 - Math.exp(-20 * dt); for (let i = 0; i < 3; i++) c[i] += ((cam[i] - L[i]) / dt * (cut ? 0 : 1) - c[i]) * (cut ? 1 : k); }
     for (let i = 0; i < 3; i++) L[i] = cam[i];
-    this.courseM = view.terrain && view.terrain.courseM; this.chunks.hill.uCourseM = this.courseM || this.white; this.sky(view, dt); this.lights(view);
+    this.courseM = view.terrain && view.terrain.courseM; this.chunks.hill.uCourseM = this.courseM || this.white; this.dyed(); this.sky(view, dt); this.lights(view);
     const settle = view.cam.cut || view.cam.vel; if (dt > 0 || settle) this.light(view);
     if (settle) this.sort(view, true, dt); this.sort(view, settle, dt); // paused: nothing may change, not even how many sit out
     this.gBuf.upload(this.G.g, this.G.n * 8);

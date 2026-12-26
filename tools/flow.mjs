@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Uses the real page the way a person would and checks what happens at each step.
 //   node tools/flow.mjs ride            choose a level, read the briefing, drop in, steer, jump, pause, finish, go on to the next one, leave
-//   node tools/flow.mjs menus           every briefing, Free Ride's mountains and lights, phone sizes
+//   node tools/flow.mjs menus           every briefing, Free Ride's mountains and lights, phone sizes, the wardrobe
 //   node tools/flow.mjs lessons [touch] a beginner who does what the boards of First Tracks say, and nothing else
 //   node tools/flow.mjs levels [id..]   a bot rides every level to the end, with the screen watched all the way
 //   node tools/flow.mjs gear            board or skis: from the title, in the middle of a run, and after coming back another day
@@ -107,6 +107,13 @@ if (part === 'ride') {
     seen.push(`${w}x${h}`); } return seen.join(', '); };
   await check('the briefing on a phone, upright and on its side', () => sizes(['Drop in', 'All levels', 'New mountain']));
   await check('all levels on a phone, upright and on its side', async () => { await click('All levels'); await until((g) => g.state === 'title'); return sizes(LEVELS.map((l) => l.name)); });
+  // Opened while the mountain is still going up, the wardrobe has to stay, and somebody has to stand in it once there is snow to stand on.
+  await check('the wardrobe: opened while a level loads, something changed, tried and taken back, on every shape of page', async () => {
+    const back = async (s) => { await page.waitForTimeout(400); await page.keyboard.press('Escape'); await page.waitForFunction((k) => window.__g.state === k, s); }, look = () => G((g) => ({ ...g.settings.look })), cell = (row, i) => page.locator(`[data-row="${row}"] .cell`).nth(i).click();
+    await page.locator('button:visible', { hasText: LEVELS[2].name }).first().click(); await click('Wardrobe'); await until((g) => g.state === 'fitting'); await until((g) => g.ready && !g.busy && g.R === g.mirror.R, 90000); const was = await look();
+    const shapes = await sizes(['Outfits', 'Extras', 'Surprise me', 'Done']); await click('Head'); await cell('head', 3); must((await G((g) => g.rider.wear.head)) === 'ears', 'nothing to see of what is tried on'); must((await look()).head === was.head, 'kept something that has yet to be won');
+    await click('Jacket'); await cell('main', 13); const now = await look(); must(now.main !== was.main, 'no other colour'); await back('brief'); must((await G((g) => g.rider.wear.head)) === was.head, 'still wearing what was only tried on'); must((await look()).main === now.main, 'forgot the colour'); await back('title'); return shapes;
+  });
 } else if (part === 'lessons') {
   await check('First Tracks, by somebody who only does what the boards say', async () => {
     await page.evaluate((touch) => {

@@ -12,18 +12,18 @@ const HOLD = {
   KeyJ: 'indy', KeyK: 'melon', KeyL: 'mute', KeyI: 'tail',
   KeyZ: 'indy', KeyX: 'melon', KeyC: 'mute', KeyV: 'tail',
 };
-const TAP = { Enter: 'confirm', NumpadEnter: 'confirm', Escape: 'pause', KeyP: 'pause', KeyR: 'reset', KeyQ: 'camera', KeyM: 'mute', KeyT: 'radio', KeyH: 'moves' };
+const TAP = { Enter: 'confirm', NumpadEnter: 'confirm', Escape: 'pause', KeyP: 'pause', KeyR: 'reset', KeyQ: 'camera', KeyM: 'mute', KeyT: 'radio', KeyG: 'wave', KeyH: 'moves' };
 const MENU = {
   ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down',
-  Enter: 'confirm', NumpadEnter: 'confirm', Space: 'confirm', Escape: 'back', KeyP: 'back', KeyH: 'moves',
+  Enter: 'confirm', NumpadEnter: 'confirm', Space: 'confirm', Escape: 'back', KeyP: 'back', KeyH: 'moves', KeyQ: 'turnleft', KeyE: 'turnright',
 };
 const GRABS = ['indy', 'melon', 'mute', 'tail'];
 const STEER = { left: 1, right: 1, up: 1, down: 1 };
 
 // Standard gamepad mapping.
 const PAD = { jump: 0, mute: 1, indy: 2, tail: 3, melon: 5, boost: 7, up: 12, down: 13, left: 14, right: 15 };
-const PAD_TAP = [[0, 'confirm'], [9, 'pause'], [8, 'reset'], [4, 'camera'], [11, 'radio']];
-const PAD_MENU = [[0, 'confirm'], [9, 'start'], [1, 'back'], [12, 'up'], [13, 'down'], [14, 'left'], [15, 'right']];
+const PAD_TAP = [[0, 'confirm'], [9, 'pause'], [8, 'reset'], [4, 'camera'], [10, 'wave'], [11, 'radio']];
+const PAD_MENU = [[0, 'confirm'], [9, 'start'], [1, 'back'], [12, 'up'], [13, 'down'], [14, 'left'], [15, 'right'], [4, 'turnleft'], [5, 'turnright']];
 
 // Keyboard steering: full lock in about a tenth of a second, let go in half that.
 const ATTACK = 9, RELEASE = 17;
@@ -78,7 +78,7 @@ export class Input {
   get device() { return this._device; }
   set device(d) { if (d !== this._device) { this._device = d; this.onDevice?.(d); } }
 
-  // While a menu is open it receives 'up' 'down' 'left' 'right' 'confirm' 'back' 'moves' 'start', and poll() reports a rider doing nothing.
+  // While a menu is open it receives 'up' 'down' 'left' 'right' 'confirm' 'back' 'moves' 'start' 'turnleft' 'turnright', and poll() reports a rider doing nothing.
   // Whatever is held when it closes has to be let go first, so choosing "Drop in" with Space does not also jump.
   get menu() { return this._menu; }
   set menu(fn) {

@@ -3,6 +3,7 @@
 //
 // Working space ("root"): origin at R.pos, +x toward the nose, +y the rider's balance line, +z over the toes.
 import { REST as DOWN } from './rest.js';
+import { SHAPES, joyOf } from './party.js';
 import {
   DEG, TAU, clamp, lerp, sat, smooth, damp, norm, add, sub, mul, mad, dot, cross, len, dist, mix3, reject,
   qid, qaxis, qmul, qconj, qrot, qnorm, qslerp, qbasis, qframe, Spring,
@@ -24,6 +25,7 @@ const J = JOINT;
 
 export const BONES = ['board', 'hips', 'spine', 'chest', 'neck', 'head', 'hood', 'pack', 'hemFL', 'hemFR', 'hemBL', 'hemBR'];
 for (const s of 'LR') for (const b of ['clav', 'arm0', 'arm1', 'elbow', 'fore0', 'fore1', 'hand', 'fingers', 'thumb', 'leg0', 'leg1', 'knee', 'shin', 'boot']) BONES.push(b + s);
+for (const s of 'LR') for (let i = 0; i < 5; i++) BONES.push('drape' + i + s); // what hangs off the shoulders: a scarf or a cape, see clothes.js
 export const B = Object.fromEntries(BONES.map((n, i) => [n, i]));
 
 // Where the boots sit on the board: +18 degrees in front, -9 behind, both turned out.
@@ -69,7 +71,7 @@ export const CH = [
   'kn', 'kt',                // knees pushed apart, front and back
   'hy', 'hp',                // head, on top of where it wants to look
 ];
-const NC = CH.length, ARM = ['lx', 'ly', 'lz', 'le', 'lc'].map((n) => CH.indexOf(n)), C = Object.fromEntries(CH.map((n, i) => [n, i]));
+const NC = CH.length, ARM = ['lx', 'ly', 'lz', 'le', 'lc'].map((n) => CH.indexOf(n)), ARMS = [...ARM, ...['rx', 'ry', 'rz', 're', 'rc'].map((n) => CH.indexOf(n))], C = Object.fromEntries(CH.map((n, i) => [n, i]));
 const shape = (o) => { const a = new Float32Array(NC).fill(NaN); for (const k in o) { if (!(k in C)) throw new Error('No pose channel ' + k); a[C[k]] = o[k]; } return a; };
 const layer = (out, s, w) => { if (w > 0.0005) for (let i = 0; i < NC; i++) if (s[i] === s[i]) out[i] += (s[i] - out[i]) * w; };
 const PAIR = [['lx', 'rx', -1], ['ly', 'ry', 1], ['lz', 'rz', 1], ['le', 're', 1], ['lc', 'rc', 1], ['fn', 'ft', 1], ['kn', 'kt', 1]].map(([a, b, s]) => [C[a], C[b], s]);
@@ -128,6 +130,8 @@ const S = {
   kneel: shape({ px: -0.02, py: 0.46, pz: -0.10, yaw: 0.20, pitch: 0.80, cyaw: 0.20, cpitch: 0.45, lx: 0.16, ly: -0.50, lz: 0.22, rx: -0.16, ry: -0.50, rz: 0.22, le: 0.4, re: 0.4, lc: 0.1, rc: 0.1, hp: -0.2 }),
 };
 
+const PARTY = Object.fromEntries(Object.entries(SHAPES).map(([k, o]) => [k, shape(o)])); PARTY.cheer = S.cheer;
+
 // Grabs. `at` is the point on the board in board space, `out` points off that edge; the hand that is not named stays free.
 const T = BOARD.edge, TIP = BOARD.half - 0.015;
 const GRABS = {
@@ -172,12 +176,14 @@ export class Pose {
   constructor() {
     this.m = new Float32Array(BONES.length * 12); // three rows per bone, world axes around `origin`
     this.origin = [0, 0, 0];
+    this.whole = { root: null, shift: null };     // from working space to the world, whatever a celebration has done to it
     this.flex = [0, 0];                           // nose and tail, metres at the tip
     this.bend = new Float32Array(4);              // elbows and knees, for anything that reacts to them
     this.points = { head: [0, 0, 0], chest: [0, 0, 0], hips: [0, 0, 0], handL: [0, 0, 0], handR: [0, 0, 0], nose: [0, 0, 0], tail: [0, 0, 0], footL: [0, 0, 0], footR: [0, 0, 0], lamp: { pos: [0, 0, 0], dir: [0, 0, -1] } };
     this.x = new Float32Array(NC); this.v = new Float32Array(NC); // sprung channels
     this.tgt = new Float32Array(NC); this.tmp = new Float32Array(NC); this.out = new Float32Array(NC);
-    this.w = {}; for (const k of ['air', 'grind', 'slide', 'nosep', 'tailp', 'toe', 'heel', 'tuck', 'brake', 'load', 'pop', 'spin', 'flip', 'drawn', 'wide', 'reach', 'ready', 'cheer', 'wave', 'pump', 'sw', 'wobble', 'free', 'kneel', 'lift', 'rest', 'down', 'knees', 'lay', 'plantL', 'plantR', 'lower', 'shove', 'back', 'brush', 'stretch', 'goggles']) this.w[k] = 0;
+    this.w = {}; for (const k of ['air', 'grind', 'slide', 'nosep', 'tailp', 'toe', 'heel', 'tuck', 'brake', 'load', 'pop', 'spin', 'flip', 'drawn', 'wide', 'reach', 'ready', 'cheer', 'wave', 'pump', 'sw', 'wobble', 'free', 'kneel', 'lift', 'rest', 'down', 'knees', 'lay', 'plantL', 'plantR', 'lower', 'shove', 'back', 'brush', 'stretch', 'goggles', 'joy']) this.w[k] = 0;
+    this.fx = { flip: 0, lie: 0, lift: 0, yaw: 0, d: new Float32Array(NC), move(ch, by) { this.d[C[ch]] += by; } }; // what a celebration does beyond its shapes, see party.js
     this.g = {}; for (const k in GRABS) this.g[k] = 0;
     this.vw = {};                                 // how fast each weight is moving
     this.hold = [0, 0]; this.grip = [{ at: [0, 0, T], out: Z }, { at: [0, 0, T], out: Z }]; this.skim = [0, 0];
@@ -192,9 +198,11 @@ export class Pose {
     this.legs = [0, 1].map(() => ({ S: null, E: null, W: null, pole: [0, 0, 1], q: qid() }));
     this.balls = new Float32Array(36);            // nine spheres (xyz, radius) that stand in for the body when shading it
     this.clock = 0;
-    this.fresh = true;
+    this.fresh = true; this.drape = null; this.str = null;
   }
   reset() { this.fresh = true; }
+  // What hangs from the shoulders, one of DRAPE in clothes.js, or nothing.
+  wear(drape) { this.drape = drape || null; this.str = null; }
 
   solve(R, dt, env = {}) {
     dt = clamp(dt, 0, 0.05); this.clock += dt;
@@ -207,12 +215,13 @@ export class Pose {
     this.blend(R, dt, env);
     if (R.mode === 'crash') this.fall(R, dt, env); else { this.doll = null; this.body(R, dt, env); }
     this.finish(R, dt, env);
+    if (this.drape) this.swish(R, dt, env);
     this.pp = R.pos.slice();
   }
 
   // Forget all motion: first frame, respawn, teleport.
   snap(R) {
-    this.fresh = false; this.pq = R.q.slice(); this.pv = R.vel.slice(); this.pp = R.pos.slice();
+    this.fresh = false; this.str = null; this.pq = R.q.slice(); this.pv = R.vel.slice(); this.pp = R.pos.slice();
     this.om = [0, 0, 0]; this.acc = [0, 0, 0]; this.doll = null; this.landed = 9; this.mode = R.mode;
     for (const k in this.w) this.w[k] = 0; for (const k in this.g) this.g[k] = 0; this.vw = {};
     this.w.air = R.mode === 'air' ? 1 : 0; this.w.sw = R.isSwitch ? 1 : 0; this.w.ready = R.mode === 'ready' ? 1 : 0;
@@ -272,7 +281,9 @@ export class Pose {
     to('free', air && !grab ? 1 : 0, 7); to('wide', grab && grab.id === 'eagle' && eta > 0.2 ? 1 : 0, 6);
     to('ready', mode === 'ready' ? 1 : 0, 5);
     if (!air) to('sw', R.isSwitch ? 1 : 0, 6);
-    const ft = mode === 'finish' ? R.t : 0;
+    const ft = mode === 'finish' && (R.joy || 'cheer') === 'cheer' ? R.t : 0;
+    const still = mode === 'finish' || mode === 'ready'; this.joyT = ft ? -1 : R.yay ?? -1; this.full = still;
+    to('joy', (ride || still) && this.joyT >= 0 && this.joyT < (still ? joyOf(R.joy).long : 9) ? 1 : 0, still ? 14 : 9);
     if (!this.settle) to('kneel', 0, 2.4); // up off the snow after a fall
     to('cheer', mode === 'finish' ? Math.max(smooth(2.3, 2.9, ft) * smooth(6.2, 5.4, ft), R.cheer || 0) : ride || mode === 'ready' ? R.cheer || 0 : 0, 6);
     to('wave', ride || mode === 'ready' ? R.wave || 0 : 0, 7);
@@ -331,7 +342,7 @@ export class Pose {
     if (w.rest > 0) { layer(tgt, S.lower, w.lower); layer(tgt, S.brush, w.brush); layer(tgt, S.stretch, w.stretch); layer(tgt, S.goggles, w.goggles); }
     if (w.grind > 0) { layer(tgt, S.fifty, w.grind); layer(tgt, S.slide, w.grind * w.slide); layer(tgt, S.nose, w.grind * w.nosep); layer(tgt, S.tail, w.grind * w.tailp); }
     if (w.ready > 0) layer(tgt, S.stand, w.ready);
-    layer(tgt, S.pump, w.pump); layer(tgt, S.cheer, w.cheer); this.greet(tgt); layer(tgt, S.kneel, smooth(0.15, 0.8, w.kneel));
+    layer(tgt, S.pump, w.pump); layer(tgt, S.cheer, w.cheer); this.party(R, tgt); this.greet(tgt); layer(tgt, S.kneel, smooth(0.15, 0.8, w.kneel));
 
     // Everything airborne is built on its own and laid over the riding shape.
     if (w.air > 0.001) {
@@ -370,6 +381,16 @@ export class Pose {
     for (const i of ARM) if (S.wave[i] === S.wave[i]) tgt[i] += (S.wave[i] - tgt[i]) * k;
   }
 
+  // One of the celebrations: all of it while standing, only the arms of the short one on the move.
+  party(R, tgt) {
+    const { fx, w } = this; fx.flip = fx.lie = fx.lift = fx.yaw = 0; fx.d.fill(0); if (w.joy < 0.002) return;
+    const j = joyOf(R.joy), k = w.joy, t = this.joyT >= 0 ? (this.joyLast = this.joyT) : this.joyLast || 0;
+    if (this.full && j.play) return j.play(t, (name, by) => layer(tgt, PARTY[name], by * k), fx);
+    const put = (name, by) => { const s = PARTY[name], u = by * k * (1 - w.air); for (const i of ARMS) if (s[i] === s[i]) tgt[i] += (s[i] - tgt[i]) * u; };
+    if (this.full) { put('cheer', smooth(0, 0.3, t) * smooth(j.long, j.long - 0.5, t)); return; }
+    j.ride(t, put, fx); for (let i = 0; i < NC; i++) if (!ARMS.includes(i)) fx.d[i] = 0; fx.flip = fx.lie = fx.lift = fx.yaw = 0;
+  }
+
   // Small things that keep the figure alive, added after the springs so they stay crisp.
   live(R, dt, t) {
     const { w, out: o } = this, go = sat(R.speed / 14), ground = 1 - w.air, calm = 1 - w.ready;
@@ -393,6 +414,7 @@ export class Pose {
     o[C.ly] += sin(a1) * wh + (0.10 + sin(b1)) * wb; o[C.lz] += cos(a1) * wh + cos(b1) * wb * 0.7; o[C.lx] += w.wobble * 0.10;
     o[C.ry] += sin(a2) * wh + (0.10 + sin(b2)) * wb; o[C.rz] += cos(a2) * wh + cos(b2) * wb * 0.7; o[C.rx] -= w.wobble * 0.10;
     o[C.le] += w.wobble * 0.4; o[C.re] += w.wobble * 0.4; o[C.croll] += sin(b1 * 0.5) * wb * 0.5;
+    if (w.joy > 0.002) for (let i = 0; i < NC; i++) o[i] += this.fx.d[i] * w.joy;
     // A wave comes from the elbow, side to side; both arms up for somebody go up and down.
     if (w.wave > 0.01) { o[C.lx] += sin(t * 9.5) * 0.17 * w.wave; o[C.ly] -= (0.5 - 0.5 * Math.cos(t * 19)) * 0.03 * w.wave; }
     if (w.cheer > 0.01 && R.cheer > 0) { const u = sin(t * 11) * 0.07 * w.cheer; o[C.ly] += u; o[C.ry] += sin(t * 11 + 0.5) * 0.07 * w.cheer; o[C.py] += u * 0.25; }
@@ -437,7 +459,7 @@ export class Pose {
     }
 
     // Board.
-    const vis = qmul(qaxis(Y, o[C.bw]), qmul(qaxis(Z, o[C.bp]), qaxis(X, o[C.br] + more)));
+    const vis = qmul(qaxis(Y, o[C.bw] + this.fx.yaw * w.joy), qmul(qaxis(Z, o[C.bp]), qaxis(X, o[C.br] + more)));
     const bq = this.bq = qnorm(qmul(rel, vis));
     const roll = abs(tilt + more), sink = lerp(0.018, 0.075, sat(R.powder ?? 0.3));
     const onEdge = (1 - w.air) * (1 - w.rest) * max(0, sin(min(roll, 1.3)) * BOARD.edge - sink * sat(roll * 3));
@@ -746,9 +768,15 @@ export class Pose {
   }
 
   write(R, shift, pn, pk) {
-    const { m, root } = this, P = this.points;
+    const { m, fx } = this, P = this.points; let { root } = this;
+    if (this.w.joy > 0.002 && !this.doll && (fx.flip || fx.lie || fx.lift)) { // the whole figure, board and all: over backwards about its middle, or down on its back about the heel edge
+      const lie = fx.lie * (PI / 2 - 0.05) * this.w.joy, c = lie ? [0, 0.02, -0.13] : [0, 0.92, 0], q = qaxis(X, fx.flip - lie), up = fx.lift * this.w.joy + 0.10 * sat(lie);
+      shift = sub(add(shift, qrot(qconj(q), add(c, [0, up, 0]))), c); root = qmul(root, q);
+    }
+    this.whole.root = root; this.whole.shift = shift;
     for (let i = 0; i < 3; i++) this.origin[i] = R.pos[i];
     for (let b = 0; b < this.bones.length; b++) {
+      if (b >= B.drape0L && b <= B.drape4R) continue; // what hangs is placed by swish()
       const q = qmul(root, this.bones[b].q), t = qrot(root, add(this.bones[b].t, shift)), [x, y, z, s] = q, o = b * 12;
       m[o] = 1 - 2 * (y * y + z * z); m[o + 1] = 2 * (x * y - z * s); m[o + 2] = 2 * (x * z + y * s); m[o + 3] = t[0];
       m[o + 4] = 2 * (x * y + z * s); m[o + 5] = 1 - 2 * (x * x + z * z); m[o + 6] = 2 * (y * z - x * s); m[o + 7] = t[1];
@@ -771,6 +799,75 @@ export class Pose {
     P.nose = on([BOARD.half, 0.05 + this.flex[0], 0]); P.tail = on([-BOARD.half, 0.05 + this.flex[1], 0]);
     const qk = qmul(root, this.qk); P.lamp.pos = w(add(pk, qrot(this.qk, [0, 0.16, 0.15]))); P.lamp.dir = norm(qrot(qk, [0, -0.10, 1]));
   }
+}
+
+// ---- scarf and cape ------------------------------------------------------------------------------------------------------
+// Two strands of points on strings, measured from the rider, who meets the air at the speed of the ride: they hang when you stand, stream out
+// behind when you go, and wrap about you when you tumble. The body is the nine spheres and a flat back, the snow is where it is.
+const LINKS = 5, DRAG = 1.15, GAP = 0.055;
+Pose.prototype.swish = function swish(R, dt, env) {
+  const D = this.drape, { m, balls } = this, cb = B.chest * 12, hb = B.hips * 12, [ox, oy, oz] = R.pos;
+  const at = (o, x, y, z, i) => m[o + i * 4] * x + m[o + i * 4 + 1] * y + m[o + i * 4 + 2] * z + m[o + i * 4 + 3];
+  const N = LINKS * 2; let S = this.str; const wide = (k) => D.x + (D.x1 - D.x) * k / (LINKS - 1);
+  if (!S || S.D !== D) { // hanging straight down from where it is sewn on
+    S = this.str = { D, p: new Float64Array(N * 3), v: new Float64Array(N * 3), t: 0 };
+    for (let s = 0; s < 2; s++) for (let k = 0; k < LINKS; k++) for (let a = 0; a < 3; a++) { const i = (s * LINKS + k) * 3 + a; S.p[i] = at(cb, (s ? -1 : 1) * wide(k), D.y - k * D.link, D.z - 0.01 * k, a); S.v[i] = 0; }
+    S.was = R.vel.slice();
+  }
+  const { p, v } = S, n = max(1, min(4, Math.ceil(dt / 0.009))), h = dt / n, sp = R.speed || 0;
+  for (let i = 0; i < N * 3; i++) v[i] -= clamp(R.vel[i % 3] - S.was[i % 3], -3, 3); // left behind when the rider is pushed
+  for (let a = 0; a < 3; a++) S.was[a] = R.vel[a];
+  const bx = m[cb + 2], by = m[cb + 6], bz = m[cb + 10]; // out of the chest
+  for (let q = 0; q < n && h > 0; q++) {
+    S.t += h; const u = (q + 1) / n;
+    for (let s = 0; s < 2; s++) for (let k = 0; k < LINKS; k++) {
+      const i = (s * LINKS + k) * 3;
+      if (!k) { for (let a = 0; a < 3; a++) p[i + a] += (at(cb, (s ? -1 : 1) * D.x, D.y, D.z, a) - p[i + a]) * (u === 1 ? 1 : 1 / (n - q)); continue; }
+      // The air stands still but for its eddies, which come down the cloth as waves and grow with speed.
+      const f = S.t * (5 + sp * 0.42) - k * 1.15 + (D.loose ? s * 2.1 : s * 0.5), g = min(sp, 24) * 0.19 + 0.12, side = sin(f) * g + sin(f * 0.43 + 1 + s) * g * 0.7, lift = sin(f * 0.81 + 2) * g * 0.8, c = DRAG * D.catch * (1 + 0.03 * sp);
+      const ax = c * (m[cb] * side - R.vel[0] - v[i]), ay = c * (lift - R.vel[1] - v[i + 1]) - 9.8, az = c * (m[cb + 8] * side - R.vel[2] - v[i + 2]);
+      v[i] += ax * h; v[i + 1] += ay * h; v[i + 2] += az * h;
+      p[i] += v[i] * h; p[i + 1] += v[i + 1] * h; p[i + 2] += v[i + 2] * h;
+    }
+    // Strings and cloth between them, then whatever is in the way. What moved a point is taken into its speed.
+    for (let it = 0; it < 5; it++) {
+      for (let s = 0; s < 2; s++) for (let k = 1; k < LINKS; k++) { tie(p, v, (s * LINKS + k - 1) * 3, (s * LINKS + k) * 3, D.link * 0.97, D.link, k > 1 ? 0.5 : 0, k > 1 ? 0.5 : 1, h); if (k > 1) tie(p, v, (s * LINKS + k - 2) * 3, (s * LINKS + k) * 3, D.link * 1.5, D.link * 2, 0, 1, h); }
+      for (let k = 1; k < LINKS; k++) tie(p, v, k * 3, (LINKS + k) * 3, D.loose ? 0.05 : wide(k) * 1.5, D.loose ? 0.4 : wide(k) * 2, 0.5, 0.5, h);
+      for (let i = 3; i < N * 3; i += 3) {
+        if (i === LINKS * 3) continue;
+        for (let b = 0; b < 36; b += 4) { // the body
+          const x = p[i] - balls[b], y = p[i + 1] - balls[b + 1], z = p[i + 2] - balls[b + 2], r = balls[b + 3] + 0.045, d2 = x * x + y * y + z * z; if (d2 >= r * r) continue;
+          const d = sqrt(d2) || 1e-4, k = (r - d) / d; push(p, v, i, x * k, y * k, z * k, h);
+        }
+        for (const [o, Y0, Y1, back] of BACKS) { // and the flat of the back, where the spheres leave gaps
+          const x = p[i] - m[o + 3], y = p[i + 1] - m[o + 7], z = p[i + 2] - m[o + 11], lx = m[o] * x + m[o + 4] * y + m[o + 8] * z, ly = m[o + 1] * x + m[o + 5] * y + m[o + 9] * z, lz = m[o + 2] * x + m[o + 6] * y + m[o + 10] * z;
+          const far = lz + back + GAP; if (ly < Y0 || ly > Y1 || far <= 0 || far > 0.20 || abs(lx) > 0.30) continue;
+          push(p, v, i, -m[o + 2] * far, -m[o + 6] * far, -m[o + 10] * far, h);
+        }
+        if (env.heightAt && it > 3 && p[i + 1] < 0.9) { const y = env.heightAt(ox + p[i], oz + p[i + 2]) - oy + 0.03; if (p[i + 1] < y) { p[i + 1] = y; v[i] *= 0.9; v[i + 2] *= 0.9; if (v[i + 1] < 0) v[i + 1] = 0; } }
+      }
+    }
+    for (let i = 0; i < N * 3; i++) if (!(abs(v[i]) < 60)) v[i] = clamp(v[i] || 0, -60, 60);
+  }
+  // Each point turns with the string through it and with the cloth between the two strands.
+  for (let s = 0; s < 2; s++) for (let k = 0; k < LINKS; k++) {
+    const i = (s * LINKS + k) * 3, a = max(0, k - 1), b = min(LINKS - 1, k + 1), i0 = (s * LINKS + a) * 3, i1 = (s * LINKS + b) * 3, o = B['drape' + k + (s ? 'R' : 'L')] * 12;
+    let ux = p[i0] - p[i1], uy = p[i0 + 1] - p[i1 + 1], uz = p[i0 + 2] - p[i1 + 2]; const l = Math.hypot(ux, uy, uz) || 1; ux /= l; uy /= l; uz /= l;
+    let x = m[cb], y = m[cb + 4], z = m[cb + 8]; const L = k * 3, Q = (LINKS + k) * 3;
+    if (!D.loose) { const cx = p[L] - p[Q], cy = p[L + 1] - p[Q + 1], cz = p[L + 2] - p[Q + 2], c = Math.hypot(cx, cy, cz) || 1; x += 2 * cx / c; y += 2 * cy / c; z += 2 * cz / c; }
+    else { const t = sin(S.t * 3.1 - k * 0.8 + s * 2) * 0.35 * k / LINKS * min(1, sp / 6); x += bx * t; y += by * t; z += bz * t; } // a scarf turns about itself a little
+    const e = x * ux + y * uy + z * uz; x -= ux * e; y -= uy * e; z -= uz * e; const c = Math.hypot(x, y, z) || 1; x /= c; y /= c; z /= c;
+    const zx = y * uz - z * uy, zy = z * ux - x * uz, zz = x * uy - y * ux, X0 = (s ? -1 : 1) * wide(k), Y0 = D.y - k * D.link, Z0 = D.z;
+    m[o] = x; m[o + 1] = ux; m[o + 2] = zx; m[o + 3] = p[i] - (x * X0 + ux * Y0 + zx * Z0);
+    m[o + 4] = y; m[o + 5] = uy; m[o + 6] = zy; m[o + 7] = p[i + 1] - (y * X0 + uy * Y0 + zy * Z0);
+    m[o + 8] = z; m[o + 9] = uz; m[o + 10] = zz; m[o + 11] = p[i + 2] - (z * X0 + uz * Y0 + zz * Z0);
+  }
+};
+const BACKS = [[B.chest * 12, 1.10, 1.44, 0.165], [B.hips * 12, 0.74, 1.10, 0.185]]; // bone, from, to, how far behind the middle
+function push(p, v, i, x, y, z, h) { p[i] += x; p[i + 1] += y; p[i + 2] += z; const k = 0.6 / h; v[i] += x * k; v[i + 1] += y * k; v[i + 2] += z * k; }
+function tie(p, v, a, b, lo, hi, wa, wb, h) {
+  const x = p[b] - p[a], y = p[b + 1] - p[a + 1], z = p[b + 2] - p[a + 2], l = Math.hypot(x, y, z) || 1e-5, t = l < lo ? lo : l > hi ? hi : l; if (t === l) return;
+  const k = (l - t) / l; if (wa) push(p, v, a, x * k * wa, y * k * wa, z * k * wa, h); push(p, v, b, -x * k * wb, -y * k * wb, -z * k * wb, h);
 }
 
 // ---- point masses for falling: shoulders, hips, head, elbows, hands, knees; left before right ----------------------

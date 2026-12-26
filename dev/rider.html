@@ -11,6 +11,7 @@
 //   ?cam=behind                  behind | side | toes | front | close | low | az,el,dist,fov,height (degrees, metres)
 //   ?gear=ski                    on skis, whatever else is asked for
 //   ?cols=3 &outfit=0 &cond=0 &d=2100 &snowed=0 &clay=1
+//   ?look=main:pine,head:bobble   somebody dressed out of looks.js, from the first outfit on or from another: 2,back:cape
 //   ?coarse=1                  the lighter bodies of others.js, 1 or 2   &cast=learner   somebody out of company.js
 //   ?plain=1                     skip the mountain: flat snow, quicker. &sun=az,el lights it from the camera's side.
 import { stage, num, query as q } from './stage.js';
@@ -47,11 +48,13 @@ const POSES = {
   fifty: { mode: 'grind', h: 0.5, speed: 14, surface: 'metal' }, slide: { mode: 'grind', h: 0.5, speed: 14, surface: 'metal', yaw: 90, style: 'boardslide' },
   nosepress: { mode: 'grind', h: 0.5, speed: 12, style: 'nosepress' }, tailpress: { mode: 'grind', h: 0.5, speed: 12, style: 'tailpress' },
   ready: { mode: 'ready', speed: 0 }, stop: { mode: 'finish', speed: 1, yaw: 80, at: 0.4, brake: 1 }, pump: { mode: 'finish', speed: 0, yaw: 80, at: 2.0 }, cheer: { mode: 'finish', speed: 0, yaw: 80, at: 4.0 },
-  wave: { mode: 'ready', speed: 0, yaw: 90, wave: 1 }, hurray: { mode: 'ready', speed: 0, yaw: 90, cheer: 1 }, rwave: { speed: 14, wave: 1 }, rcheer: { speed: 14, cheer: 1 }, look: { mode: 'ready', speed: 0, yaw: 90, look: [6, 1.5, 9] },
+  party: { mode: 'ready', speed: 0, yaw: 90, yay: 1 }, yay: { speed: 14, yay: 1 }, wave: { mode: 'ready', speed: 0, yaw: 90, wave: 1 }, hurray: { mode: 'ready', speed: 0, yaw: 90, cheer: 1 }, rwave: { speed: 14, wave: 1 }, rcheer: { speed: 14, cheer: 1 }, look: { mode: 'ready', speed: 0, yaw: 90, look: [6, 1.5, 9] },
 };
 
 // Moving sequences: set R for time t.
 const SEQS = {
+  // A celebration from start to finish: &joy=bow
+  party(R, t, P) { P.yaw = 80; R.speed = 0; R.joy = q.get('joy') || 'cheer'; Object.assign(R, { mode: 'finish', t, yay: t }); },
   // Carve toe to heel, load, pop, three-sixty with an indy, land, ride on.
   air(R, t, P) {
     const e = smooth(0, 0.3, t) * smooth(0.85, 0.55, t) - smooth(0.7, 0.95, t) * smooth(1.35, 1.15, t);
@@ -97,6 +100,7 @@ addEventListener('load', async () => { try {
   }
   const t0 = performance.now(); await rider.build(); tb = performance.now() - t0;
   rider.setOutfit(num('outfit', 0));
+  if (q.has('look')) { const { dress, readLook } = await import('../js/looks.js'), l = readLook(/^\d$/.test(q.get('look')) ? +q.get('look') : 0); for (const p of q.get('look').split(',')) { const [k, v] = p.split(':'); if (v) l[k] = v; } rider.setOutfit(dress(l)); }
   if (q.has('cast')) rider.setOutfit((await import('../js/company.js')).CAST.find((o) => o.id === q.get('cast')).outfit);
   let light = 0; if (q.has('coarse')) { const t = performance.now(); rider.lighten(); light = performance.now() - t; rider.tris = [rider.tris, ...rider.lite.map((m) => m.tris)].join(' / '); const draw = rider.draw.bind(rider); rider.draw = (pass) => draw(pass, num('coarse', 1)); }
   if (q.get('gear') === 'ski') { rider.mount('ski', true); const { ms, mesh, lite } = rider.ski; light = ms; rider.tris = mesh.tris; rider.verts = mesh.verts; if (lite) rider.tris = [mesh, ...lite].map((m) => m.tris).join(' / '); }
@@ -128,7 +132,7 @@ addEventListener('load', async () => { try {
       const back = (i - N + 1) * dt;
       R.t = p.at ?? 2 + i * dt; R.air.t = p.at ?? 1; R.air.eta = p.eta ?? 1; R.air.grab = p.grab || null; R.grind.style = p.style || '50-50';
       if (p.spinning) P.spin = -(p.spinning * back) / DEG; if (p.flipping) P.flip = p.flip + (p.flipping * back) / DEG;
-      place(R, P, dt); R.wave = p.wave || 0; R.cheer = p.cheer || 0; R.look = p.look ? add(R.pos, p.look) : null; rider.update(R, dt, env);
+      place(R, P, dt); R.wave = p.wave || 0; R.cheer = p.cheer || 0; R.look = p.look ? add(R.pos, p.look) : null; R.joy = q.get('joy') || 'cheer'; if (p.yay) R.yay = num('at', 1) + (i - N + 1) * dt; rider.update(R, dt, env);
     }
     return R;
   };

@@ -13,7 +13,11 @@ import { Props } from './props.js';
 import { Pipework } from './pipework.js';
 import { Particles } from './particles.js';
 import { Trails } from './trails.js';
-import { Rider, OUTFITS } from './rider.js';
+import { Rider } from './rider.js';
+import { dress, packLook, readLook, readyOf, same } from './looks.js';
+import { Earn } from './earn.js';
+import { Party } from './party.js';
+import { Mirror } from './mirror.js';
 import { known as onFoot } from './gear.js';
 import { Bears } from './bears.js';
 import { Physics } from './physics.js';
@@ -116,14 +120,17 @@ export class Game {
   constructor({ canvas, ui, input, audio, bus, store, query }) {
     Object.assign(this, { canvas, ui, input, audio, bus, store, query });
     this.demoBus = new Bus();
-    this.state = 'boot'; this.chase = new Chase(bus); this.cinema = new Cinema(); this.replay = new Replay(bus);
+    this.state = 'boot'; this.chase = new Chase(bus); this.cinema = new Cinema(); this.mirror = new Mirror(); this.replay = new Replay(bus); this.party = new Party(bus);
     this.time = 1; this.bot = query.has('bot');
     this.saved = store.get('settings', {});
-    this.settings = { quality: 'auto', music: 0.7, effects: 0.8, muted: false, station: 'front', outfit: 0, gear: 'board', keys: true, seed: 7, condition: 'bluebird', ...this.saved };
+    this.settings = { quality: 'auto', music: 0.7, effects: 0.8, muted: false, station: 'front', gear: 'board', keys: true, seed: 7, condition: 'bluebird', ...this.saved };
+    this.settings.look = readLook(this.settings.look ?? this.settings.outfit); delete this.settings.outfit; // it used to be the number of one of four
     this.settings.gear = onFoot(this.query.get('gear') || this.settings.gear);
+    this.party.joy = this.settings.look.joy;
     this.bests = store.get('bests', {});      // by mountain, for free rides
     this.record = store.get('levels', {});    // by level: which goals were ever reached, and the best score
     this.known = store.get('moves', []);      // moves that need no teaching any more
+    this.earn = new Earn({ bus, store, record: () => this.record, light: () => this.condition?.id });
     this.judges = new Judges(bus); this.goals = new Goals(bus); this.lessons = new Lessons(bus);
     // ?level=night-shift opens a level, ?seed=12 any mountain, ?cond=0 to 2 any light.
     this.choose(query.has('level') ? levelOf(query.get('level')) : query.has('seed') || !ui.brief ? levelOf('free') : this.nextUp());
@@ -131,7 +138,7 @@ export class Game {
     this.settings.station = ui.dial.known(this.settings.station); ui.dial.turn(this.settings.station); audio.tune(this.settings.station);
     audio.shelf.onChange = (none) => { ui.dial.write(none ? 'These files would not play' : audio.shelf.title); if (this.state === 'run' || none) ui.dial.show(); };
     audio.onLost = () => { ui.dial.turn('front'); ui.dial.show(); };
-    ui.wardrobe(OUTFITS); ui.onAction((name, value) => this.action(name, value));
+    ui.wardrobe(this.earn); ui.onAction((name, value) => this.action(name, value));
     bus.on('finish', (r) => this.finished(r));
     bus.on('goal', ({ i }) => { this.entry().done[i] = true; this.store.set('levels', this.record); }); // at once: they may never reach the finish
     bus.on('*', (name, e) => { if (this.lessons.on) for (const m of movesIn(name, e)) if (!this.known.includes(m)) { this.known.push(m); this.store.set('moves', this.known); } });
@@ -141,13 +148,20 @@ export class Game {
     // Whatever else lives on the hill. Each of them may have: setWorld(world, level) when a mountain has been raised, reset(R) when somebody new
     // sets off down it or the picture cuts elsewhere, step(dt, R, game) every frame, and warm(R) to stand in front of the camera once before
     // anybody looks, see warm(). What they draw they hang up in the view themselves.
-    this.life = [];
+    this.life = []; this.waving = 0;
     this.still = matchMedia('(prefers-reduced-motion: reduce)'); // then: no shake, no motion blur, no slow motion
     addEventListener('resize', () => { this.sized = false; });
     document.addEventListener('visibilitychange', () => { this.seen = performance.now(); if (document.hidden && this.state === 'run') this.pause(); });
   }
 
   save() { this.store.set('settings', this.settings); }
+  // Everything that shows what the player wears. Without `keep` it is only tried on: see fitting().
+  wear(look, keep = true) {
+    const o = dress(look); this.rider?.setOutfit(o); this.particles?.dye(o.trail);
+    this.party.joy = o.joy; if (!keep) return;
+    const s = this.settings; s.look = readLook(look); if (readyOf(s.look) < 0) s.own = packLook(s.look); // the last one they put together themselves
+    this.save(); this.ui.setSettings({ look: s.look, own: s.own });
+  }
 
   // ---- Levels -------------------------------------------------------------------------------------
   // Free Ride goes wherever and whenever the player likes. The others have a mountain and a light of their own.
@@ -193,7 +207,7 @@ export class Game {
   // One step of loading. A lost graphics context turns every call into a silent nothing, so ask before and after.
   async step(p, label) {
     if (this.dead) throw new Error(LOST);
-    if (this.state !== 'title') this.ui.loading(p, label);
+    if (this.state !== 'title' && this.state !== 'fitting') this.ui.loading(p, label); // whoever is dressing goes on with that, and stands in the snow once there is some
     await breathe();
     if (this.dead) throw new Error(LOST);
   }
@@ -209,10 +223,10 @@ export class Game {
     const quality = this.tier = this.query.get('q') || (this.settings.quality === 'auto' ? this.settings.auto || guessTier() : this.settings.quality);
     this.gov = new Governor(quality === 'low' ? 0.4 : 0.5);
     const view = this.view = new View({ quality });
-    this.forest = new Forest({ quality }); this.props = new Props({ quality }); this.pipework = new Pipework({ quality }); this.signs = new Signs({ quality }); this.rider = new Rider({ quality }); this.rider.wear = this.settings.outfit; this.rider.wax();
-    this.trails = new Trails({ quality }); this.particles = new Particles({ quality }); this.bears = new Bears({ quality });
-    this.others = new Others({ body: this.rider, trails: this.trails, particles: this.particles, quality, hidden: () => this.state === 'results' });
-    this.company = new Company(this.others, { quality, wears: () => this.settings.outfit });
+    this.forest = new Forest({ quality }); this.props = new Props({ quality }); this.pipework = new Pipework({ quality }); this.signs = new Signs({ quality }); this.rider = new Rider({ quality }); this.rider.wear = dress(this.settings.look); this.rider.wax();
+    this.trails = new Trails({ quality }); this.particles = new Particles({ quality }); this.particles.dye(dress(this.settings.look).trail); this.bears = new Bears({ quality });
+    this.others = new Others({ body: this.rider, trails: this.trails, particles: this.particles, quality, hidden: () => this.state === 'results' || this.state === 'fitting' });
+    this.company = new Company(this.others, { quality, wears: () => dress(this.settings.look) });
     this.regionP = makeRegionProgram(+this.query.get('res') || TIERS[quality].region);
     this.coarseP = this.regionP.res === COARSE ? this.regionP : makeRegionProgram(COARSE);
     await compileAll((p) => say(0.03 + 0.30 * p, 'Lighting the lifts'));
@@ -248,7 +262,7 @@ export class Game {
     await say(0.85, 'Hanging the lifts'); this.forest.setWorld(world); await breathe(); this.props.setWorld(world); this.pipework.setWorld(world); await breathe(); this.signs.gear = this.settings.gear; this.signs.setWorld(world);
     await say(0.97, 'Opening the gate');
     this.ride = new Physics(world, this.bus); this.demo = new Physics(world, this.demoBus); this.ride.state.gear = this.demo.state.gear = this.settings.gear; this.pilot = new Autopilot(world, { seed });
-    this.chase.setWorld(world); this.cinema.setWorld(world); this.trails.reset(); this.R = this.demo.state;
+    this.chase.setWorld(world); this.cinema.setWorld(world); this.mirror.world = null; this.trails.reset(); this.R = this.demo.state;
     for (const l of this.life) l.setWorld?.(world, level);
     this.mountain = mountainName(seed);
     if (!this.query.has('film')) await this.warm();
@@ -261,7 +275,7 @@ export class Game {
     try { while (!this.ready) await this.climb().catch((e) => { if (e !== ELSEWHERE) throw e; }); } catch (e) { return this.dead && this.away ? this.rebuild() : this.fail(e); } finally { this.raising = false; }
     this.turn = 0; this.attract();
     if (this.later) { this.later = false; return this.requality(); }
-    if (this.state === 'brief') { this.show(); if (this.eager) this.drop(); }
+    if (this.state === 'fitting') this.stand(); else if (this.state === 'brief') { this.show(); if (this.eager) this.drop(); }
   }
   // Draw a little of everything while nobody can see it, in a tiny picture. Many drivers build a pipeline only when it is first
   // used, and would otherwise stop for that in the middle of a ride.
@@ -294,7 +308,7 @@ export class Game {
     if (d) { this.demo.start(); this.demo.respawn(d); }
     this.fresh();
   }
-  fresh() { this.cam = null; this.trails.reset(); this.particles.reset(); this.signs.reset(); this.cinema.reset(); this.chase.reset(); for (const l of this.life) l.reset?.(this.R); this.dip = 1; }
+  fresh() { this.cam = null; this.trails.reset(); this.particles.reset(); this.signs.reset(); this.cinema.reset(); this.chase.reset(); this.party.reset(); this.waving = 0; for (const l of this.life) l.reset?.(this.R); this.dip = 1; }
   // Behind the menus somebody rides the mountain of the chosen level, as soon as it stands.
   title() {
     const was = this.state; this.state = 'title'; this.eager = false; this.quiet(); this.audio.setScene('title'); this.time = 1;
@@ -321,8 +335,34 @@ export class Game {
     this.judges.start(level.judged ? world.plan : null);
     goals.set(level.goals, this.entry().done, world.plan); lessons.set(world, this.known);
     this.ui.ride(world.plan, { level: this.card(level), goals: goals.report() }); this.audio.setScene('run');
-    goals.start(ride.state); lessons.start(); ride.start(); this.time = 1; this.over = 0;
+    this.earn.start(ride.state); goals.start(ride.state); lessons.start(); ride.start(); this.time = 1; this.over = 0;
   }
+  // ---- The wardrobe -------------------------------------------------------------------------------
+  // The player in the snow in front of you, see mirror.js. It opens from the title, the briefing and the results and goes back there.
+  fitting(row = null) {
+    if (!['title', 'brief', 'results'].includes(this.state)) return;
+    this.from = this.state; this.state = 'fitting'; this.eager = false; this.audio.setScene('title'); this.time = 1;
+    this.ui.fitting({ look: this.settings.look, row, gear: this.settings.gear });
+    if (this.ready) this.stand();
+  }
+  // Out in front, as soon as there is a mountain to stand on.
+  stand() {
+    const { mirror, world, view } = this; this.R = mirror.R; this.R.gear = this.settings.gear;
+    if (mirror.world !== world) mirror.set(world, view.light.sun, view.cond.night ? null : (x, z) => view.terrain.sunAt(x, z)); else mirror.enter();
+    this.fresh(); mirror.show(this.ui.trying || 'all');
+  }
+  leave() {
+    if (this.state !== 'fitting') return;
+    const back = this.from; this.earn.look(); this.wear(this.settings.look, false); // whatever was only being tried on comes off again
+    if (back === 'title') this.title(); else if (back === 'brief') this.brief(); else { this.state = 'results'; this.fresh(); this.clip(); this.tell(); this.sized = false; this.audio.setScene('results'); }
+  }
+  // A hand up to whoever is around. They wave back.
+  wave() { if (this.R.mode === 'crash') return; this.waving = 1.7; this.company.greeted(); this.bus.emit('wave', {}); }
+  waved(R, dt) {
+    const on = this.waving > 0; this.waving = Math.max(0, this.waving - dt);
+    R.wave = on ? damp(R.wave, 1, 8, dt) : R.wave < 0.005 ? 0 : damp(R.wave, 0, 7, dt); R.look = on ? this.company.near(R, 45) : null;
+  }
+
   pause() { if (this.state !== 'run' || this.over) return; this.state = 'pause'; this.ui.pause(true); this.audio.setScene('pause'); this.bus.emit('pause', {}); }
   resume() { if (this.state !== 'pause') return; this.state = 'run'; this.ui.pause(false); this.audio.setScene('run'); this.bus.emit('resume', {}); }
   finished(r) { this.result = r; this.over = 0.01; }
@@ -332,10 +372,16 @@ export class Game {
     this.store.set('levels', this.record); this.store.set('bests', this.bests);
     this.state = 'results'; this.quiet();
     const photo = this.replay.best ? this.photograph() : null;
-    this.fresh();
-    if (this.replay.best) { this.R = this.replay.rewind(); this.cinema.cover(this.replay); } else this.cinema.orbit();
+    this.fresh(); this.clip();
     const up = this.upNext = this.nextUp(level), next = this.ui.brief ? up && { id: up.id, name: up.name } : Object.entries(MEDALS).map(([medal, score]) => ({ medal, score })).filter((m) => m.score > r.score).sort((a, b) => a.score - b.score)[0] || null;
-    this.ui.results(r, { best, isNew, photo, next, level: this.card(level), goals: goals.report(), medal: goals.medal }); this.audio.setScene('results');
+    this.told = [r, { best, isNew, photo, next, level: this.card(level), goals: goals.report(), medal: goals.medal, won: this.earn.take() }]; this.was = this.settings.look; this.tell(); this.audio.setScene('results');
+  }
+  clip() { if (this.replay.best) { this.R = this.replay.rewind(); this.cinema.cover(this.replay); } else { this.R = this.ride.state; this.cinema.orbit(); } }
+  tell() { this.retake(); this.ui.results(...this.told); }
+  // The picture on the results board is taken again if they have changed since.
+  retake() {
+    const [, all] = this.told; if (!all.photo || same(this.was, this.settings.look)) return false;
+    all.photo = this.photograph(); this.was = this.settings.look; this.fresh(); this.clip(); return true;
   }
   // Develop a picture of the biggest air for the results board: ride up to the moment, then draw it once from where a
   // photographer would stand.
@@ -378,8 +424,17 @@ export class Game {
     } else if (name === 'condition') {
       const c = CONDITIONS.find((k) => k.id === value);
       if (c && c !== this.condition) { this.condition = c; this.recolour = c; this.settings.condition = c.id; this.save(); }
-    } else if (name === 'outfit') { this.settings.outfit = value; this.rider.setOutfit(value); this.save();
-    } else if (name === 'gear') this.equip(value);
+    } else if (name === 'wardrobe') this.fitting(value);
+    else if (name === 'dressed') this.leave();
+    else if (name === 'look') {
+      if (this.state === 'results') this.earn.look();
+      this.wear(value); if (this.state === 'results' && this.retake()) this.ui.reshoot(this.told[1].photo);
+    }
+    else if (name === 'try') this.wear(value || this.settings.look, false);
+    else if (name === 'view') this.mirror.show(value);
+    else if (name === 'act') this.mirror.act(value);
+    else if (name === 'turn') this.mirror.turn(value);
+    else if (name === 'gear') this.equip(value);
     else if (name === 'quality') {
       if (value === 'auto' && this.settings.quality !== 'auto') this.settings.auto = null; // chosen afresh: look at the device again
       this.settings.quality = value; this.save(); this.requality();
@@ -395,7 +450,8 @@ export class Game {
   // Board or skis, at any moment. In a paused run the picture stands still, so the rider is posed again where they are.
   equip(gear) {
     gear = this.settings.gear = onFoot(gear); this.save();
-    for (const p of [this.ride, this.demo]) if (p) p.state.gear = gear;
+    for (const R of [this.ride?.state, this.demo?.state, this.mirror.R]) if (R) R.gear = gear;
+    this.mirror.shoe();
     if (!this.loaded || this.busy) return; // while a mountain goes up nobody is drawn, and climb() reads the setting
     this.rider.mount(gear, true); this.tapped = this.rider.pose.taps || 0; this.signs.wear(gear); if (this.state === 'pause') this.rider.update(this.R, 0, this.world);
   }
@@ -447,7 +503,7 @@ export class Game {
     if (canvas.width !== this.w || canvas.height !== this.h) { canvas.width = this.w; canvas.height = this.h; }
     const px = this.w * this.h, cap = Math.min(1, Math.sqrt(TIERS[this.tier].pixels / px));
     this.view.resize(this.w, this.h, cap * (this.fixedScale || this.gov.scale)); this.sized = true;
-    this.cinema.aspect = this.chase.aspect = this.w / this.h;
+    this.cinema.aspect = this.chase.aspect = this.mirror.aspect = this.w / this.h;
   }
 
   // Time stretches a little at the top of a big jump and after a hard crash.
@@ -491,7 +547,10 @@ export class Game {
       if (on('pause')) this.pause();
       if (on('camera')) this.chase.cycle();
       if (on('reset') && !this.over && this.R.mode !== 'ready') this.ride.respawn(this.R.d);
+      if (on('wave')) this.wave();
     }
+    const again = keys.jump && !this.held0; this.held0 = keys.jump;
+    if (this.over > 1.2 && this.state === 'run' && (again || on('confirm'))) this.over = 99; // seen it before
     const live = this.state !== 'pause', auto = this.state === 'run' && this.bot; let R = this.R;
     if (auto) keys = this.pilot.control(R, dt * this.time);
     if (this.state === 'run') { this.goals.update(R); this.lessons.update(R, keys, dt); }
@@ -501,29 +560,33 @@ export class Game {
       if (this.state === 'title' || this.state === 'brief') {
         if (this.wait > 0) { if ((this.wait -= t) <= 0) this.demo.start(); else this.demo.idle?.(t); } else this.demo.step(this.pilot.control(R, t), t);
         if (R.mode === 'finish' && R.t > 4) this.attract();
+      } else if (this.state === 'fitting') {
+        if (this.R === this.mirror.R && this.mirror.row === 'trail' && (this.puff = (this.puff || 0) - dt) < 0) { this.puff = 2.2; this.demoBus.emit('land', { quality: 'clean', impact: 10, air: 2, height: 3 }); } // to see what flies
       } else if (this.state === 'results') {
         if (this.replay.best && !this.replay.play(t, (name, e) => this.demoBus.emit(name, e))) { this.replay.rewind(); this.R = this.replay.R; this.fresh(); this.cinema.cover(this.replay); }
       } else {
         this.ride.step(keys, t);
-        if (!this.over) this.replay.update(R, t); else if ((this.over += dt) > 3.6) { this.results(); }
+        this.party.update(R, t); this.earn.update(R); this.waved(R, t);
+        if (!this.over) this.replay.update(R, t); else if ((this.over += dt) > 3.6 && (this.party.over || this.over > 14)) { this.results(); }
       }
       this.rider.update(this.R, t, this.world);
       const { pose } = this.rider; if (pose.taps > this.tapped && this.state === 'run') this.bus.emit('plant', { side: pose.plant.side ? 1 : -1, hard: 1 - 0.8 * (this.R.powder || 0) }); // the tip of a ski pole
       this.tapped = pose.taps || 0;
       this.trails.update(this.R, t, this.world); this.signs.update(this.R, t);
-      for (const l of this.life) l.step?.(t, this.R, this);
+      if (this.state !== 'fitting') for (const l of this.life) l.step?.(t, this.R, this); else this.others.step(t, this.R, this);
     }
 
     R = this.R;
     let cam;
-    this.chase.calm = this.still.matches; view.motionBlur = this.still.matches ? 0 : Math.min(1, 1 / 120 / Math.max(dt, 1e-3)); // the shutter is open for 1/120 s at any frame rate
+    this.chase.calm = this.mirror.calm = this.still.matches; view.motionBlur = this.still.matches ? 0 : Math.min(1, 1 / 120 / Math.max(dt, 1e-3)); // the shutter is open for 1/120 s at any frame rate
     if (this.state === 'run' || this.state === 'pause') cam = this.chase.update(R, t);
+    else if (this.state === 'fitting' && R === this.mirror.R) { this.mirror.frame = this.ui.opening; cam = this.mirror.update(t); }
     else {
       this.cinema.frame = this.ui.opening; // put the rider in the space the menu leaves free
       cam = this.cinema.update(R, t);
     }
     const menu = this.state === 'title' || this.state === 'brief';
-    view.focus = this.state === 'results' || (menu && this.cinema.kind !== 'drone') ? this.cinema.dist : 0;
+    view.focus = this.state === 'fitting' ? this.mirror.dist : this.state === 'results' || (menu && this.cinema.kind !== 'drone') ? this.cinema.dist : 0;
     view.blur = this.state === 'results' ? 0.7 : this.cinema.kind === 'gate' ? 0.3 : 0.5;
     this.expose(R, dt);
     this.dip = Math.max(0, (this.dip || 0) - dt * 2.6); view.fade = smooth(0, 1, this.dip);
@@ -545,7 +608,9 @@ export class Game {
     const lit = Math.max(dot(R.n, s), 0) * lum(L.sunCol) * view.terrain.sunAt(R.pos[0], R.pos[2]) + lum(L.skyE), ref = 0.46 * lum(L.sunCol) + lum(L.skyE);
     const want = clamp(Math.pow(ref / Math.max(lit, 1e-4), 0.42), 0.88, 1.5);
     view.adapt = this.dip > 0.95 ? want : damp(view.adapt, want, 1.1, dt);
-    if (view.cond.night) {
+    const posing = this.state === 'fitting'; this.props.power = posing ? 0.3 : 1; // the floodlights of the park would drown the colours
+    if (view.cond.night && posing) view.lamp = this.mirror.lamp;
+    else if (view.cond.night) {
       const v = R.speed > 1 ? R.vel : [0, -0.2, -1], h = Math.hypot(v[0], v[2]) || 1, k = this.lampDir ||= [0, -0.3, -1];
       for (let i = 0; i < 3; i++) k[i] = damp(k[i], i === 1 ? clamp(v[1] / h, -0.7, 0.2) - 0.16 : v[i] / h, 5, dt);
       const { lamps, superpipe, marks } = this.world.plan, power = superpipe ? 0.8 : lamps ? 1.4 : lerp(5.2, 2.2, smooth(marks.park - 60, marks.park + 10, R.d)); // floodlit from there on: with both, the snow burns white

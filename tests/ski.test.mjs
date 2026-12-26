@@ -14,6 +14,7 @@ import { MOVES, moveOf, tile } from '../js/moves.js';
 import { GEARS, known, said, SKI_TRICKS } from '../js/gear.js';
 import { LEVELS } from '../js/levels.js';
 import { freshProbe } from '../js/superpipe.js';
+import { JOYS } from '../js/party.js';
 
 const X = [1, 0, 0], Y = [0, 1, 0], Z = [0, 0, 1], RIGID = 1e-3;
 
@@ -144,6 +145,36 @@ test('in the superpipe the skis lie on the wall, however steep it gets', async (
   assert.ok(steep > 100, `${steep} frames near the top`); assert.ok(flung > 20, 'stretched out somewhere');
 });
 
+// ---- celebrations -------------------------------------------------------------------------------------------
+// The whole of each, measured sixty times a second on either thing: how deep anything gets, how near what must stay apart, how suddenly it moves.
+function party(gear, id, h, ride) {
+  const n = normal(h, 0, 0), R = Object.assign(blankState(), { gear, mode: ride ? 'ground' : 'finish', speed: ride ? 14 : 0, joy: id, yay: -1, n, pos: [0, h(0, 0), 0], groundY: h(0, 0) }), pose = gear === 'ski' ? new SkiPose() : new Pose(), P = pose.points;
+  R.q = qframe(n, qrot(qaxis(Y, -80 * DEG), [0, 0, -1])); if (ride) R.vel = [0, 0, -14];
+  const o = { body: 9, ski: 9, tip: 9, boots: 0, handChest: 9, handHead: 9, poleHead: 9, poleBody: 9, jump: 0, still: 0 }, low = (k, v) => { if (v < o[k]) o[k] = v; }, off = (p) => p[1] - h(p[0], p[2]); let was = null, speed = null, rest = null;
+  const to = (a, b, c) => { let m = 9; for (let i = 0; i <= 20; i++) m = Math.min(m, len(sub(add(a, mul(sub(b, a), i / 20)), c))); return m; }, T = ride ? 3 : JOYS[id].long + 3.4;
+  for (let i = -120; i <= T * 60; i++) {
+    const t = i / 60; R.time = t + 5; R.t = ride ? 5 : Math.max(0, t + 0.9); R.yay = t < 0 || ride && t > 1.9 ? -1 : t; pose.solve(R, 1 / 60, { heightAt: h, time: R.time, wind: [0, 0, 0] }); finite(pose.m, id);
+    const hands = [P.handL, P.handR], now = [P.head, P.hips, ...hands].map((p) => p.slice()); if (i === -1) rest = now; if (i < 0) continue;
+    for (let k = 0; k < 9; k++) low('body', off(ball(R, pose, k)) - pose.balls[k * 4 + 3]);
+    for (const q of hands) { low('handChest', len(sub(q, ball(R, pose, 1)))); low('handHead', len(sub(q, ball(R, pose, 0)))); }
+    if (gear === 'ski') {
+      const { root, shift } = pose.whole, W = (p) => add(R.pos, qrot(root, add(p, shift)));
+      pose.skis.forEach((s, k) => { for (const a of [-SKI.half, SKI.half]) low('ski', off(W(add(s.at, qrot(s.q, [0, 0, a]))))); o.boots = Math.max(o.boots, len(sub(pose.legs[k].W, s.p))); });
+      for (const p of pose.poles) { low('tip', off(p.tip)); low('poleHead', to(p.top, p.tip, ball(R, pose, 0)) - pose.balls[3]); for (const k of [1, 2]) low('poleBody', to(p.top, p.tip, ball(R, pose, k)) - pose.balls[k * 4 + 3]); }
+    }
+    if (was) { const v = now.map((p, k) => mul(sub(p, was[k]), 60)); if (speed) v.forEach((q, k) => { o.jump = Math.max(o.jump, len(sub(q, speed[k]))); }); speed = v; } was = now;
+  }
+  o.still = ride ? Math.max(...was.map((p, k) => len(sub(p, rest[k])))) : 0; o.up = P.head[1] - R.pos[1]; return o;
+}
+test('every celebration on skis: nothing deeper in the snow than on a board, nothing through the body, no jump, and back on their feet', () => {
+  for (const [hill, h] of [['flat', HILLS.flat], ['slope', (x, z) => 1500 + 0.2 * z + 0.06 * x]]) for (const id of Object.keys(JOYS)) for (const ride of [false, true]) {
+    const a = party('board', id, h, ride), b = party('ski', id, h, ride), at = `${id} ${ride ? 'on the move' : 'at the bottom'}, ${hill}`, say = (k) => `${at}: ${k} ${b[k].toFixed(3)}, on a board ${a[k].toFixed(3)}`;
+    assert.ok(b.body > Math.min(a.body, 0) - 0.04, say('body')); assert.ok(b.ski > -0.03, say('ski')); assert.ok(b.tip > -0.08, say('tip')); assert.ok(b.boots < 0.01, say('boots'));
+    assert.ok(b.handChest > 0.3, say('handChest')); assert.ok(b.handHead > 0.26, say('handHead')); assert.ok(b.poleHead > 0.05, say('poleHead')); assert.ok(b.poleBody > 0.02, say('poleBody'));
+    assert.ok(b.jump < Math.max(6, a.jump * 1.25), say('jump')); assert.ok(b.up > 1.2, say('up')); if (ride) assert.ok(b.still < 0.12, say('still'));
+  }
+});
+
 // ---- a whole ride ------------------------------------------------------------------------------------------
 async function mountain(seed, level) { // as in the tests of the physics: a plain valley round the run
   const p = planCourse(seed, level), region = { at(x, z) { const d = -z, u = Math.abs(x - p.at(p.cx, d)); return p.at(p.P, d) + p.at(p.wallH, d) * smooth(0, 1, (u - p.at(p.W, d)) / p.at(p.wallW, d)); } };
@@ -179,6 +210,13 @@ test('sitting, kneeling, standing and setting off again', async () => {
 });
 
 // ---- words -------------------------------------------------------------------------------------------------
+test('a hand comes off the knee or out of the snow to wave, whenever that is', () => {
+  for (const rest of ['sit', 'kneel']) for (const key of ['wave', 'cheer']) for (let from = 80; from < 1600; from += 190) {
+    const R = Object.assign(blankState(), { gear: 'ski', mode: 'ground', speed: 0, vel: [0, 0, 0], rest, restWas: null, restT: 0, n: [0, 1, 0], pos: [0, 1500, 0], groundY: 1500 }), P = new SkiPose(); let top = 0;
+    for (let i = 0; i < from + 80; i++) { R.time += 1 / 60; R.t += 1 / 60; R.restT += 1 / 60; if (i > from) R[key] = 1; P.solve(R, 1 / 60, { heightAt: HILLS.flat, time: R.time, wind: [0, 0, 0] }); if (i > from + 40) top = Math.max(top, P.points.handL[1] - 1500); }
+    assert.ok(top > 0.95, `${rest} ${key} ${from}: ${top.toFixed(2)}`);
+  }
+});
 test('every trick has a name on skis, and the same points', () => {
   const name = (o) => say({ ...o, gear: 'ski' }).name;
   for (const id of ['indy', 'melon', 'mute', 'tail', 'nose']) assert.ok(SKI_TRICKS.grabs[id].name && SKI_TRICKS.grabs[id].how);

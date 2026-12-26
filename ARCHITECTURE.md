@@ -34,6 +34,9 @@ no per-frame garbage in hot loops, no `texture()` with implicit derivatives insi
 | `rest.js` | Stopping, standing still, sitting, kneeling, and getting going again. A part of `Physics` |
 | `rider.js` `pose.js` `sdf.js` | Rider and board mesh, skeleton, procedural animation |
 | `skis.js` `skipose.js` `gear.js` | The same person on skis: skis, bindings, boots and poles; skeleton and shapes; what changes in words |
+| `looks.js` `earn.js` | What there is to wear and what it takes to win it, pure data; who has won what |
+| `clothes.js` `party.js` `skiparty.js` | Hats, suit, scarf, cape and the jacket and board patterns; celebrations: the shapes and when they are done; the same ones with two skis and two poles |
+| `wardrobe.js` `swatches.js` `mirror.js` | The wardrobe: its boards, the small pictures on them, and the rider standing in the snow beside them |
 | `bears.js` `bear.js` `bearpose.js` | Bears: where they live and what they make of you; body and coat; skeleton, gaits and poses |
 | `others.js` `company.js` | Everybody else on the hill: drawing them, whoever steers them; and the ones the computer steers |
 | `forest.js` `props.js` `signs.js` `particles.js` `trails.js` | Trees, man-made things, gates and signs, spray, tracks in the snow |
@@ -53,7 +56,7 @@ no per-frame garbage in hot loops, no `texture()` with implicit derivatives insi
 ## The loop (`game.js`)
 
 `boot` compiles everything once and `climb` raises the mountain of the chosen level. The state goes `title -> brief -> run <-> pause`, `run -> results`,
-and from there to the next level or back.
+and from there to the next level or back. `fitting` is the wardrobe, from the title, the briefing or the results, and leads back to where you came from.
 Every frame is `advance(dt)`, which moves the whole game on and returns a camera, then `paint(cam)`, which draws it. They are separate so that
 tools can ride a run without drawing it.
 
@@ -95,6 +98,8 @@ R = {
   tuck, brake,          // 0..1
   wave, cheer, look,    // 0..1 one arm up, 0..1 both of them; null or [x, y, z], a point to look at. Not the physics' business: set by whoever steers somebody
   gear,                 // 'board' | 'ski': what is under their feet. Nothing in the ride cares; whoever draws, names or plays it does. See Skis
+  joy, yay,             // which celebration, seconds since it began (< 0: none). Written by party.js; without them the figure cheers at the finish
+  show,                 // 0..1 on skis: rolled on edge with the tops towards the side, both poles out of the way. Only the fitting room sets it
   rest,                 // null | 'stand' | 'sit' | 'kneel': stopped on purpose, and how they wait. On the ground only, and they stay until they choose to go on
   restWas, restT,       // what `rest` was before the last change, and seconds since that change
   isSwitch,             // tail-first: travel is along the board's -x
@@ -118,7 +123,7 @@ R = {
   jump,                 // held: crouch. released: pop
   grab,                 // null | 'indy' | 'melon' | 'mute' | 'tail', held
   boost,                // held
-  pressed }             // Set of one-shot actions: 'confirm' 'pause' 'reset' 'camera' 'mute' 'radio'
+  pressed }             // Set of one-shot actions: 'confirm' 'pause' 'reset' 'camera' 'mute' 'radio' 'wave'
 ```
 
 ## Events (`bus.emit(name, data)`)
@@ -141,6 +146,7 @@ R = {
 | `plop` | `how` 'sit' 'kneel', `over` (bool, rolled over rather than let down): the body meets the snow |
 | `plant` | `side` -1/1, `hard` 0..1: a ski pole touches the snow. Only the player's, only while riding |
 | `zone` | `name` |
+| `prize` | `key, row, id, name, how`: something for the wardrobe has been won, see Looks |
 | `finish` | results: `score, time, topSpeed, bigAir, bigHeight, bestTrick {name, points}, tricks [{name, points}], nears, crashes, medal` |
 | `ui` | `kind` 'hover' 'click' 'back' 'start' |
 
@@ -313,6 +319,7 @@ snow has a `K` of their own (`thrower()`). `particles.calm` (reduced motion) tak
 
 `particles.chunks` holds plates, lumps and splinters: solid, lit like the slope, in `view.solids` and `view.casters`. They look at the ground and at nothing else, and hop off the slope, not off the level. The shadow of the mountain itself they get from the baked map, like everything in `particles.js`. `particles.sluff` holds the parcels
 of a slide; `load` 0..1 is how much is on the move near the rider. Neither can touch anybody.
+While `chunks.mine` is set, what is thrown carries the colour of the player's trail (`uTint`, one more bit in the lump's last number); boughs, sluff and other people's snow stay white.
 
 Whatever hangs in front of the ground the rider reaches in a second is thinned (`sort`), but for a blink after a big moment (`dazzle`). `world.lights` is every lamp on the mountain, twelve numbers each
 (place, reach, colour, haze, aim, cone), so that the snow in the air is lit by the nearest three.
@@ -386,10 +393,44 @@ a stranger sends.
 - `Rider.skier()` makes the mesh the first time anybody wants it, from the clothes of the body that is there already, and whoever is `like` that body shares it. The two
   shader programs are asked for with all the others (`wax()`), because it is the compiler that takes long. On `low` only the light bodies are made until the player wants skis.
 - The skis bend in the vertex shader (`uSki`: nose and tail of the left one, then of the right one). Their artwork is the outfit's board, half on each.
+- Celebrations: `skiparty.js` has a skier's version of every id in `JOYS`, `play` and `ride` with channels of its own (`SHAPES`), and `joyOf(id)` hands it out. Names, prizes and
+  lengths (`long`) stay those of `party.js`, so whoever counts seconds needs no idea of skis. A new celebration needs a line in both; the tests look for it.
+- A boarder's chest looks along +z of `R.q`, a skier's along +x. Whoever films or lights somebody from the front asks `R.gear` (`Chase.wait`, `Mirror`).
+- The maker's name and badge take the ink that can be read on the picture beneath: `UNDER` in `skis.js` lists what lies there, `legible(inks, under)` chooses, and where nothing
+  will do on both light and dark the ink gets a line round it. A new picture needs its line in `UNDER`.
 - Words: ids stay those of the board (`indy` is the right hand under the right boot on skis), names come from `gear.js`: `SKI_TRICKS` for `tricks.js`,
   `SKI_MOVES` for the book, `said(text, gear)` for lines written for the board. A new trick or a new line that says "board" needs its counterpart there;
   `tests/ski.test.mjs` finds it out. `moveOf`, `tile` and `scene` in `moves.js` take the gear, and `riding(gear)` is the small picture on the button.
 - Tracks, spray and sound read `R.gear` themselves: two narrow tracks in `trails.js`, both edges in `particles.js`, a thinner edge and the click of a pole in `audio.js`. `signs.wear(gear)` repaints the lesson boards.
+
+## Riders near the lens and in the shade (`rider.js`)
+
+`Rider.prepare(view)` fills `uStand`: how much sun the mountain lets through where they stand (`terrain.hillAt(x, z)`, the baked shadow without the trees), and for everybody but the
+player the distance to the lens under which they dissolve into dots (`CLOSE`). `view` calls it for its own lists, `others.js` for each of its people. Both are uniforms, not variants of the shader.
+
+## Looks
+
+A look is a small object with one id for each row of `ROWS` (`looks.js`): cut, main, second, pants, hat, hands, lens, deck, way, head, back, trail, joy.
+It is what `settings.look` keeps, what the wardrobe changes and what can be sent to somebody.
+
+- `dress(look)` turns it into the outfit that `Rider.setOutfit`, `Others.dress`, `bust` and `wears()` take: colours for every part, with the companions
+  (zips, packs, soles, second lens) chosen so that they can be told apart from what they sit on, plus `cut`, `deck`, `head`, `back`, `trail`, `joy`. The same look
+  gives the same object, so `===` says whether somebody has changed. A number is one of the four finished outfits (`READY`) and comes out as it always was.
+- `packLook(look)` is a short string, `L1` and then one letter or digit per row; `readLook(text or object or number)` takes anything, rubbish included, and always returns a whole
+  look. The sign is the place in the row, so new entries go at the end of a row and none are taken out. `randomLook(seed, has)` is a good looking stranger; without `has` nothing that has to be won.
+- To add something: a line in its row of `ROWS`, with `prize: true` if it has to be won, and then a line in `PRIZES` with what to do (`how`), how much (`of`) and
+  `hear(event, data, now)`, which says how far one event brings you. `tests/looks.test.mjs` wants to see it won. `pictureOf` (`swatches.js`) needs a drawing of it.
+- Jacket cuts and board pictures are painted by the shader from the bind pose (`clothes.js`), so they cost no triangles. Hats, ears, the suit, scarf and cape
+  are meshes on the rider's own bones, built the first time somebody wears them. Scarf and cape hang from springs in `pose.js` and are pushed by the wind.
+- `Earn` listens to the bus. Nothing is counted in the frame loop but the seconds somebody sits. It keeps `prizes` in the store, apart from the settings.
+- `Party` decides when `R.joy` is done: at the finish, and for 1.9 s after a clean landing worth 1000 points or more. The bow, the dance and the rest are in `JOYS`:
+  `play(t, put, fx)` for the finish, `ride(t, put, fx)` for the move, where the legs are busy.
+- `Mirror` gives the wardrobe a rider state and a camera of its own on a level place of the mountain that is up. The rider, the light and the picture are the real ones.
+- The wardrobe has a place for what they ride on: pass `gear: 'board' | 'ski'` to `ui.fitting` and it shows the choice and sends `gear` with the id. Without it
+  there is no such board. `mirror.shoe()` after a change of gear turns the rider the way the row they are looking at wants on the new one; views that differ on skis are in `ON_SKIS`.
+- At the finish `Chase` walks round to whoever celebrates: to where the chest looks, or beside and above one marked `down`, who lies in the snow.
+- To see it: `dev/hud.html?screen=wardrobe&tab=jacket`, `dev/rider.html?look=main:pine,head:bobble`, `dev/rider.html?seq=party&joy=dance`
+  and, in the real game, `dev/play.html?look=<packed>&film=...`.
 
 ## At rest (`rest.js`)
 

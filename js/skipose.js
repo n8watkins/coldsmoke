@@ -5,6 +5,7 @@
 // is modelled in, so nothing has to be turned: the ride's own frame (R.q: +x nose, +z right) is turned once, on the way in.
 // The skis ride on the boot bones. The poles have a bone each, at the end of the list.
 import { Pose, CH as BOARD_CH, SIDES, BONES, B, JOINT as J, frame, handFrame, twoBone, limit, wander, bumpAt } from './pose.js';
+import { SHAPES, joyOf, long, clack } from './skiparty.js';
 import {
   TAU, clamp, lerp, sat, smooth, damp, sign, norm, add, sub, mul, mad, dot, cross, len, mix3, reject,
   qid, qaxis, qmul, qconj, qrot, qnorm, qslerp, qbasis, Spring,
@@ -71,6 +72,8 @@ const S = {
   tail: shape({ pz: -0.27, pitch: 0.62, bp: -0.16, ft: 0.055, fn: 0.0, lz: 0.40, rz: 0.40, ly: -0.02, ry: -0.02 }),
   // Standing, up on the ledge or anywhere else, both poles in the snow.
   stand: shape({ py: 0.965, pz: -0.03, pitch: 0.10, cpitch: 0.10, lx: 0.12, ly: -0.42, lz: 0.30, rx: -0.12, ry: -0.42, rz: 0.30, le: 0.35, re: 0.35, gap: 0.12, lead: 0.03, la: 0.1, lo: 0.1, ra: 0.1, ro: 0.1 }),
+  // In front of the mirror, side on: both skis rolled over so that their tops face whoever looks, both poles out of the way: the near one over the shoulder, the far one behind them.
+  show: shape({ py: 0.90, pz: -0.02, px: 0.10, yaw: -0.18, cyaw: -0.42, croll: 0.06, pitch: 0.04, cpitch: 0.06, rx: -0.20, ry: -0.06, rz: 0.20, re: 0.35, ra: 2.35, ro: 0.30, lx: 0.20, ly: -0.34, lz: -0.02, le: 0.4, la: 1.25, lo: 0.30, gap: 0.19, lead: -0.03, br: 0.62 }),
   still: shape({ px: 0, py: 0.935, pz: -0.02, yaw: 0, pitch: 0.24, roll: 0, cyaw: 0, cpitch: 0.18, croll: 0, lx: 0.12, ly: -0.40, lz: 0.32, rx: -0.12, ry: -0.40, rz: 0.32, le: 0.5, re: 0.5, gap: 0.125, lead: 0.02, la: 0.1, lo: 0.1, ra: 0.1, ro: 0.1 }),
   cheer: shape({ py: 0.96, pz: 0, pitch: -0.02, cpitch: -0.14, lx: 0.22, ly: 0.44, lz: 0.10, rx: -0.22, ry: 0.45, rz: 0.10, le: 0.8, re: 0.8, la: 2.75, lo: 0.42, ra: 2.75, ro: 0.42, hp: 0.12 }),
   wave: shape({ py: 0.95, pitch: 0.06, cpitch: -0.04, croll: 0.05, lx: 0.22, ly: 0.44, lz: 0.10, le: 0.75, la: 2.6, lo: 0.75, hp: 0.05 }),
@@ -90,6 +93,7 @@ const S = {
   rise: shape({ py: 0.62, pz: -0.10, pitch: 0.82, cpitch: 0.30, lx: 0.26, ly: -0.36, lz: 0.28, rx: -0.26, ry: -0.36, rz: 0.28, le: 0.5, re: 0.5, la: 0.35, lo: 0.4, ra: 0.35, ro: 0.4, hp: 0.1 }),
 };
 const LEFT = mirror(S.right), BACK = [S.back, mirror(S.back)];
+const PARTY = Object.fromEntries(Object.entries(SHAPES).map(([k, o]) => [k, shape(o)])), ARMS = [...ARM, ...ARM.map((i) => C['r' + CH[i].slice(1)])];
 
 // Grabs, by the names physics knows them by; what they are called on skis is in gear.js. hand and ski: 0 left, 1 right. `at` is a point
 // on that ski (across, up, ahead of the boot), `out` points off the edge there; the hand that is not named stays free.
@@ -135,6 +139,8 @@ export class SkiPose extends Pose {
     this.m = new Float32Array(SKI_BONES.length * 12);
     this.bones = SKI_BONES.map(() => ({ q: qid(), t: [0, 0, 0] }));
     for (const k of ['x', 'v', 'tgt', 'tmp', 'out']) this[k] = new Float32Array(NC);
+    this.fx = { flip: 0, lie: 0, lift: 0, yaw: 0, down: 0, along: 0, across: 0, strum: 0, plant: 0, leave: 0, d: new Float32Array(NC), move(ch, by) { this.d[C[ch]] += by; } }; // see skiparty.js
+    this.left = null; // a pole that stands in the snow by itself: where the hand let go of it
     for (const k of ['stakeL', 'stakeR', 'across', 'over']) this.w[k] = 0;
     this.skis = [0, 1].map(() => ({ p: [0, 0, 0], q: qid(), toe: Z, at: [0, 0, 0] }));   // p the ankle, at the middle of the base
     this.feel = [0, 1].map(() => new Float32Array(3));                                    // how far the snow is off the plane at the boot, ahead of it, behind it
@@ -152,7 +158,7 @@ export class SkiPose extends Pose {
   }
   snap(R) {
     super.snap(R); this.plant.t = 9; this.turned = 0; this.w.over = 0;
-    for (const f of this.feel) f.fill(0); for (const p of this.poles) p.now = null;
+    for (const f of this.feel) f.fill(0); for (const p of this.poles) p.now = null; this.left = null;
   }
   balance(R, dt) {
     const a = this.w.air, still = R.mode === 'ready' || R.mode === 'finish', n = R.n || Y;
@@ -166,9 +172,9 @@ export class SkiPose extends Pose {
   weigh(R, dt) {
     super.weigh(this.from, dt); // it reads the turning off the ride's own axes
     const { w } = this, to = (k, v, rate) => { w[k] = this.ease(k, w[k], v, rate, dt); };
-    const ready = R.mode === 'ready' || (R.mode === 'finish' && R.t > 6.4), lean = (R.rest === 'stand' ? smooth(0.15, 0.6, R.restT) : ready ? 1 : 0) * (1 - max(w.cheer, w.stretch, w.brush)) * (1 - sat((R.crouch || 0) * 2));
-    to('stakeL', lean * (1 - max(w.wave, w.goggles)), 7);
-    to('stakeR', max(lean, R.rest === 'kneel' && w.lay < 0.1 ? smooth(0.7, 1, w.knees) : 0), 7);
+    const ready = R.mode === 'ready' || (R.mode === 'finish' && R.t > 6.4), lean = (R.rest === 'stand' ? smooth(0.15, 0.6, R.restT) : ready ? 1 : 0) * (1 - max(w.cheer, w.joy, w.stretch, w.brush)) * (1 - sat((R.crouch || 0) * 2));
+    to('stakeL', lean * (1 - max(w.wave, w.goggles)) * (1 - (R.show || 0)), 7);
+    to('stakeR', max(lean * (1 - (R.show || 0)), R.rest === 'kneel' && w.lay < 0.1 ? smooth(0.7, 1, w.knees) : 0), 7);
     // A box is wide enough for two skis side by side. Anything thinner is ridden across.
     const thin = R.mode === 'grind' && R.grind.style !== 'boardslide' && !/box|rainbow/.test(R.grind.kind || '');
     to('across', thin ? 1 : 0, 13);
@@ -179,7 +185,7 @@ export class SkiPose extends Pose {
     super.resting(R, (k, v, rate) => { if (!/^plant/.test(k)) to(k, v, rate); });
     if (!R.rest && !w.rest) { if (w.plantL) to('plantL', 0, 13); return; }
     // Sitting, the uphill hand is always the left one.
-    to('plantL', R.mode === 'air' ? 0 : max(w.back * (1 - w.knees), w.lower, w.shove * (1 - w.knees), w.lay * 0.8) * smooth(0.3, 0.8, w.down), 13);
+    to('plantL', R.mode === 'air' ? 0 : max(w.back * (1 - w.knees) * (1 - max(w.wave, w.cheer)), w.lower, w.shove * (1 - w.knees), w.lay * 0.8) * smooth(0.3, 0.8, w.down), 13);
   }
   // A new turn starts with a touch of the inside pole, if there is time for one.
   short(R, dt) {
@@ -206,8 +212,8 @@ export class SkiPose extends Pose {
     }
     if (w.rest > 0) { layer(tgt, S.lower, w.lower); layer(tgt, S.brush, w.brush); layer(tgt, S.stretch, w.stretch); layer(tgt, S.goggles, w.goggles); }
     if (w.grind > 0) { layer(tgt, S.along, w.grind * (1 - w.across)); layer(tgt, S.slide, w.grind * max(w.across, w.slide)); layer(tgt, S.nose, w.grind * w.nosep); layer(tgt, S.tail, w.grind * w.tailp); }
-    if (w.ready > 0) layer(tgt, S.stand, w.ready);
-    layer(tgt, S.pump, w.pump); layer(tgt, S.cheer, w.cheer); this.greet(tgt); layer(tgt, S.rise, smooth(0.15, 0.8, w.kneel));
+    if (w.ready > 0) { layer(tgt, S.stand, w.ready); if (R.show) layer(tgt, S.show, R.show * w.ready); }
+    layer(tgt, S.pump, w.pump); layer(tgt, S.cheer, w.cheer); if (R.mode === 'finish' && w.cheer > 0.01) this.clack(R, tgt); this.party(R, tgt); this.greet(tgt); layer(tgt, S.rise, smooth(0.15, 0.8, w.kneel));
 
     if (w.air > 0.001) {
       const a = this.tmp; a.set(tgt);
@@ -238,6 +244,20 @@ export class SkiPose extends Pose {
     for (const i of ARM) if (S.wave[i] === S.wave[i]) tgt[i] += (S.wave[i] - tgt[i]) * k;
   }
 
+  // The celebrations, as in pose.js, from skiparty.js: all of it while standing, only arms and poles on the move.
+  party(R, tgt) {
+    const { fx, w } = this, k = w.joy; fx.flip = fx.lift = fx.yaw = fx.down = fx.along = fx.across = fx.strum = fx.plant = fx.leave = 0; fx.d.fill(0); if (k < 0.002) return;
+    const j = joyOf(R.joy), t = this.joyT >= 0 ? (this.joyLast = this.joyT) : this.joyLast || 0;
+    if (this.full) j.play(min(t, long(R.joy)), (name, by) => layer(tgt, PARTY[name], by * k), fx);
+    else { j.ride(t, (name, by) => { const s = PARTY[name], u = by * k * (1 - w.air); for (const i of ARMS) if (s[i] === s[i]) tgt[i] += (s[i] - tgt[i]) * u; }, fx); for (let i = 0; i < NC; i++) if (!ARMS.includes(i)) fx.d[i] = 0; fx.flip = fx.lift = fx.yaw = fx.down = 0; }
+    fx.down *= k; fx.along *= k; fx.across *= k; fx.strum *= k; fx.plant *= k; fx.leave *= k;
+  }
+  // Both arms up at the bottom of the run, which pose.js times by itself.
+  clack(R, tgt) {
+    const { cross, hop } = clack(R.t - 2.7), k = this.w.cheer; layer(tgt, PARTY.open, k); layer(tgt, PARTY.cross, cross * k);
+    tgt[C.py] += hop * k; tgt[C.ay] += hop * k; tgt[C.by] += hop * k;
+  }
+
   // Small things that keep the figure alive, added after the springs so they stay crisp.
   live(R, dt, t) {
     const { w, out: o } = this, go = sat(R.speed / 14), ground = 1 - w.air, held = 1 - 0.8 * max(w.stakeL, w.stakeR);
@@ -261,6 +281,7 @@ export class SkiPose extends Pose {
     o[C.ry] += sin(a2) * wh + (0.10 + sin(b2)) * wb; o[C.rz] += cos(a2) * wh + cos(b2) * wb * 0.7; o[C.rx] -= w.wobble * 0.10;
     o[C.le] += w.wobble * 0.4; o[C.re] += w.wobble * 0.4; o[C.croll] += sin(b1 * 0.5) * wb * 0.5; o[C.lo] += w.wobble * 0.5; o[C.ro] += w.wobble * 0.5;
     const cut = sin(t * 4.1) * 0.10 * free * (1 - 0.6 * w.spin); o[C.ap] += cut; o[C.cp] -= cut; o[C.az] -= cut * 0.35; o[C.bz] += cut * 0.35;
+    if (w.joy > 0.002) for (let i = 0; i < NC; i++) o[i] += this.fx.d[i] * w.joy;
     if (w.wave > 0.01) { o[C.lx] += sin(t * 9.5) * 0.13 * w.wave; o[C.lo] += sin(t * 9.5 - 0.5) * 0.25 * w.wave; }
     if (w.cheer > 0.01 && R.cheer > 0) { const u = sin(t * 11) * 0.07 * w.cheer; o[C.ly] += u; o[C.ry] += sin(t * 11 + 0.5) * 0.07 * w.cheer; o[C.py] += u * 0.25; }
     const bal = w.grind * clamp(R.grind ? R.grind.balance || 0 : 0, -1, 1);
@@ -309,7 +330,7 @@ export class SkiPose extends Pose {
     // Skis across a rail that physics rides straight: turned toward whichever side the chest is open to.
     if (w.across < 0.02) this.way = lean < 0 ? 1 : -1;
     const across = w.across * w.grind * this.way * PI / 2; if (across) turnTo = -across * 0.62;
-    const F = qnorm(qmul(qslerp(flat, rel, max(a, w.grind)), qaxis(Y, across)));
+    const F = qnorm(qmul(qslerp(flat, rel, max(a, w.grind)), qaxis(Y, across + this.fx.yaw * w.joy)));
     this.bq = F; this.bp = [0, hopY + w.grind * 0.004, 0]; this.over = across;
 
     // Hips and chest. The upper body leans in less than the legs: that angulation is what holds an edge.
@@ -321,7 +342,8 @@ export class SkiPose extends Pose {
     if (w.lay > 0.001 && this.hill) { const q = this.lying(); qh = qmul(q, qh); qc = qmul(q, qc); }
 
     if (w.rest > 0.001) this.seat(R, env, this.bp, SEAT);
-    let ph = w.down > 0.001 ? mix3(hips, this.sat, w.down) : hips;
+    let ph = w.down > 0.001 ? mix3(hips, this.sat, w.down) : hips; this.flat = 0;
+    if (this.fx.down > 0.001) { const l = this.recline(R, env), k = this.flat = smooth(0.30, 1, this.fx.down); ph = mix3(ph, l.p, smooth(0, 0.75, this.fx.down)); qh = qslerp(qh, qmul(l.q, qaxis(Y, 0.20)), k); qc = qslerp(qc, l.q, k); }
     this.place(R, dt, env, ph, qh);
     const feet = this.skis;
     this.contacts();
@@ -361,6 +383,12 @@ export class SkiPose extends Pose {
     this.armsAndHead(R, dt, env, lean);
   }
 
+  // On your back behind the skis, along the snow that is there: where the hips go and which way the body lies.
+  recline(R, env) {
+    const inv = qconj(this.root), high = (z) => { const p = add(R.pos, qrot(this.root, [0, 0, z])); return qrot(inv, [0, (env.heightAt ? env.heightAt(p[0], p[2]) : R.groundY ?? R.pos[1]) - p[1], 0])[1]; }, a = high(-0.58), b = high(-1.30);
+    return { p: [0.02, a + 0.230, -0.58], q: qaxis(X, -PI / 2 + 0.03 - atan2(b - a, 0.72)) };
+  }
+
   // Both skis: on the snow each finds its own height and slope, in the air each goes where the shape says.
   place(R, dt, env, ph, qh) {
     const { w, out: o, bq: F, bp, loose } = this, on = (1 - loose) * (1 - w.grind), x = qrot(F, X), y = qrot(F, Y), z = qrot(F, Z);
@@ -373,7 +401,8 @@ export class SkiPose extends Pose {
       const f = this.feel[i];
       if (on > 0.01 && env.heightAt) { // what the snow does under this ski that the slope as a whole does not
         const off = (q) => { const P = world(q); return clamp(env.heightAt(P[0], P[2]) - P[1], -6, 6); }, end = (q) => { const d = off(q) * square; return d < -0.13 ? 0 : min(d, 0.3); };
-        const mid = clamp(off(p), -0.3, 0.3), a = end(mad(p, z, FEEL)) - mid * square, b = end(mad(p, z, -FEEL)) - mid * square;
+        const p0 = w.joy > 0.002 ? mad(p, y, -this.fx.d[c + 1] * w.joy) : p; // a foot that keeps time is lifted on purpose
+        const mid = clamp(off(p0), -0.3, 0.3), a = end(mad(p0, z, FEEL)) - mid * square, b = end(mad(p0, z, -FEEL)) - mid * square;
         f[0] += (mid - f[0]) * (dt > 0 && this.settled ? 1 - exp(-60 * dt) : 1); f[1] += (clamp(a, -0.16, 0.2) - f[1]) * (this.settled ? k : 1); f[2] += (clamp(b, -0.16, 0.2) - f[2]) * (this.settled ? k : 1);
       } else { f[0] = damp(f[0], 0, 12, dt); f[1] = damp(f[1], 0, 12, dt); f[2] = damp(f[2], 0, 12, dt); }
       p = add(mad(p, down, (f[0] + lift) * (on > 0.01 ? on : 1)), mul(y, max(0, (f[1] + f[2]) * 0.25) * on));
@@ -412,7 +441,7 @@ export class SkiPose extends Pose {
 
   armsAndHead(R, dt, env, lean) {
     const { w, out: o, qc, pc, qh } = this, inv = qconj(this.root), P = this.plant;
-    const f = qrot(qc, Z), flat = norm([f[0], 0, f[2]]), level = qmul(qaxis(Z, lean * 0.45), qbasis(cross(Y, flat), Y, flat)), fr = qslerp(level, qc, 0.42);
+    const f = qrot(qc, Z), flat = norm([f[0], 0, f[2]]), level = qmul(qaxis(Z, lean * 0.45), qbasis(cross(Y, flat), Y, flat)), fr = qslerp(level, qc, lerp(0.42, 1, this.flat)), { fx } = this;
     const high = (p) => { const q = add(R.pos, qrot(this.root, p)); return env.heightAt ? env.heightAt(q[0], q[2]) : R.groundY ?? R.pos[1]; };
     for (let i = 0; i < 2; i++) {
       const L = SIDES[i], s = L.s, arm = this.arms[i], pole = this.poles[i], k = i ? C.rx : C.lx, h = [o[k], o[k + 1], o[k + 2]], hd = norm(h), c = this.hold[i];
@@ -424,20 +453,24 @@ export class SkiPose extends Pose {
       const pa = o[i ? C.ra : C.la], po = o[i ? C.ro : C.lo], face = R.mode === 'air' || w.air > 0.5 ? fr : level;
       let d = norm(qrot(face, [s * sin(po), -cos(pa) * cos(po), -sin(pa) * cos(po)])), sure = 0;
       // Leaning on it: the tip stays put in the snow and the hand goes where the pole ends.
-      const stake = (i ? w.stakeR : w.stakeL) * (1 - w.air);
+      const apart = i ? fx.plant : 0, stake = max((i ? w.stakeR : w.stakeL) * (1 - w.air), apart);
       if (stake > 0.001) {
-        const kn = w.knees * w.down, spot = add(S0, qrot(level, [s * lerp(0.17, 0.12, kn), 0, lerp(0.40, 0.42, kn)])), y0 = add(R.pos, qrot(this.root, spot))[1];
-        const tip = add(spot, qrot(inv, [0, high(spot) - y0 - 0.05, 0])), want = add(S0, qrot(level, [s * 0.10, -0.30, 0.34])), dir = norm(sub(want, tip));
+        const kn = w.knees * w.down, spot = add(S0, qrot(level, [s * (lerp(0.17, 0.12, kn) + 0.44 * apart), 0, lerp(0.40, 0.42, kn) - 0.26 * apart])), y0 = add(R.pos, qrot(this.root, spot))[1];
+        const tip = add(spot, qrot(inv, [0, high(spot) - y0 - 0.05, 0])), want = add(S0, qrot(level, [s * (0.10 + 0.24 * apart), -0.30, 0.34 - 0.18 * apart])), dir = norm(sub(want, tip));
         W = mix3(W, mad(tip, dir, POLE.reach), stake); d = norm(mix3(d, mul(dir, -1), stake)); sure = stake; out = norm(mix3(out, qrot(level, [s * 0.75, -0.5, -0.4]), stake));
         pole.at = tip;
       }
+      if (i) W = this.letGo(R, dt, W, d, sure);
+      if (i && fx.strum > 0.001) { const p = this.poles[0], g = this.arms[0].W, u = qrot(inv, p.d), n = norm(reject(qrot(fr, Y), u)); W = mix3(W, add(mad(mad(g, u, 0.60), n, 0.03 + 0.075 * sin(this.clock * 17)), qrot(fr, [-0.04, 0, 0.075])), fx.strum); }
       W = this.onSnow(i, W, R, dt, env, lean);
       if (w.down > 0.001) { // a hand on the knee that is up
-        const laid = w.down * (1 - w.lay) * (1 - max(i ? w.plantR : w.plantL, stake)) * (1 - max(w.brush, w.stretch, i ? 0 : w.goggles, w.lower));
+        const laid = w.down * (1 - w.lay) * (1 - max(i ? w.plantR : w.plantL, stake)) * (1 - max(w.brush, w.stretch, i ? 0 : w.goggles, w.lower, w.cheer, i ? 0 : w.wave));
         if (laid > 0.001) { const l = this.legs[i], on = add(mix3(l.S, l.E, 0.94), [s * 0.0, 0.085, 0.01]); W = mix3(W, on, smooth(0, 1, laid)); out = norm(mix3(out, qrot(fr, norm([s * 0.8, -0.45, -0.3])), laid)); }
       }
       if (c > 0) { const g = this.wristAt(i, S0); W = mix3(W, g, c); out = norm(mix3(out, norm(add(mul(this.grip[i].o, 0.55), qrot(fr, [s * 0.75, 0.1, -0.35]))), c)); }
       arm.W = W; twoBone(arm, L.la, L.lf, out);
+      if (!i && fx.across > 0.001) d = qrot(level, wayRound(ROUND, qrot(qconj(level), d), fx.across));
+      if (fx.along > 0.001) d = norm(mix3(d, norm(sub(arm.W, S0)), fx.along));
       // Planting: the tip swings from ahead of the skier to behind while it is on the snow.
       const u = P.t / P.dur;
       if (P.k > 0.002 && P.side === i && c < 0.01) {
@@ -447,7 +480,7 @@ export class SkiPose extends Pose {
       }
       this.swingPole(i, d, sure, R, dt, env);
       // The fist closes round the pole: the pole is the axis of the hand, the fingers go on from the forearm as well as they can.
-      const down = qrot(inv, pole.d), fd = norm(sub(arm.W, arm.E)), along = norm(reject(add(fd, qrot(fr, [0, -0.1, 0.12])), down)), th = mul(down, -1), palm = mul(cross(th, along), s);
+      const down = qrot(inv, pole.d), fd = norm(sub(arm.W, arm.E)), along = arm.along = this.turnHand(arm.along, norm(reject(add(fd, qrot(fr, [0, -0.1, 0.12])), down)), down, dt), th = mul(down, -1), palm = mul(cross(th, along), s);
       let q = handFrame(along, palm, s);
       if (this.skim[i] > 0.01) q = qslerp(q, handFrame(norm(reject(add(fd, qrot(fr, [0, 0, 0.3])), Y)), [0, -1, 0], s), this.skim[i]);
       if (c > 0) q = qslerp(q, handFrame(this.grip[i].along, this.grip[i].palm, s), c);
@@ -461,11 +494,29 @@ export class SkiPose extends Pose {
     this.qn = qmul(qc, qslerp(qid(), nod, 0.42)); this.qk = qmul(qc, nod);
   }
 
+  // As a pole swings past in line with the forearm, the way the fingers would go turns right over. The hand follows no faster than a hand can.
+  turnHand(was, want, axis, dt) {
+    if (!was || !this.settled || !(dt > 0)) return want;
+    const a = reject(was, axis), l = len(a); if (l < 0.05) return want;
+    const x = mul(a, 1 / l), y = cross(axis, x), turn = atan2(dot(want, y), dot(want, x)), most = 13 * dt; if (abs(turn) <= most) return want;
+    const t = sign(turn) * most; return add(mul(x, Math.cos(t)), mul(y, sin(t)));
+  }
+
+  // The right hand lets go of a pole that is planted, does something else, and comes back for it. Returns where the hand is to be.
+  letGo(R, dt, W, d, sure) {
+    const { fx } = this, P = this.poles[1]; let L = this.left;
+    if (fx.leave > 0 && !L && P.g && sure > 0.9) L = this.left = { g: P.top.slice(), d: P.d.slice(), w: add(R.pos, qrot(this.root, this.arms[1].W)), at: R.pos.slice(), k: 1 };
+    if (!L) return W;
+    L.k = fx.leave > 0 ? 1 : damp(L.k, 0, 9, dt); if (L.k < 0.01 || len(sub(R.pos, L.at)) > 0.4) { this.left = null; return W; }
+    const inv = qconj(this.root), k = L.k * (1 - fx.leave), to = qrot(inv, L.d); for (let a = 0; a < 3; a++) d[a] += (to[a] - d[a]) * k;
+    return mix3(W, qrot(inv, sub(L.w, R.pos)), k);
+  }
+
   // A pole is a light stick held at one end: it lags behind the hand, and never goes through the snow.
   swingPole(i, d, sure, R, dt, env) {
     const pole = this.poles[i], want = qrot(this.root, d);
     pole.now = pole.now ? norm(mix3(pole.now, want, 1 - exp(-lerp(this.doll ? 9 : 17, 60, sure) * dt))) : want;
-    this.snowAt = env.heightAt; pole.deep = 0.06 * sure; pole.d = this.clear(i, add(R.pos, qrot(this.root, this.arms[i].W)), pole.now);
+    this.snowAt = this.fx.flip ? null : env.heightAt; pole.deep = 0.06 * sure; pole.d = this.clear(i, add(R.pos, qrot(this.root, this.arms[i].W)), pole.now);
   }
   // The same pole from a hand at G, turned up as far as it takes to keep the tip out of the snow.
   clear(i, G, v) {
@@ -484,6 +535,7 @@ export class SkiPose extends Pose {
     if (R.mode === 'air' || w.air > 0.5) dir = norm([dir[0], min(dir[1], 0.1) - 0.30 * smooth(1.2, 0.2, R.air ? R.air.eta : 1), dir[2]]);
     else { dir = norm(add(dir, [0, 0.10, 0])); dir = norm(mad(dir, cross(dir, Y), clamp(R.edge || 0, -1, 1) * 0.42)); }
     let d = qrot(inv, dir);
+    if (this.flat > 0) d = norm(mix3(d, [0.10 * sin(t * 0.7), 1, 0.35], this.flat)); // the sky
     if (d[2] < 0 && w.sw > 0.05) { const s = this.shoulder ? -1 : 1, r = Math.hypot(d[0], d[2]); d = norm(mix3(d, [s * r * 0.93, d[1], -r * 0.36], w.sw * sat(-d[2] * 2))); } // over that shoulder, not straight through the back of the neck
     if (w.ready > 0.01) { const a = 0.75 * wander(t * 0.33, 11); d = norm(mix3(d, [sin(a), 0.02 + 0.06 * wander(t * 0.4, 13), cos(a)], w.ready)); }
     if (w.rest > 0.01) { // down the valley, a little to one side or the other of it
@@ -554,9 +606,20 @@ export class SkiPose extends Pose {
   }
   write(R, shift, pn, pk) {
     super.write(R, shift, pn, pk);
-    const P = this.points, w = (p) => add(R.pos, qrot(this.root, add(p, shift))), end = (k) => mul(add(this.skis[0].at, add(this.skis[1].at, add(qrot(this.skis[0].q, [0, 0.05, k]), qrot(this.skis[1].q, [0, 0.05, k])))), 0.5);
+    const P = this.points, { root, shift: by } = this.whole, w = (p) => add(R.pos, qrot(root, add(p, by))), end = (k) => mul(add(this.skis[0].at, add(this.skis[1].at, add(qrot(this.skis[0].q, [0, 0.05, k]), qrot(this.skis[1].q, [0, 0.05, k])))), 0.5);
     P.nose = w(end(SKI.half)); P.tail = w(end(-SKI.half));
-    for (let i = 0; i < 2; i++) { const p = this.poles[i]; p.top = w(p.g); p.tip = mad(p.top, p.d, POLE.reach); }
+    const turn = qmul(root, qconj(this.root)), L = this.left;
+    for (let i = 0; i < 2; i++) { const p = this.poles[i]; p.top = w(p.g); p.way = qrot(turn, p.d); p.tip = mad(p.top, p.way, POLE.reach); }
+    if (L && this.fx.leave > 0) { // stands where it was left, whatever the rest of the figure does
+      const { m } = this, o = BP[1] * 12, y = mul(L.d, -1), z = norm(reject(qrot(this.root, Z), y)), x = cross(y, z), p = this.poles[1]; p.top = L.g.slice(); p.way = L.d; p.tip = mad(L.g, L.d, POLE.reach);
+      for (let a = 0; a < 3; a++) { m[o + a * 4] = x[a]; m[o + a * 4 + 1] = y[a]; m[o + a * 4 + 2] = z[a]; m[o + a * 4 + 3] = L.g[a] - R.pos[a]; }
+    }
   }
+}
+// From a pole held at the side to one held across the hips: out, ahead, and over to the other side. u: how far along.
+const ROUND = [[0.98, -0.10, 0.12], [0.35, 0.20, 0.92], [-0.93, -0.35, 0.02]].map(norm);
+function wayRound(way, from, u) {
+  const n = way.length, k = min(n - 1, Math.floor(u * n)), a = k ? way[k - 1] : from, b = way[k], f = u * n - k, th = Math.acos(clamp(dot(a, b), -1, 1)), s = sin(th); if (s < 1e-3) return b;
+  return add(mul(a, sin((1 - f) * th) / s), mul(b, sin(f * th) / s));
 }
 const fractOf = (x) => x - Math.floor(x);
