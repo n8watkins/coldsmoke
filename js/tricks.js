@@ -170,7 +170,7 @@ export class Tricks {
     const spun = half * 0.5 + Math.abs(flips);
     if (!spun && !grab && (air < (wall ? 1 : 1.3) || minor)) return null;
 
-    const { name, detail, total } = describe({ flips, half, dir: R.air.spin >= 0 ? 1 : -1, isSwitch: wasSwitch, grab, air, wall, gear: R.gear });
+    const dir = R.air.spin >= 0 ? 1 : -1, { name, detail, total } = describe({ flips, half, dir, isSwitch: wasSwitch, grab, air, wall, gear: R.gear });
     pts += SPIN_POINTS * Math.pow(total / 180, SPIN_POWER) * (1 + FLIP_BONUS * Math.abs(flips));
     pts += 70 * Math.pow(Math.max(0, air - 0.5), 1.25);
     if (wall) pts += OVER * Math.pow(Math.max(0, height), OVER_POWER);
@@ -178,7 +178,7 @@ export class Tricks {
     const fresh = this.fresh(name);
     pts = Math.round(pts * fresh / 10) * 10;
     this.score(name, pts, fresh < 1 ? 0.5 : spun >= 2 ? 2 : spun || grab ? 1 : 0.5);
-    this.bus.emit('trick', { name, points: pts, detail, air, flips, half, grab: this.grabs.find((g) => g.id !== WIDE)?.id ?? null, wide: this.grabs.some((g) => g.id === WIDE), isSwitch: wasSwitch, kind: 'air', quality, wall, height, spun });
+    this.bus.emit('trick', { name, points: pts, detail, air, flips, half, grab: this.grabs.find((g) => g.id !== WIDE)?.id ?? null, wide: this.grabs.some((g) => g.id === WIDE), isSwitch: wasSwitch, kind: 'air', quality, wall, height, spun, way: wall === dir ? 'uphill' : BOARD_TRICKS.side(dir, wasSwitch) });
     return { name, points: pts, detail };
   }
 
@@ -193,7 +193,7 @@ export class Tricks {
     const fresh = this.fresh(name);
     pts = Math.round(pts * fresh / 10) * 10;
     this.score(name, pts, fresh < 1 ? 0.5 : 1);
-    this.bus.emit('trick', { name, points: pts, detail: `slid a ${thing}, ${W.styles[best]}`, air: 0, flips: 0, half: 0, grab: null, isSwitch: R.isSwitch, kind: 'grind' });
+    this.bus.emit('trick', { name, points: pts, detail: `slid a ${thing}, ${W.styles[best]}`, air: 0, flips: 0, half: 0, grab: null, isSwitch: R.isSwitch, kind: 'grind', style: best });
   }
   near(what, dist, side, speed) {
     const bear = what === 'bear', worth = bear ? lerp(...BEAR.near, sat((dist - 0.4) / (BEAR.within - 0.4))) : lerp(90, 30, sat((dist - 0.4) / 1.8));

@@ -20,15 +20,17 @@ const CLEAN = { perfect: 1, clean: 0.8, sketchy: 0.35 }, FALL = 4, RAIL = { leas
 // The mean of the best n, counting those that are not there as nothing.
 const best = (list, n) => list.slice().sort((a, b) => b - a).slice(0, n).reduce((s, x) => s + x, 0) / n;
 
+// Along the rail the easy way. Told by the style, for on skis it goes by another name.
+const straight = (style, name) => (style || name.slice(0, 5)) === '50-50';
 // How hard a trick is: 1 for every whole turn, either way.
-export function hardness({ kind, flips = 0, spun = 0, grab, wide, isSwitch, name = '' }) {
-  if (kind === 'grind') return /^50-50/.test(name) ? RAIL.least : RAIL.fancy;
+export function hardness({ kind, flips = 0, spun = 0, grab, wide, isSwitch, style, name = '' }) {
+  if (kind === 'grind') return straight(style, name) ? RAIL.least : RAIL.fancy;
   return spun + 0.35 * Math.abs(flips) + (grab || wide ? 0.35 : 0) + (isSwitch && spun ? 0.25 : 0);
 }
-// What there was to see in it. A trick can show several things.
-export function SEEN({ kind, flips = 0, half = 0, grab, wide, isSwitch, name = '' }) {
-  if (kind === 'grind') return [/^50-50/.test(name) ? 'rail' : 'rail sideways'];
-  const turned = half && !flips && (/alley|fakie/i.test(name) ? 'uphill' : /front/i.test(name) ? 'frontside' : 'backside');
+// What there was to see in it. A trick can show several things. Skiers say left and right where a board says frontside and backside: `way` is the same for both.
+export function SEEN({ kind, flips = 0, half = 0, grab, wide, isSwitch, style, way, name = '' }) {
+  if (kind === 'grind') return [straight(style, name) ? 'rail' : 'rail sideways'];
+  const turned = half && !flips && way;
   return [turned, half >= 6 && !flips && '1080', flips && (half ? 'cork' : 'flip'), Math.abs(flips) > 1 && 'double', Math.abs(flips) > 2 && 'triple', grab, wide && 'wide', isSwitch && 'switch'].filter(Boolean);
 }
 

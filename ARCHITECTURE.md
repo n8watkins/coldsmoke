@@ -239,7 +239,7 @@ Two levels: Fifty Feet, a superpipe with walls of 15.24 m, and Finals Day, rails
 | Event | Data |
 | --- | --- |
 | `hit` | `over` m above the lip, `side`, `n` in a row, `air`, `quality`. Comes just before `land` |
-| `land`, `trick` | also `wall`: the side of the pipe it happened on, or 0; `trick` also `height`, `spun` (whole turns, exact), `wide` (stretched out) |
+| `land`, `trick` | also `wall`: the side of the pipe it happened on, or 0; `trick` also `height`, `spun` (whole turns, exact), `wide` (stretched out), `way` (`'frontside' 'backside' 'uphill'`, on skis too), and on a rail `style`: ask these, not the name, which is another on skis |
 | `stretch` | the rider spreads arms and legs: boost, pressed in the air |
 | `marks` | `parts [{ id, name, of, got }], off, total`, whenever they change; the same on `finish` as `marks` |
 

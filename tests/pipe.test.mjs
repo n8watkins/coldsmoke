@@ -146,10 +146,10 @@ test('the marks add up to a hundred and say how', () => {
   assert.equal(PANEL.reduce((s, p) => s + p.of, 0), 100);
   const bus = new Bus(), J = new Judges(bus), said = []; J.start({ superpipe: {} }); bus.on('marks', (e) => said.push(e.total));
   const throwIt = (o, over = 14) => { bus.emit('trick', { kind: 'air', name: 'x', flips: 0, half: 0, spun: 0, quality: 'perfect', ...o }); bus.emit('land', { quality: 'perfect', air: 3, height: over, wall: 1 }); };
-  throwIt({ name: 'Backside 360', half: 2, spun: 1 }); const one = J.marks().total; throwIt({ name: 'Backside 360', half: 2, spun: 1 }); const again = J.marks().total;
-  throwIt({ name: 'Frontside 720 indy', half: 4, spun: 2, grab: 'indy' }); assert(J.marks().total - again > again - one, 'something new is worth more than the same again');
+  throwIt({ name: 'Backside 360', way: 'backside', half: 2, spun: 1 }); const one = J.marks().total; throwIt({ name: 'Backside 360', way: 'backside', half: 2, spun: 1 }); const again = J.marks().total;
+  throwIt({ name: 'Frontside 720 indy', way: 'frontside', half: 4, spun: 2, grab: 'indy' }); assert(J.marks().total - again > again - one, 'something new is worth more than the same again');
   for (const [i, grab] of ['melon', 'mute', 'tail', 'indy'].entries()) throwIt({ name: 'Double cork 1440 ' + grab, half: 4, flips: i % 2 ? 2 : -2, spun: 4, grab, isSwitch: i % 2 > 0 });
-  for (let i = 0; i < 4; i++) throwIt({ name: 'Alley-oop 540 ' + i, half: 3, spun: 1.5, wide: true });
+  for (let i = 0; i < 4; i++) throwIt({ name: 'Alley-oop 540 ' + i, way: 'uphill', half: 3, spun: 1.5, wide: true });
   const full = J.marks(); assert(full.total >= 95, JSON.stringify(full)); assert.equal(full.total, full.parts.reduce((s, p) => s + p.got, 0) - full.off); assert(full.parts.every((p) => p.got <= p.of));
   bus.emit('crash', {}); assert(J.marks().total < full.total - 3, 'a fall costs'); assert(said.every((x, i) => !i || x !== said[i - 1]), 'only speaks up when something changed');
   assert(hardness({ kind: 'grind', name: 'Boardslide' }) > hardness({ kind: 'grind', name: '50-50' }));
@@ -167,6 +167,12 @@ test('both levels, by the bot, to the end, in good time, with marks, and the goa
   }
   const world = await worldOf(PIPE), easy = run(world, steerOnly, { goals: level(PIPE).goals }); assert(easy.goals[0].done && !easy.goals[1].done && !easy.goals[2].done, 'steering is enough for the first goal and only for that'); assert(easy.end.marks.total < 60 && easy.end.marks.total > 10, String(easy.end.marks.total));
   assert.equal(run(world, pump, { judged: false }).end.marks, undefined, 'no judges, no marks');
+});
+test('the judges see the same run, on a board or on skis', async () => {
+  for (const id of [PIPE, SLOPE]) for (const seed of [1, 2]) {
+    const world = await worldOf(id), marks = (gear) => { const b = new Autopilot(world, { seed, skill: 1 }); return run(world, (R, dt) => b.control(R, dt), { each: (R) => { R.gear = gear; } }).end.marks; };
+    assert.deepEqual(marks('ski'), marks('board'), `${id} ${seed}`);
+  }
 });
 
 // --- The camera and the rest ------------------------------------------------------------------------------
