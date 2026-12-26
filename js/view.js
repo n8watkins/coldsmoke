@@ -110,13 +110,20 @@ export class View {
   }
 }
 
-// Let the driver compile in parallel, then link everything, reporting progress.
-export async function compileAll(tick) {
-  const list = pendingPrograms.splice(0);
-  let done = 0;
-  for (const p of list) {
-    while (!p.compiled()) await new Promise((r) => setTimeout(r, 8));
-    p.finish();
-    if (tick) await tick(++done / list.length);
+// Everything through the compiler, reporting progress as each is done, whichever comes first. The first round hands them over, one by one
+// (compiled() does): a driver that can will work on many at once, and one that cannot is waited for one at a time.
+// A driver may never say "done". So a lost picture ends the wait (finish() throws, and the game starts afresh), and after `patience` ms
+// without news nobody is asked any more: finish() then waits for the driver itself, for as long as it takes.
+export async function compileAll(tick, patience = 8000) {
+  const list = pendingPrograms.splice(0), left = new Set(list);
+  for (let news = performance.now(), ask = true; left.size;) {
+    const before = left.size;
+    for (const p of left) {
+      if (ask && !gl.isContextLost() && !p.compiled()) continue;
+      p.finish(); left.delete(p); news = performance.now();
+      if (tick) await tick(1 - left.size / list.length);
+    }
+    if (left.size < before) continue;
+    if (performance.now() - news > patience) ask = false; else await new Promise((r) => setTimeout(r, 16));
   }
 }
