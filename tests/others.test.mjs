@@ -17,7 +17,7 @@ const any = new Proxy(function () {}, { get: (t, k) => (k === Symbol.toPrimitive
 const fakeGL = new Proxy({}, { get: (t, k) => (k === 'getParameter' ? () => 16 : k === 'getExtension' ? () => null : typeof k === 'string' && k === k.toUpperCase() ? 1 : () => ({})) });
 globalThis.HTMLCanvasElement = class { static [Symbol.hasInstance]() { return true; } }; globalThis.Path2D = class {}; globalThis.document = { createElement: () => ({ getContext: () => any }) };
 const { initGL } = await import('../js/gl.js'); initGL({ width: 8, height: 8, getContext: () => fakeGL, addEventListener() {} });
-const { Rider } = await import('../js/rider.js'), { Others } = await import('../js/others.js');
+const { Rider } = await import('../js/rider.js'), { Others, stack } = await import('../js/others.js');
 
 const DT = 1 / 60;
 async function mountain(level) {
@@ -182,4 +182,14 @@ test('whatever the player mixes in the wardrobe, nobody rides along in the same 
   }
   co.mates.forEach((q, i) => { q.act = 'ride'; q.R.pos[0] = 3; q.R.d = i ? 20 : 300; }); co.P.x = 0; co.P.d = 10;
   assert.equal(co.greeted(), co.mates.length - 1); assert(!co.mates[0].hail && co.mates[1].hail > 1);
+});
+
+test('names over heads that are close together can all be read', () => {
+  const tag = (x, y, lift = 0) => ({ x, y, w: 0.2, h: 0.08, lift, want: 0 });
+  const apart = (tags) => { for (const a of tags) for (const b of tags) if (a !== b) assert.ok(Math.abs(a.x - b.x) >= (a.w + b.w) / 2 || Math.abs(a.y + a.want - b.y - b.want) >= a.h - 1e-6, JSON.stringify(tags)); };
+  const same = stack([tag(0, 0), tag(0, 0), tag(0, 0)]); apart(same); assert.equal(same[0].want, 0);
+  apart(stack([tag(0, 0.05), tag(0.05, 0), tag(-0.05, 0.1)]));
+  let a = 5; const next = () => (a = a * 16807 % 2147483647) / 2147483647; for (let i = 0; i < 500; i++) apart(stack([0, 1, 2].map(() => tag(next() * 0.5, next() * 0.3))));
+  assert.deepEqual(stack([tag(0, 0), tag(0.5, 0), tag(0, 0.2)]).map((t) => t.want), [0, 0, 0], 'who has room stays put');
+  assert.equal(stack([tag(0, 0), tag(0.21, 0)])[1].want, 0); assert.ok(stack([tag(0, 0), tag(0.21, 0, 0.08)])[1].want > 0, 'and nobody hops up and down at the edge');
 });
