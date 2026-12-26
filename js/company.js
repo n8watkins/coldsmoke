@@ -43,9 +43,10 @@ const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
 const alike = (a, b) => { const p = rgb(a), q = rgb(b); return Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]) < 105; };
 
 export class Company {
+  // wanted: () => false while friends are on the hill: then nobody is cast.
   // others: who draws them. quality: how many the device can take. wears: () => what the player has on, so that nobody turns up in the same.
-  constructor(others, { quality = 'high', wears = () => 0 } = {}) {
-    this.others = others; this.most = MOST[quality] ?? 4; this.wears = wears; this.mates = []; this.turn = 0;
+  constructor(others, { quality = 'high', wears = () => 0, wanted = () => true } = {}) {
+    this.others = others; this.most = MOST[quality] ?? 4; this.wears = wears; this.wanted = wanted; this.mates = []; this.turn = 0;
     this.eye = { pos: [0, 0, 0], dir: [0, 0, -1] }; this.P = { x: 0, y: 0, d: 0, vx: 0, vd: 0, air: 0, big: 0 }; this.tempo = 18; this.last = 0; this.cone = 0.5; this.hails = WAVES;
   }
 
@@ -54,7 +55,7 @@ export class Company {
     for (const m of this.mates) this.others.remove(m.id);
     this.mates.length = 0;
     this.dressed = this.wears();
-    const { finish } = world.plan.marks, many = Math.min(level?.company || 0, this.most); if (!many) return;
+    const { finish } = world.plan.marks, many = this.wanted() ? Math.min(level?.company || 0, this.most) : 0; if (!many) return;
     for (const c of this.pick(many)) {
       const n = this.mates.length, side = n % 2 ? -1 : 1, off = side * (6 + n * 1.7);
       // They pull up beside the player at the bottom, not in the same spot.

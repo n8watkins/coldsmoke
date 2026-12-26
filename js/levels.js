@@ -68,7 +68,7 @@ export const LEVELS = [
     goals: [{ kind: 'jumps', n: 5 }, { kind: 'aloft', s: 5 }, { kind: 'mark', n: 90 }],
   },
   {
-    id: 'the-needle', n: 6, name: 'The Needle', grade: 'black', about: 'Straight down, four cliffs to drop',
+    id: 'the-needle', n: 6, name: 'The Needle', grade: 'black', about: 'Straight down, five cliffs to drop',
     seed: 64, light: 'dawn', company: 2,
     course: [
       { part: 'cornice', top: 1580, edge: 7, steep: 45, land: 44, W: 22, wallH: 44, wallW: 32, rocky: 1 }, 'needle', 'eye', { part: 'boulders', secs: 6, slope: 18 },

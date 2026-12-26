@@ -39,7 +39,8 @@ export class Earn {
     this.sat = s; if (s > 0) this.hear('sitting', { t: s });
   }
   take() { const r = this.run; this.run = []; return r; }
-  look() { if (this.fresh.length) { this.fresh.length = 0; this.save(); } } // they have seen them
+  // They have seen them: all, or only those that `of` says. What another tab won in the meantime is still new.
+  look(of = () => true) { const seen = this.fresh.filter(of); if (!seen.length) return; this.fresh = this.fresh.filter((k) => !seen.includes(k)); this.save(); }
   // Another tab may have won something since, and nothing that was won may ever get lost.
   save() {
     const all = addPrizes(this.store.get('prizes', null), this); this.left = false; this.store.set('prizes', all);

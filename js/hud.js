@@ -12,6 +12,7 @@ import { MOVES, SCENE, moveOf, riding, scene, tile } from './moves.js';
 import { GEARS, NAMES, known, said } from './gear.js';
 import { RunMap } from './runmap.js';
 import { Dial, radioMark } from './dial.js';
+import { Lobby } from './lobby.js';
 import { Closet } from './wardrobe.js';
 import { pictureOf, outfitVars } from './swatches.js';
 import { READY, dress, putOn, readLook, readyOf, same } from './looks.js';
@@ -162,13 +163,13 @@ const asks = (goals) => goals.map((g, i) => (i < goals.length - 1 && goals.every
 function stands({ short, unit, of, at = 0, done, lost }) {
   if (done || lost) return [short, lost ? 'Next time' : ''];
   if (unit === 's') return [short, `${clock(Math.max(0, of - at))} left`];
-  return [short, unit === 'count' && of === 1 ? '' : `${num(at)}/${num(of)}${unit === 'km/h' ? ' km/h' : unit === 'm' ? ' m' : ''}`];
+  return [short, unit === 'count' && of === 1 ? '' : `${num(Math.floor(at))}/${num(of)}${unit === 'km/h' ? ' km/h' : unit === 'm' ? ' m' : ''}`];
 }
 // And once the run is over: what was missing.
 function missed({ unit, of, at = 0, lost, fault }, r) {
-  if (unit === 'points') return `${num(of - Math.min(r.score, of))} to go`;
+  if (unit === 'points') return r.score >= of ? `${num(at)} by your own hand` : `${num(of - at)} to go`; // the mountain hands out some by itself, see goals.js
   if (unit === 's') { const over = Math.max(1, Math.ceil(r.time - of)); return `${over < 60 ? `${over} s` : clock(over)} too slow`; }
-  if (unit === 'km/h') return `${num(at)} km/h`;
+  if (unit === 'km/h') return `${num(Math.floor(at))} km/h`;
   if (unit === 'm') return `${at.toFixed(1)} m`;
   if (unit === 'marks') return `${num(at)} marks`;
   if (of > 1) return `${num(at)} of ${num(of)}`;
@@ -178,7 +179,7 @@ function missed({ unit, of, at = 0, lost, fault }, r) {
 function nearly({ unit, of, at = 0, lost, fault }, r) {
   if (unit === 's') return clamp(1 - (r.time - of) / of * 2, 0, 1);
   if (unit === 'km/h') return clamp((at / of - 0.5) * 2, 0, 1);
-  if (of > 1) return clamp((unit === 'points' ? r.score : at) / of, 0, 1);
+  if (of > 1) return clamp(at / of, 0, 1);
   return lost && !fault && count(r.crashes) === 1 ? 0.8 : 0;
 }
 const low = (text) => text[0].toLowerCase() + text.slice(1), high = (text) => text[0].toUpperCase() + text.slice(1);
@@ -236,7 +237,7 @@ export class UI {
     // On a phone on its side the two columns of the results share what the notches leave of the width.
     this.wing = (full) => { if (this.form !== 'short') return full; const s = getComputedStyle(this.resultsEl); return Math.min(full, ((this.width - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight)) / this.unit - 12) / 2); };
 
-    this.dial = new Dial(this);
+    this.dial = new Dial(this); this.lobby = new Lobby(this);
     this._sheets();
     this.rideHud = new Ride(this);
     this.thumbs = new Thumbs(this);
@@ -265,6 +266,7 @@ export class UI {
 
   loading(p, label) {
     if (this.screen === 'brief' && this.waiting) return this._raising(p, label);
+    if (this.lobby.raising(p)) return;
     if (this.screen !== 'loading') {
       this._clear();
       this.screen = 'loading';
@@ -317,7 +319,7 @@ export class UI {
       this.levelAbout.data = `${GRADE[level.grade]}. ${level.about}`;
       this.letters.paint(this.nameText, mountain || 'Unnamed peak', () => this.broad(true) - 190, () => (this.form === 'short' ? 26 : 30), { max: 120 });
       this._goals(goals);
-      this.map.show(plan || planCourse(seed, levelOf(level.id)), condition, goals.map((g) => g.move));
+      this.map.show(plan || planCourse(seed, levelOf(level.id)), condition, goals);
       this._raising(0);
     }
     if (plan) { if (this.eager) this.sound('start'); this._raising(1); }
@@ -337,12 +339,13 @@ export class UI {
     this.dropNote.data = !waiting ? 'Goals you reach stay ticked' : eager ? 'As soon as the mountain is up' : `${label}, ${Math.round(p * 100)}%`;
   }
 
-  ride(plan, { level, goals = [] } = {}) {
+  // taught: false while friends wait, then nobody is stopped for a lesson.
+  ride(plan, { level, goals = [], taught = true } = {}) {
     this._clear();
     this.screen = 'ride';
     this.level = level;
     this._menu(null);
-    this.rideHud.start(plan, goals);
+    this.rideHud.start(plan, goals, taught); this.lobby.uncount();
     this._device();
   }
 
@@ -372,7 +375,7 @@ export class UI {
 
   // `r` is the data of the `finish` event. `photo` is an image URL, a canvas or an image element. What was asked for comes first,
   // then the one thing to do next, and beside them how the run went.
-  results(r, { best, isNew, photo, goals = [], medal, next, level = this.level, won: prizes = [] } = {}) {
+  results(r, { best, isNew, photo, goals = [], medal, next, level = this.level, won: prizes = [], friends = null } = {}) {
     this._clear();
     this.screen = 'results';
     this.level = level;
@@ -385,7 +388,7 @@ export class UI {
     this.sumMedal.replaceChildren(picture(medalDisc(won)));
     this.plate.classList.toggle('yellow', !left && grown);
     this._aims(this.sumAims, goals, (g) => (g.fresh ? 'New' : g.done ? 'Reached before' : missed(g, r)));
-    this._onward(r, goals, next, level); this._hangers(); this._prizes(prizes);
+    this._onward(r, goals, next, level); this._hangers(); this._prizes(prizes); this.lobby.table(friends);
 
     // How it went.
     L.paint(this.totalText, num(r.score), () => this.wing(this.column() + 40) - 40, () => (this.form === 'short' ? 50 : 64), { max: 106 });
@@ -396,7 +399,7 @@ export class UI {
       const shot = typeof photo === 'string' ? h('img', '', { src: photo, alt: 'The rider in the air' }) : photo;
       this.photo.replaceChildren(shot, h('figcaption', '', h('span', '', 'Biggest air'), h('b', '', this._air(r))));
     }
-    const facts = [['Time', clock(r.time)], ['Top speed', `${Math.round(r.topSpeed * 3.6)}`, 'km/h'], ['Near misses', num(count(r.nears))], ['Crashes', num(count(r.crashes))]];
+    const facts = [['Time', clock(r.time)], ['Top speed', `${Math.floor(r.topSpeed * 3.6)}`, 'km/h'], ['Near misses', num(count(r.nears))], ['Crashes', num(count(r.crashes))]];
     if (!photo) facts.splice(2, 0, ['Biggest air', (r.bigAir || 0).toFixed(1), 's']);
     flag(this.facts, 'many', !photo);
     this.facts.replaceChildren(...facts.map(([k, v, unit]) => h('div', 'board', h('dt', '', k), h('dd', '', v, unit ? h('small', '', ` ${unit}`) : null))));
@@ -459,7 +462,7 @@ export class UI {
       const look = putOn(this.settings.look, list); this.sound('start'); wear.replaceWith(worn());
       this.fn('look', look); this._menu(this.resultsEl, this.onward);
     } }, (does ? 'Use ' : 'Put ') + (n === 1 ? 'it' : 'them') + (does ? '' : ' on'));
-    prizeEl.replaceChildren(...list.slice(-2).map((p) => picture(pictureOf(p.row, p.id, this.settings.gear))), h('span', '', h('b', '', name), n === 1 ? last.how : n < 3 ? 'New in your wardrobe' : 'Waiting in your wardrobe'), wear);
+    prizeEl.replaceChildren(...list.slice(-2).map((p) => picture(pictureOf(p.row, p.id, this.settings.gear))), h('span', '', h('b', '', name), h('small', '', n === 1 ? last.how : n < 3 ? 'New in your wardrobe' : 'Waiting in your wardrobe')), wear);
   }
   // Another picture of the same jump, in other clothes.
   reshoot(photo) { this.photo.firstChild?.replaceWith(photo); }
@@ -518,6 +521,7 @@ export class UI {
     const dressing = () => button('dress', 'Wardrobe', act('wardrobe')); this.dressing = dressing;
     const learn = (text) => h('button', 'board small learn', { type: 'button', onclick: (e) => this._moves(null, e.currentTarget) }, h('span', '', text), key('H'));
 
+    const together = this.lobby.sheets({ mark, button, go, learn, cut, names: CONDITIONS }), [first, second] = this.lobby.doors;
     // Title, which is also the loading screen: the wordmark goes up first and stays up.
     this.mark = mark('h1', 'mark', 'Coldsmoke', cut(96, 74), undefined, () => (this.form === 'pane' ? this.column() : this.broad() - 40));
     this.stepName = new Text(); this.stepDone = new Text();
@@ -526,7 +530,7 @@ export class UI {
     this.runs.addEventListener('scroll', () => this._long(), { passive: true });
     const title = h('section', 'sheet front', { 'aria-label': 'Coldsmoke' }, this.mark, this.step,
       h('p', 'board snow small rule', 'Every level has three goals. Reach all three for gold.', picture(medalDisc('gold'))), this.runs, gap(),
-      h('div', 'row more', learn('Moves'), dressing(), button('', 'Settings', (e) => this._settings(e))));
+      h('div', 'row more', first, learn('Moves'), dressing(), button('', 'Settings', (e) => this._settings(e))));
 
     // The briefing. Free Ride also lets you choose the mountain and the light.
     this.levelCode = h('span'); this.levelNumber = new Text(); this.levelName = h('span', 'let'); this.levelAbout = new Text();
@@ -539,7 +543,7 @@ export class UI {
     this.dropIn = h('button', 'finger go drop', { type: 'button', onclick: () => this._drop() }, h('i'), h('span', 'word', this.dropText, h('span', 'under', this.dropNote)), this.dropKey);
     const brief = h('section', 'sheet brief', { 'aria-label': 'About this level' },
       h('h2', 'board plate', h('span', 'code', this.levelCode, h('b', '', this.levelNumber)), h('span', 'what', this.levelName, h('span', 'about', this.levelAbout))),
-      this.wild, this.goals, this.map.el, this.dropIn, h('div', 'row more four', button('', 'All levels', act('quit', undefined, 'back')), learn('Moves'), dressing(), button('', 'Settings', (e) => this._settings(e))));
+      this.wild, this.goals, this.map.el, this.dropIn, h('div', 'row more four', button('', 'All levels', act('quit', undefined, 'back')), second, learn('Moves'), dressing(), button('', 'Settings', (e) => this._settings(e))));
 
     this.resume = go('Resume', act('resume'));
     this.allControls = h('dl', 'board keys');
@@ -558,7 +562,7 @@ export class UI {
     this.reload = go('Reload', () => location.reload());
     const error = h('section', 'sheet trouble', { 'aria-label': 'Problem', role: 'alert' }, mark('h1', 'mark red', 'Game stopped', cut(74, 60), { max: 120 }), this.trouble, gap(), this.reload);
 
-    this.sheets = { title, brief, pause, settings, moves, error };
+    this.sheets = { title, brief, pause, settings, moves, error, ...together };
     this.absent = { title: [this.step], brief: [] }; // boards that are not wanted at the moment
     this.sign = h('div', 'sign', h('div', 'post'), ...Object.values(this.sheets));
     this.painting = h('div', 'painting', picture(trailMap()), h('div', 'reveal', h('div', '', picture(trail))));
@@ -733,10 +737,10 @@ export class UI {
   // ---- Raising and lowering ---------------------------------------------------------
 
   _raise(name, { only, keep = [] } = {}) {
-    const without = this.absent[name] || [];
+    const without = this.absent[name] || [...this.lobby.off];
     for (const a of this.leaving) a.cancel();
     this.sign.hidden = this.sign.inert = false;
-    flag(this.sign, 'full', name === 'moves' || name === 'brief' || name === 'pause'); this.sign.dataset.on = name;
+    flag(this.sign, 'full', name === 'moves' || name === 'brief' || name === 'pause' || name === 'hall'); this.sign.dataset.on = name;
     for (const key in this.sheets) this.sheets[key].hidden = key !== name;
     const parts = [...this.sheets[name].children];
     for (const part of parts) {
@@ -769,7 +773,7 @@ export class UI {
       this.map.place();
       const top = Math.min(...[this.map.el, this.goals, this.wild].filter((b) => !b.hidden).map(over));
       this.opening = upright ? band(0, under(this.levelCode.closest('.plate')), top) : band(past(this.goals), 0, over(this.map.el));
-    }
+    } else if (this.lobby.mine) this.opening = this.lobby.opening({ upright, band, under, over, past });
   }
 
   // The results: between their two columns, above them in a narrow window, below the left one on a phone on its side. Upright phones have
@@ -804,7 +808,7 @@ export class UI {
     this.resultsEl.hidden = true; this.closet.close();
     if (!keepPainting) this.painting.hidden = true;
     this._shut();
-    if (this.screen === 'title' || this.screen === 'brief' || this.screen === 'pause') { this.open = null; this._lower(); } else if (!keepPainting) this.sign.hidden = true;
+    if (this.screen === 'title' || this.screen === 'brief' || this.screen === 'pause' || this.lobby.mine) { this.open = null; this._lower(); } else if (!keepPainting) this.sign.hidden = true;
   }
 
   // ---- Finding your way around with keys or a stick ----------------------------------
@@ -831,7 +835,7 @@ export class UI {
     if (cmd === 'moves') return this._moves();
     if (cmd === 'turnleft' || cmd === 'turnright') return this.screen === 'fitting' ? this.fn('turn', cmd === 'turnleft' ? -0.5 : 0.5) : undefined;
     if (cmd === 'start') return this.aside ? this._return() : [...this.open.querySelectorAll('.finger')].find((b) => b.getClientRects().length)?.click(); // the yellow one, wherever the ring is
-    if (cmd === 'confirm') return (at || this.first)?.click();
+    if (cmd === 'confirm') return at?.type === 'text' && !at.readOnly ? this._nav('start') : (at || this.first)?.click();
     if (!at) return this.first?.focus();
     const across = cmd === 'left' || cmd === 'right', way = cmd === 'right' || cmd === 'down' ? 1 : -1;
     if (across && at.type === 'range') { at.value = +at.value + 5 * way; at.dispatchEvent(new Event('input')); at.dispatchEvent(new Event('change')); return; }
@@ -842,12 +846,13 @@ export class UI {
     let best = null, least = Infinity;
     const list = this.runs.getBoundingClientRect(), inside = this.runs.contains(at);
     if (inside && !across) best = way > 0 ? at.nextSibling : at.previousSibling; // the list scrolls: its next one can be behind what stands below
-    if (!best) for (const el of this.open.querySelectorAll('button, input, summary, [tabindex="0"]')) {
+    // From a long list a step to the side goes to what stands beside it, at whatever height.
+    for (const strict of across && inside ? [true, false] : [true]) if (!best) for (const el of this.open.querySelectorAll('button, input, summary, [tabindex="0"]')) {
       if (el === at || !el.getClientRects().length) continue;
       const r = el.getBoundingClientRect(), [cx, cy] = mid(r);
       if (!inside && el.parentNode === this.runs && (cy < list.top || cy > list.bottom)) continue;
       const along = (across ? cx - x : cy - y) * way, off = across ? Math.max(0, r.top - from.bottom, from.top - r.bottom) : Math.max(0, r.left - from.right, from.left - r.right);
-      if (along < 6 || (across && off)) continue;
+      if (along < 6 || (across && off && strict) || (!strict && el.parentNode === this.runs)) continue;
       const cost = along + off * 4 + Math.abs(across ? cy - y : cx - x) * 0.05;
       if (cost < least) { least = cost; best = el; }
     }
@@ -864,6 +869,7 @@ export class UI {
     if (this.screen === 'pause') { this.sound('back'); this.fn('resume'); }
     if (this.screen === 'brief') { this.sound('back'); this.fn('quit'); }
     if (this.screen === 'results') { this.sound('back'); this.fn('quit', 'results'); }
+    if (this.lobby.mine) { this.sound('back'); this.fn(this.screen === 'door' ? 'unask' : 'quit'); }
   }
 
   // ---- Fitting the page ---------------------------------------------------------------
@@ -966,10 +972,10 @@ class Ride {
     this.coach.reset(); this.hands.reset(); this.lesson.reset();
   }
 
-  start(plan, goals) {
+  start(plan, goals, taught = true) {
     this.reset();
     this.drawMap(plan);
-    this.taught = !!plan.lessons?.length; flag(this.cheers, 'pipe', !!plan.superpipe);
+    this.taught = taught && !!plan.lessons?.length; flag(this.cheers, 'pipe', !!plan.superpipe);
     this.setGoals(goals);
     this.el.hidden = false;
     slam(this.score, 80, 0.4, 1);
@@ -1014,7 +1020,7 @@ class Ride {
     this.list.replaceChildren(...this.goals.map((g) => g.el));
     this.goals.forEach((g) => this.tell(g));
     this.goals.forEach((g, i) => slam(g.el, 260 + i * 70, 0.4, -1));
-    if (this.taught || calm.matches || this.ui.form === 'tall') return;
+    if (this.taught || calm.matches || this.ui.form === 'tall' || (this.ui.width < 820 && this.ui.input.device === 'touch')) return; // on a small phone Boost is in the way
     const transform = this.ui.form === 'short' ? 'scale(1.25)' : 'scale(1.55)';
     this.list.animate([{ transform }, { transform, offset: 0.92, easing: 'cubic-bezier(.6, 0, .3, 1)' }, { transform: 'none' }], { duration: 4600 });
   }
@@ -1045,7 +1051,18 @@ class Ride {
     if (this.cheering.length && 'pipe' in this.cheers.dataset) return this.waiting.push(el);
     this.cheers.append(el); this.cheering.push({ el, age: 0 });
     if (this.cheering.length > 2) this.cheering.shift().el.remove();
-    slam(el, 0, 1.1, 1); this.glint(el, 0);
+    this.clear(); slam(el, 0, 1.1, 1); this.glint(el, 0);
+  }
+  // Both are news at the same moment: the board in the middle makes way for the trick on the left and the list on the right, to the side if there is
+  // room between them, else downwards.
+  clear() {
+    const { cheers, ui } = this; if (!this.cheering.length || ('pipe' in cheers.dataset && ui.form !== 'tall')) return; // wider pages have a place of their own for it there
+    cheers.style.transform = '';
+    const box = cheers.getBoundingClientRect(), wide = Math.max(...[...cheers.children].map((c) => c.offsetWidth)), left = box.left + (box.width - wide) / 2, gap = 8 * ui.unit, tall = ui.form === 'tall', list = this.list.getBoundingClientRect();
+    let from = 0, foot = 0; for (const b of [...(this.up?.el.children || []), ...this.past.children, ...(this.lesson.on && tall ? [this.lesson.board] : [])]) if (b.offsetWidth) { const r = b.offsetParent.getBoundingClientRect(); from = Math.max(from, r.left + b.offsetLeft + b.offsetWidth); foot = Math.max(foot, r.top + b.offsetTop + b.offsetHeight); }
+    from = foot > box.top ? from + gap : 0; const to = !tall && list.bottom > box.top ? list.left - gap : Infinity, fits = !tall && to - from >= wide;
+    const x = Math.min(to - wide, fits ? Math.max(left, from) : left) - left, y = fits || !from || from <= left ? 0 : foot + gap - box.top;
+    if (x || y) cheers.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
   }
 
   prize({ row, id, name }) {
@@ -1156,7 +1173,7 @@ class Ride {
     if (air < 0.55 || !LANDING[quality]) return;
     const landing = { quality, air, height, wall, wait: 0.12 };
     // The trick and the landing arrive together, in either order.
-    if (this.up?.kind === 'trick' && this.up.age < 0.12) { const b = this.landingBoard(landing); this.up.el.append(b); slam(b, 170, 0.5, 1); } else this.landing = landing;
+    if (this.up?.kind === 'trick' && this.up.age < 0.12) { const b = this.landingBoard(landing); this.up.el.append(b); this.clear(); slam(b, 170, 0.5, 1); } else this.landing = landing;
   }
 
   landingBoard({ quality, air, height, wall }) {
@@ -1186,7 +1203,7 @@ class Ride {
     const el = h('div', `callout ${kind}`, ...boards);
     this.nowBox.replaceChildren(el);
     this.up = { el, kind, life, age: 0, name };
-    boards.forEach((b, i) => { slam(b, i * 60, power * (i ? 0.75 : 1), i % 2 ? -1 : 1); if (/yellow|red/.test(b.className)) this.glint(b, i * 60); });
+    this.clear(); boards.forEach((b, i) => { slam(b, i * 60, power * (i ? 0.75 : 1), i % 2 ? -1 : 1); if (/yellow|red/.test(b.className)) this.glint(b, i * 60); });
   }
   // On the boards that carry the news.
   glint(b, delay) { if (!calm.matches) b.animate([{ opacity: 0 }, { opacity: 0.85, offset: 0.35 }, { opacity: 0 }], { duration: 280, delay, pseudoElement: '::after' }); }
@@ -1265,13 +1282,14 @@ class Ride {
     for (const a of this.zoneSign.getAnimations()) a.cancel();
     this.signed = performance.now() + 3800; if (tall) this.ui.dial.make(this.signed); // upright they hang in the same place
     const away = tall ? 'translateX(110%)' : 'translateY(-105%)', past = tall ? 'translateX(-3%)' : 'translateY(7%)';
+    flag(this.ui.root, 'signed', true);
     this.zoneSign.animate(calm.matches ? [{ opacity: 0 }, { opacity: 1, offset: 0.08 }, { opacity: 1, offset: 0.92 }, { opacity: 0 }] : [
       { opacity: 1, transform: away, easing: 'cubic-bezier(.2, .6, .4, 1)' },
       { opacity: 1, transform: past, offset: 0.09, easing: 'ease-in-out' },
       { opacity: 1, transform: 'none', offset: 0.14 },
       { opacity: 1, transform: 'none', offset: 0.93, easing: 'cubic-bezier(.6, 0, 1, .6)' },
       { opacity: 1, transform: away },
-    ], { duration: 3800 });
+    ], { duration: 3800 }).onfinish = () => flag(this.ui.root, 'signed', false);
   }
 
   boostReady() {
@@ -1344,7 +1362,7 @@ class Coach {
     if (this.off[want] > 0) want = null;
     // Airs are short: leave a hint up long enough to read, even if the board is back on the snow.
     this.held -= dt;
-    if (want !== this.now && (this.held <= 0 || !this.now || R.rest || (air && shown))) this.say(want);
+    if (want !== this.now && (this.held <= 0 || !this.now || R.rest || ((air || R.mode === 'grind') && shown))) this.say(want); // where the keys for what is going on now have to stand
   }
 
   say(lesson) {
@@ -1434,6 +1452,7 @@ class Lesson {
     const words = (text) => ui.words(said(typeof text === 'string' ? text : text[device], ui.settings.gear).replace('[push]', PUSHES[device]).replace('{way}', `{${way || 'left'}}`)).filter((w) => w !== ' ').map((w) => (typeof w === 'string' ? h('span', '', w.trim()) : w));
     this.line.replaceChildren(...words(line)); this.more.replaceChildren(...words(more)); this.more.hidden = !more;
     this.board.dataset.state = part;
+    this.ui.rideHud.clear(); // the board may have grown over a prize
     if (first) bump(this.board, part === 'release' || part === 'now' ? 1.14 : 1.05);
     this.point(part === 'now' ? { steer: way, grind: way, spin: 'spin', flip: 'down', jump: 'jump', grab: 'grab' }[id] : null, part === 'now' && (id === 'steer' || id === 'grind') ? way : null);
   }
@@ -1587,7 +1606,7 @@ class Book {
     for (const b of this.plates.children) { const on = b.value === id; b.setAttribute('aria-selected', on); if (on) this.plate = b; }
     this.centre();
     this.code.innerHTML = codeSvg(m.grade); this.hard.textContent = GRADE[m.grade];
-    this.ui.letters.paint(this.name, m.name, () => (this.ui.form === 'tall' ? 236 : this.ui.form === 'pane' ? 290 : 420), () => ({ tall: 30, short: 27 })[this.ui.form] || 36, { max: 104 });
+    this.ui.letters.paint(this.name, m.name, () => ({ tall: 236, pane: 290, short: Math.min(420, this.ui.room - 590) })[this.ui.form] || 420, () => ({ tall: 30, short: 27 })[this.ui.form] || 36, { max: 104 });
     this.note.textContent = m.note;
     this.worth.hidden = !m.worth;
     this.worth.replaceChildren(...(m.worth || []).map(([what, points]) => h('div', '', h('dt', '', what), h('dd', '', ...(typeof points === 'number' ? [num(points)] : points[0] === '+' ? [h('span', '', '+'), points.slice(1)] : [points])))));

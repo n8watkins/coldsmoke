@@ -1,9 +1,18 @@
 // The website: the page and js/ as they are, served by Cloudflare. .assetsignore keeps everything else at home.
-// Plain files and no Worker script ("main"), so every visit is a static asset request, which Cloudflare does not charge for.
+// Those are plain files, so every visit is a static asset request, which Cloudflare does not charge for. "main" is the server for riding together:
+// it only wakes for /room/..., which nobody asks for before they press "Ride together". What it costs then is in ARCHITECTURE.md.
+// npx wrangler deploy is all there is to do: the rooms are made on the first deploy.
 {
   "name": "coldsmoke",
+  "main": "worker/index.js",
   "compatibility_date": "2026-12-01",
   "routes": [{ "pattern": "coldsmoke.n8builds.dev", "custom_domain": true }],
   "workers_dev": true,
-  "assets": { "directory": "." }
+  "assets": {
+    "directory": ".",
+    // Any path without a file would go to the server too. Those that browsers ask for by themselves are answered "not found" without it.
+    "run_worker_first": ["/room/*", "!/js/*", "!/favicon.ico", "!/robots.txt", "!/sitemap.xml", "!/manifest.json", "!/apple-touch-icon*", "!/.well-known/*"]
+  },
+  "durable_objects": { "bindings": [{ "name": "ROOM", "class_name": "Room" }, { "name": "DAY", "class_name": "Day" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room", "Day"] }]
 }

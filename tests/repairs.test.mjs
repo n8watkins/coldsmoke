@@ -140,8 +140,44 @@ function play(w, id, control) {
   const r = ride(w, (R, dt) => { if (!on) { goals.start(R); on = true; } goals.update(R); return control(R, dt); }, { bus, look: ({ R, ph }) => { if (control.asks?.(R)) ph.respawn(R.d, true); } });
   assert.ok(r.results, id); return goals.report();
 }
+// The same way down and the same grabs over everything that throws you, with and without a hop wherever there is room for one.
+function hands(w, seed, hop) {
+  const b = bot(w, { seed }); let n = 0, was = false;
+  return (R, dt) => { const c = b(R, dt), up = R.mode === 'air'; if (was && !up) n++; was = up; return { ...still(), steer: c.steer, jump: hop ? !up && R.t > 0.05 && R.t % 0.7 < 0.55 : c.jump, grab: up && R.air.eta > 0.15 ? GRABS[n % 4] : null }; };
+}
+test('ride-3: a hop between two jumps, or two walls of a pipe, does not hold a combo for the whole run', async () => {
+  for (const id of ['fifty-feet', 'finals-day']) {
+    const w = await world(id), pay = (hop) => middle([1, 2, 3, 4, 5, 6, 7].map((s) => { let long = 0, from = -1; const bus = new Bus(), c = hands(w, s, hop); let now = 0; bus.on('combo', () => { if (from < 0) from = now; }); bus.on('bank', () => { long = Math.max(long, now - from); from = -1; }); bus.on('comboLost', () => { from = -1; }); const r = ride(w, (R, dt) => { now = R.time; return c(R, dt); }, { bus }); assert.ok(long < r.R.time * 0.4, `${id}: one combo lasts ${long.toFixed(0)} of ${r.R.time.toFixed(0)} s`); return r.R.score; }));
+    const hops = pay(true), none = pay(false); if (process.env.SAY) console.log(id, 'hops', hops, 'none', none);
+    assert.ok(hops < none * 1.4, `${id}: ${hops} with hops, ${none} without`);
+  }
+});
+
 test('ride-4: no goal is reached by doing nothing, on any level', async () => {
   for (const { id } of LEVELS) for (const g of play(await world(id), id, still)) assert.ok(!g.done, `${id}: ${g.text}`);
+});
+test('ride-4: a key held, a tap now and then or one press in the whole run is not riding', async () => {
+  const held = () => ({ ...still(), grab: 'indy' }), taps = (R) => ({ ...still(), steer: R.time % 2 < 0.06 ? (R.time % 4 < 2 ? 1 : -1) : 0 }), press = (R) => ({ ...still(), grab: R.time > 60 && R.time < 60.15 ? 'indy' : null });
+  for (const id of ['old-growth', 'elbow-room']) for (const how of [held, taps]) for (const g of play(await world(id), id, how)) if (g.move === 'near') assert.ok(!g.done && g.at === 0, `${id}: ${g.text}, ${g.at}`);
+  for (const g of play(await world('free'), 'free', press)) assert.ok(!g.done, `free: ${g.text}, ${g.at}`);
+  const w = await world('elbow-room'), g = play(w, 'elbow-room', bot(w, { seed: 2 }))[0]; assert.ok(g.at > 5, `whoever steers is counted: ${g.at}`);
+});
+test('ride-4: of a combo only your own part counts for a goal of points', () => {
+  const bus = new Bus(), g = new Goals(bus), R = { idle: 99, tuck: 0, brake: 0, score: 0 }; g.set([{ kind: 'score', n: 6000 }]); g.start(R);
+  bus.emit('combo', { points: 1500, mult: 1 }); R.idle = 0; g.update(R); bus.emit('combo', { points: 2000, mult: 5 }); R.idle = 9; bus.emit('combo', { points: 4000, mult: 5 }); R.score = 20000; bus.emit('bank', { points: 4000, mult: 5, total: 20000 });
+  assert.equal(g.report()[0].at, 2500); R.idle = 0.5;
+  bus.emit('combo', { points: 400, mult: 5 }); bus.emit('comboLost', {}); bus.emit('combo', { points: 700, mult: 5 }); R.score = 23500; bus.emit('bank', { total: 3500 }); assert.ok(g.report()[0].done);
+});
+test('ride-4: only a bear that you ran from has been outrun', async () => {
+  const { Bears } = await import('../js/bears.js'), l = levelOf('old-growth'), w = await world('old-growth');
+  const chased = (hands, asks) => { // what the first bear that comes after you leaves behind
+    const bus = new Bus(), ph = new Physics(w, bus), R = ph.state, bears = new Bears({ body: false }), b = hands?.(), out = { chase: 0, away: 0, paid: 0 }; w.movers.length = 0; bears.setWorld(w, l); bears.reset(R);
+    bus.on('bear', (e) => { if (e.what === 'chase') out.chase ||= R.time; if (e.what === 'away') { out.away++; out.paid += e.points; } }); ph.start();
+    for (let t = 0; t < 60 && !out.away && R.mode !== 'finish'; t += 1 / 60) { ph.step(b ? b(R, 1 / 60) : still(), 1 / 60); bears.step(1 / 60, R, { ride: ph, bus }); if (asks && out.chase && R.time > out.chase + 0.5) { asks = false; ph.respawn(R.d, true); } }
+    w.movers.length = 0; return out;
+  };
+  const none = chased(null), ran = chased(() => bot(w, { seed: 1 })), put = chased(() => bot(w, { seed: 1 }), true);
+  assert.ok(none.chase && none.away && !none.paid, JSON.stringify(none)); assert.ok(ran.paid > 0, JSON.stringify(ran)); assert.ok(put.chase && !put.paid, JSON.stringify(put));
 });
 test('ride-5: giving up is a fall, and hands out nothing', async () => {
   for (const [id, every] of [['old-growth', 1.9], ['old-growth', 4], ['elbow-room', 3], ['finals-day', 5]]) {
@@ -212,7 +248,7 @@ async function game(query, store) {
   Object.assign(globalThis, { matchMedia: () => ({ matches: false, addEventListener() {} }), addEventListener() {}, removeEventListener() {}, innerWidth: 960, innerHeight: 540, devicePixelRatio: 1, requestAnimationFrame() {} });
   globalThis.document ||= { hidden: false, addEventListener() {}, removeEventListener() {}, createElement: () => nothing, querySelector: () => null, head: nothing, documentElement: nothing, body: nothing, fonts: null };
   const { Game } = await import('../js/game.js'), said = {}, bus = new Bus();
-  const ui = new Proxy({ opening: [0, 0, 1], news: {}, said, dial: { known: () => 'front', turn() {} } }, { get: (t, k) => (k in t ? t[k] : (...a) => { said[k] = a; }) });
+  const ui = new Proxy({ opening: [0, 0, 1], news: {}, said, lobby: null, dial: { known: () => 'front', turn() {} } }, { get: (t, k) => (k in t ? t[k] : (...a) => { said[k] = a; }) });
   const g = new Game({ canvas: nothing, ui, input: { poll: () => ({ ...still(), pressed: new Set() }) }, audio: nothing, bus, store, query: new URLSearchParams(query) });
   Object.assign(g, { view: { light: nothing, terrain: nothing, cond: {}, setCondition(c) { this.cond = c; } }, forest: nothing, props: nothing, signs: nothing, rider: nothing, trails: nothing, particles: nothing, expose() {}, photograph: () => 'photo', tier: 'low' });
   const w = await world(g.level.id === 'free' ? 'elbow-room' : g.level.id); // which hill a free ride has does not matter here, only its number
@@ -234,4 +270,22 @@ test('flow-7: what the autopilot rides with ?bot is not put down to the player',
   const store = drawer(), { g } = await game('bot&level=first-tracks', store); g.drop();
   for (let n = 0; g.state === 'run' && n < 60 * 300; n++) g.advance(1 / 60);
   assert.equal(g.state, 'results'); for (const k of ['levels', 'bests', 'moves']) assert.equal(store.read(k), null, k);
+});
+test('a run that the next one in a room cuts short at the bottom is kept as well, and still not what the autopilot rode', async () => {
+  for (const bot of [false, true]) {
+    const store = drawer({ bests: { 7: 90000 } }), { g } = await game((bot ? 'bot&' : '') + 'seed=42', store); g.drop(); g.finished({ score: 50000, tricks: [] });
+    let begun = 0; g.drop = () => { begun++; }; Object.assign(g.together, { drop: () => g.drop() }); store.set('bests', { 7: 95000 }); // another tab was there meanwhile
+    g.together.go({ n: 2, at: 0 }); assert.equal(begun, 1); assert.deepEqual(store.read('bests'), bot ? { 7: 95000 } : { 42: 50000, 7: 95000 });
+  }
+});
+
+test('screens: what a goal is about is what the map marks, and what the level says of itself is there', async () => {
+  const { LEVELS } = await import('../js/levels.js'), { describeGoal } = await import('../js/goals.js'), on = (id) => LEVELS.find((l) => l.id === id).goals.map((g) => describeGoal(g).on);
+  assert.ok(on('the-needle').includes('cliff')); assert.ok(on('top-to-bottom').includes('gap')); assert.ok(on('finals-day').includes('jump'));
+  const w = await world('the-needle'); assert.match(LEVELS.find((l) => l.id === 'the-needle').about, new RegExp([, 'one', 'two', 'three', 'four', 'five', 'six'][w.plan.cliffs.length] + ' cliffs'));
+});
+test('screens: prizes seen in one tab leave the dots in the others', async () => {
+  const { Earn } = await import('../js/earn.js'), { PRIZES } = await import('../js/looks.js'), [a, b] = PRIZES.map((p) => p.key), all = { prizes: { n: {}, won: [a, b], fresh: [a, b] } };
+  const store = { get: (k, d) => all[k] ?? d, set: (k, v) => { all[k] = v; } }, e = new Earn({ bus: new Bus(), store });
+  e.look((k) => k === a); assert.deepEqual(e.fresh, [b]); assert.deepEqual(new Earn({ bus: new Bus(), store }).fresh, [b]); e.look(); assert.deepEqual(all.prizes.fresh, []);
 });

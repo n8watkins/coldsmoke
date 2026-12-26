@@ -20,7 +20,7 @@ Ten runs, and all of them are open from the start. Each has three goals: reach o
 | **Elbow Room** | No gates, just trees. Pick your own way | Big timber at dawn: it starts wide open and closes in, with roots to bank off and fallen trunks to jump or slide |
 | **Night Shift** | Jumps and rails under the lights | A park at night: rails, a halfpipe, a line of kickers and three seconds in the air off the big one |
 | **Finals Day** | Rails, then five jumps, each bigger than the last | A slopestyle course with a crowd, flags and judges. The last jump is good for five seconds in the air |
-| **The Needle** | Straight down, four cliffs to drop | A couloir that gets steeper and narrower until it is eight metres wide |
+| **The Needle** | Straight down, five cliffs to drop | A couloir that gets steeper and narrower until it is eight metres wide |
 | **No Elbow Room** | Steep, and the trees close in | Black timber: a zigzag, a split round a rock, a squeeze, a gully between the roots. Ride it without the brake if you can |
 | **Fifty Feet** | A pipe with walls fifty feet high | A superpipe at night under the lamps, 600 metres of it. Go from wall to wall and let them throw you |
 | **Top to Bottom** | The whole mountain, crevasse and all | 3.4 km from a summit above the clouds to a village in the valley |
@@ -52,6 +52,15 @@ run after you: keep your speed and they give up, which is worth a good few point
 you dare, and keep away from the cubs. If you sit down for long enough, one may come over for a sniff.
 
 ![Powder hanging in the trees](docs/glades.jpg)
+
+## Ride together
+
+Up to four friends can ride down the same mountain, each on their own screen. Press **Ride together** on the title, say what you want to be called,
+and press **Make a room**. You get a code of four characters and a link: whoever opens the link, or types in the code, is in. One of you picks the level
+and presses **Go**, everybody drops in after three seconds, and at the bottom a table shows who did what.
+
+You see what the others wear, their tricks, their falls and how they celebrate, and nobody bumps into anybody. If your line drops you ride on, and are back
+in your place when it returns. There are no accounts and there is no chat.
 
 ## Controls
 
@@ -90,7 +99,19 @@ node tools/serve.mjs
 
 Then open http://localhost:8080. Useful extras in the address: `?level=night-shift`, `?seed=42`, `?cond=2` (0 to 2), `?q=low`, `?bot` to watch it ride by itself.
 
-The website is this repository: Cloudflare puts every push to `main` online by itself, as `wrangler.jsonc` says.
+The rooms for riding together need a server, which is in `worker/`. To try them on your own computer:
+
+```bash
+npx wrangler dev
+```
+
+Then open http://localhost:8787 in two windows. The website is this repository, page, rooms and all, and this puts it online:
+
+```bash
+npx wrangler deploy
+```
+
+Cloudflare does that by itself after every push to `main` once this repository is connected to the Worker `coldsmoke`, under Settings, Builds.
 
 ## How it works
 
@@ -103,6 +124,7 @@ The website is this repository: Cloudflare puts every push to `main` online by i
 - `js/sdf.js`, `js/rider.js` and `js/pose.js` grow a rider out of distance fields, and move them without a single recorded animation.
 - `js/physics.js` rides an edge the way a board does: lean over and the sidecut turns you, go flat and you slide.
 - `js/snows.js` is a table of what flies off the board in each place, and `js/particles.js` throws it.
+- `js/wire.js` packs a rider into 76 bytes ten times a second and plays them back on everybody else's mountain; `worker/` is the room in between.
 - `js/audio.js` is the band and the mountain: drums, bass, pads, wind, edges and landings, all synthesised. The songs are in `js/song-*.js`.
 
 The parts that need no graphics have tests:

@@ -7,7 +7,7 @@
 // packLook writes a look as a short string and readLook reads one, or anything else, and always gives back something that can be worn.
 // The string holds places in the rows, one sign each: new entries go to the END of a row, and none is ever taken out.
 import { OUTFITS } from './rider.js';
-import { DRIFTING } from './goals.js';
+import { drifts } from './goals.js';
 import { rng } from './math.js';
 
 const [ALP, TREE, SIG, EIGHTY] = OUTFITS;
@@ -210,7 +210,7 @@ export const PRIZES = [
   { row: 'joy', id: 'bow', how: 'Finish three runs', of: 3, hear: count((n) => n === 'finish') },
   { row: 'head', id: 'beanie', how: 'Finish a run without a crash', hear: count((n, e, now) => n === 'finish' && now.clean) },
   { row: 'joy', id: 'angel', how: 'Fall over ten times', of: 10, hear: count((n) => n === 'crash') },
-  { row: 'cut', id: 'check', how: 'Skim past 60 trees or rocks', of: 60, hear: count((n, e, now) => n === 'near' && (e.what === 'tree' || e.what === 'rock') && !(now.R?.idle > DRIFTING)) }, // steered past, as the goal has it
+  { row: 'cut', id: 'check', how: 'Skim past 60 trees or rocks', of: 60, hear: count((n, e, now) => n === 'near' && (e.what === 'tree' || e.what === 'rock') && !drifts(now.R)) }, // steered past, as the goal has it
   { row: 'joy', id: 'flip', how: 'Land ten flips', of: 10, hear: (n, e) => (n === 'trick' && e.flips ? Math.abs(e.flips) : 0) },
   { row: 'deck', id: 'timber', how: 'Slide twelve rails or logs', of: 12, hear: count((n, e) => n === 'trick' && e.kind === 'grind') },
   { row: 'head', id: 'bobble', how: 'Sit in the snow for ten seconds at sunrise', ...seated('dawn') },

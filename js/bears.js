@@ -185,25 +185,40 @@ export class Bears {
     this.game = game; const physics = this.physics = R === game.ride?.state ? game.ride : R === game.demo?.state ? game.demo : null;
     this.bus = physics ? (physics === game.ride ? game.bus : game.demoBus) : null;
     const v = len(R.vel[0], R.vel[2]), fx = v > 1 ? R.vel[0] / v : 0, fz = v > 1 ? R.vel[2] / v : -1; // the way you look
+    const mates = physics === game.ride && game.together?.out || NOBODY; // friends on the same hill, see whose()
     let mate = null; // the one the camera should not miss
-    const riding = R.mode === 'ground' || R.mode === 'air' || R.mode === 'grind', down = max(-R.vel[2], 0.1);
     for (const b of this.list) {
-      const dx = R.pos[0] - b.x, dz = R.pos[2] - b.z, dist = len(dx, dz);
+      const Q = mates.length ? this.whose(b, R, mates) : R, yours = Q === R, dx = Q.pos[0] - b.x, dz = Q.pos[2] - b.z, dist = len(dx, dz);
       if (dist > AWAKE) { if (b.live) { b.live = false; b.reset(); } continue; }
-      b.live = true; b.dist = dist; b.pan = clamp((dx * fz - dz * fx) / max(dist, 3), -1, 1); b.ttp = dz / down; // seconds until you are level with it; negative once you are past
-      b.pass = R.pos[0] + R.vel[0] * clamp(b.ttp, 0, 3) - b.x; // how far to its side you will go by
-      this.mind(b, dt, R, riding); this.walk(b, dt);
-      if (dist < 70) this.show(b, dt); else if ((b.owed += dt) > 0.03) { this.show(b, b.owed); b.owed = 0; } // far away half as often will do
+      const mx = R.pos[0] - b.x, mz = R.pos[2] - b.z, far = yours ? dist : len(mx, mz), pan = clamp((mx * fz - mz * fx) / max(far, 3), -1, 1);
+      b.live = true; b.dist = dist; b.pan = pan; b.ttp = dz / max(-Q.vel[2], 0.1); // seconds until you are level with it; negative once you are past
+      b.pass = Q.pos[0] + Q.vel[0] * clamp(b.ttp, 0, 3) - b.x; // how far to its side you will go by
+      this.physics = yours ? physics : null; this.yours = yours; this.far = far;
+      this.mind(b, dt, Q, Q.mode === 'ground' || Q.mode === 'air' || Q.mode === 'grind'); this.walk(b, dt); b.dist = far;
+      if (far < 70) this.show(b, dt); else if ((b.owed += dt) > 0.03) { this.show(b, b.owed); b.owed = 0; } // far away half as often will do
       b.look[2] = damp(b.look[2], sat(len(b.vx - R.vel[0], b.vz - R.vel[2]) / max(v, 4) * 1.15), 8, dt); // whoever runs along with you stays as sharp as you are
+      if (!yours) continue;
       this.leap(b, R);
       if (SHOWS.has(b.act) && dist < (mate ? mate.dist : 40)) mate = b;
     }
+    this.physics = physics; this.yours = true;
     if (game.chase) game.chase.mate = mate;
     if (this.leapt) this.landed(R, dt);
   }
 
   // Say something to everyone: sounds, words and points all start here.
-  tell(what, b, more) { this.bus?.emit('bear', { what, x: b.x, y: b.y + 1, z: b.z, size: b.size, cub: b.cub, dist: b.dist, pan: b.pan, ...more }); }
+  tell(what, b, more) {
+    if (!this.yours) { if (!LOUD.has(what)) return; this.bus?.emit('bear', { what: what === 'chase' ? 'growl' : what, x: b.x, y: b.y + 1, z: b.z, size: b.size, cub: b.cub, dist: this.far, pan: b.pan }); return; } // it means somebody else: you hear it, no more
+    this.bus?.emit('bear', { what, x: b.x, y: b.y + 1, z: b.z, size: b.size, cub: b.cub, dist: b.dist, pan: b.pan, ...more });
+  }
+  // On a shared run a bear minds whoever is nearest, and while it is busy with somebody it stays with them. Everybody's own machine plays the
+  // bears, and all of them see the same riders, so all of them see it go after the same one. Only that one can be caught by it.
+  whose(b, R, mates) {
+    let best = R, least = len(R.pos[0] - b.x, R.pos[2] - b.z); const busy = SHOWS.has(b.act) || b.act === 'notice' || b.act === 'curious' || b.act === 'sniffing';
+    if (busy && (b.after === R || mates.includes(b.after)) && len(b.after.pos[0] - b.x, b.after.pos[2] - b.z) < 60) return b.after;
+    for (const Q of mates) { const l = len(Q.pos[0] - b.x, Q.pos[2] - b.z); if (l < least) { least = l; best = Q; } }
+    return b.after = best;
+  }
 
   // --- The mind of a bear --------------------------------------------------------------------------------------------------------
   mind(b, dt, R, riding) {
@@ -313,7 +328,7 @@ export class Bears {
   // Somebody ran into it: the player, or one of the others, of which the player only hears as much as the distance lets through.
   touched(b, R) {
     const how = b.met; b.met = ''; if (b.act === 'caught') return;
-    if (how === 'caught') { b.turnTo('caught', 2.6); this.tell(b.by === this.physics ? 'caught' : 'growl', b); } else if (!b.cub) { b.turnTo('bumped', 1.1); this.tell('growl', b); } else b.turnTo('hide', 3);
+    if (how === 'caught') { b.turnTo('caught', 2.6); const you = b.by === this.game.ride; if (you) this.yours = true; this.tell(you || this.physics && b.by === this.physics ? 'caught' : 'growl', b); } else if (!b.cub) { b.turnTo('bumped', 1.1); this.tell('growl', b); } else b.turnTo('hide', 3);
     b.speed = min(b.speed, 2);
   }
   startle(b, R) { b.turnTo('startled', 1.3); this.tell('growl', b); if (b.dist < 5) b.speed = -2.2; }
@@ -324,14 +339,17 @@ export class Bears {
   }
 
   // Which side it takes goes by the way down, not by the way you happen to face.
-  startChase(b, R) { b.turnTo('chase'); b.side = sign(b.x - this.world.lineX(-b.z) - R.pos[0] + this.world.lineX(-R.pos[2]) || b.spot.side); b.beside = 0; b.lasts = b.rand.range(...CHASE.lasts); this.tell('chase', b); }
+  startChase(b, R) { b.turnTo('chase'); b.ran = false; b.grace = R.immune; b.side = sign(b.x - this.world.lineX(-b.z) - R.pos[0] + this.world.lineX(-R.pos[2]) || b.spot.side); b.beside = 0; b.lasts = b.rand.range(...CHASE.lasts); this.tell('chase', b); }
   // How fast to run, and where to. It runs beside you, on its own side, then drops in behind. Only somebody who lets it gets caught.
   chase(b, dt, R, riding) {
     const v = max(len(R.vel[0], R.vel[2]), 0.1), fx = v > 1 ? R.vel[0] / v : 0, fz = v > 1 ? R.vel[2] / v : -1, ex = b.x - R.pos[0], ez = b.z - R.pos[2];
     const ahead = ex * fx + ez * fz, across = (ex * -fz + ez * fx) * b.side; // -fz, fx points to the right of the way you are going
     const tight = sat((1 - (this.game.chase?.aspect ?? 1.78)) / 0.4); // on an upright phone there is no beside: there it runs further in front of you
     if (ahead < 8 + 3 * tight) b.beside += dt;
+    if (!(R.idle > 0) || R.tuck > 0.3 || R.boosting) b.ran = true; // whoever only lets it happen has not outrun anybody
     const k = sat(b.beside / b.lasts), slow = v < CHASE.least, d = -b.z;
+    if (R.immune > b.grace) { this.quit(b, R, false); return 0; } // put back on the track, out of its reach
+    b.grace = R.immune;
     if (!riding) { if (R.mode === 'crash' && b.dist < 9) { b.turnTo('caught', 3); this.tell('caught', b); } else this.quit(b, R, false); return 0; }
     if (b.beside > b.lasts || (ahead < 0 && b.dist > 24) || b.dist > 130 || b.t > 12) { this.quit(b, R, b.beside > 0.4); return 0; }
     if (this.roomFrom(d) < 6 + b.speed * 0.9 || R.d > this.world.plan.marks.finish - 60) { this.quit(b, R, b.beside > 0.4); return 0; }
@@ -352,7 +370,7 @@ export class Bears {
   quit(b, R, fled) {
     b.turnTo('pant', b.rand.range(6, 9)); b.calm = 12;
     if (!fled) return;
-    this.tell('away', b, { points: this.physics?.tricks.fled?.() });
+    this.tell('away', b, { points: b.ran ? this.physics?.tricks.fled?.() : 0 });
   }
 
   // --- Over the top ---------------------------------------------------------------------------------------------------------------
@@ -429,6 +447,7 @@ export class Bears {
     for (const b of this.list) if (b.live && b.away < (main ? 400 : 130) && (!planes || sphereInFrustum(planes, b.x, b.y + 0.9 * b.size, b.z, 1.9 * b.size))) this.body.draw(pass, b);
   }
 }
+const NOBODY = [], LOUD = new Set(['roar', 'growl', 'snort', 'chase']);
 const IDLE = new Set(['stand', 'sniff', 'dig', 'sit', 'sleep', 'amble', 'romp', 'tumble', 'scratch', 'leave']);
 const SHOWS = new Set(['rise', 'roar', 'warn', 'chase', 'caught', 'bumped', 'startled']);
 const UP = new Set(['rear', 'roar', 'scratch']);

@@ -136,6 +136,7 @@ export class Input {
     if (e.isComposing) return;
     // Leave browser shortcuts alone. Shift is a game key, so it does not count as one.
     if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (document.activeElement?.type === 'text' && !/^(Enter|NumpadEnter|Escape|ArrowUp|ArrowDown)$/.test(e.code)) return; // somebody is writing their name, and there may be an M in it
     if (e.code === 'KeyM') { e.preventDefault(); if (!e.repeat) this.onMute?.(); return; }
     if (this._menu) return this._menuKey(e);
     this._shift(e);

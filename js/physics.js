@@ -157,7 +157,7 @@ export function blankState() {
     boost: 0, boosting: false,
     score: 0, combo: { points: 0, mult: 1, timer: 0, names: [] },
     zone: '',
-    heading: 0, wobble: 0, immune: 0, idle: 99,
+    heading: 0, wobble: 0, immune: 0, idle: 99, hands: 0,
     gear: 'board', // or 'ski': what is under their feet. Nothing here cares, only whoever draws, names or plays it
     wave: 0, cheer: 0, look: null, // to somebody else: an arm up, both of them, and the point they look at
   };
@@ -197,6 +197,7 @@ export class Physics {
     Object.assign(this, findRim(world)); this.gully = { deep: 0, off: 0, way: 0 }; this.bend = this.turnIn = 0; // see inGully(), dropIn(), bankRound()
     this.gates = world.gates || []; this.gateDone = new Uint8Array(this.gates.length); this.was = [0, 0, 0]; // see passGates()
     this.hit = { kind: null, x: 0, z: 0, deep: 0, who: null };
+    this.aside = 0; // metres to the right of the middle, at the gate and where they stop: with company, everybody has a place of their own
     this.movers = world.movers || []; this.self = null; // who else is out here, and which of them we are, if we are one: nobody runs into themselves
     this.ahead = { vh: 0, turn: 0, secs: 0, t: 0, need: 0 }; this.nudge = 0; // see instinct()
     this.pipe = world.plan.superpipe ? new WallRide(this, T) : null; // riding a superpipe, where there is one
@@ -231,9 +232,9 @@ export class Physics {
     this.legs.set(0);
     R.mode = 'ready'; R.t = R.time = 0;
     R.edge = R.toe = R.carve = R.slip = R.crouch = R.absorb = R.tuck = R.brake = R.wobble = R.immune = 0;
-    R.isSwitch = false; R.boost = 0.3; R.boosting = false; R.zone = ''; R.idle = 99;
+    R.isSwitch = false; R.boost = 0.3; R.boosting = false; R.zone = ''; R.idle = 99; R.hands = 0;
     this.clearAir();
-    const x = this.world.lineX(d);
+    const x = this.world.lineX(d) + this.aside;
     this.p[0] = x; this.p[1] = this.world.heightAt(x, -d); this.p[2] = -d;
     this.gateDone.fill(0); this.nextGate = 0; set(this.was, this.p);
     this.v.fill(0);
@@ -304,6 +305,7 @@ export class Physics {
     this.wasJump = I.jump;
     if (dead(I.pitch) * this.carried <= 0) this.carried = 0;
     this.state.idle = dead(I.steer) || this.pressed || I.grab ? 0 : this.state.idle + dt;
+    this.state.hands = damp(this.state.hands, dead(I.steer) ? 1 : 0, 1 / 3, dt); // how much of the last few seconds they have been steering
 
     this.instinct();
     const n = Math.ceil(dt / STEP - 1e-6), h = dt / n;
@@ -349,7 +351,7 @@ export class Physics {
     const done = R.mode === 'finish', speed = Math.hypot(v[0], v[1], v[2]), d = -p[2];
     let { steer } = I, back = Math.max(0, -I.pitch), fwd = Math.max(0, I.pitch);
     if (done) { // the game rides out the end by itself
-      steer = clamp((w.lineX(d + 20) - p[0]) * 0.05 - this.yaw * 1.6, -0.7, 0.7) * sat(speed / 8);
+      steer = clamp((w.lineX(d + 20) + this.aside * 2.4 - p[0]) * 0.05 - this.yaw * 1.6, -0.7, 0.7) * sat(speed / 8);
       fwd = 0; back = smooth(3, 14, d - this.lineD);
     } else {
       if (this.rest.dig) { if (steer || fwd || back || I.jump) this.rest.dig = null; else back = 1; } // knocked off our feet: stop again

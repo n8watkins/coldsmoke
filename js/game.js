@@ -6,6 +6,7 @@ import { buildWorld } from './world.js';
 import { View, compileAll } from './view.js';
 import { Others } from './others.js';
 import { Company } from './company.js';
+import { Together } from './together.js';
 import { CONDITIONS } from './atmosphere.js';
 import { Forest } from './forest.js';
 import { Signs } from './signs.js';
@@ -147,6 +148,7 @@ export class Game {
     bus.on('respawn', () => { this.dip = 1; });
     for (const b of [bus, this.demoBus]) b.on('brush', (e) => { if ((e.what || 'tree') === 'tree') this.forest.shake(e.x, e.y, e.z, e.strength); });
     input.onMute = () => this.mute();
+    this.together = new Together(this); // with friends, see there. Alone it does nothing
     this.taps = [];
     // Whatever else lives on the hill. Each of them may have: setWorld(world, level) when a mountain has been raised, reset(R) when somebody new
     // sets off down it or the picture cuts elsewhere, step(dt, R, game) every frame, and warm(R) to stand in front of the camera once before
@@ -191,8 +193,8 @@ export class Game {
   // ---- Levels -------------------------------------------------------------------------------------
   // Free Ride goes wherever and whenever the player likes. The others have a mountain and a light of their own.
   choose(level) {
-    const { query, settings } = this, light = CONDITIONS[query.get('cond') ?? -1] || CONDITIONS.find((c) => c.id === (level.light || settings.condition)) || CONDITIONS[0];
-    this.level = level; this.seed = +query.get('seed') || level.seed || settings.seed;
+    const { query, settings } = this, shared = this.together?.at(level), light = (!shared && CONDITIONS[query.get('cond') ?? -1]) || CONDITIONS.find((c) => c.id === (shared?.light || level.light || settings.condition)) || CONDITIONS[0];
+    this.level = level; this.seed = shared?.seed || +query.get('seed') || level.seed || settings.seed;
     if (light !== this.condition) { this.condition = light; this.recolour = light; }
   }
   entry(l = this.level) { return this.record[l.id] ||= { done: [false, false, false], best: 0 }; }
@@ -204,6 +206,7 @@ export class Game {
     do settings.seed = 1 + Math.floor(Math.random() * 99998); while (settings.seed === was || LEVELS.some((l) => l.seed === settings.seed));
     this.save();
   }
+  mountainOf(seed) { return mountainName(seed); }
   medal(l) { return medalFor(this.entry(l).done.filter(Boolean).length); }
   // The first level still short of gold, from the one after `l` if given.
   nextUp(l = null) { return LEVELS.slice(l ? LEVELS.indexOf(l) + 1 : 0).find((k) => this.medal(k) !== 'gold') || (l ? null : LEVELS.at(-1)); }
@@ -253,7 +256,7 @@ export class Game {
     this.forest = new Forest({ quality }); this.props = new Props({ quality }); this.pipework = new Pipework({ quality }); this.signs = new Signs({ quality }); this.rider = new Rider({ quality }); this.rider.wear = dress(this.settings.look); this.rider.wax();
     this.trails = new Trails({ quality }); this.particles = new Particles({ quality }); this.particles.dye(dress(this.settings.look).trail); this.bears = new Bears({ quality });
     this.others = new Others({ body: this.rider, trails: this.trails, particles: this.particles, quality, hidden: () => this.state === 'results' || this.state === 'fitting' });
-    this.company = new Company(this.others, { quality, wears: () => dress(this.settings.look) });
+    this.company = new Company(this.others, { quality, wears: () => dress(this.settings.look), wanted: () => !this.together.on });
     this.regionP = makeRegionProgram(+this.query.get('res') || TIERS[quality].region);
     this.coarseP = this.regionP.res === COARSE ? this.regionP : makeRegionProgram(COARSE);
     await compileAll((p) => say(0.03 + 0.30 * p, 'Lighting the lifts'));
@@ -263,11 +266,11 @@ export class Game {
     const wax = this.settings.gear === 'ski' ? 'Waxing the skis' : 'Waxing the board'; await say(0.45, wax); this.trails.bake(view.tex); this.particles.bake(view.tex); await this.rider.build((p) => say(0.45 + 0.1 * p, wax)); this.others.build(); this.rider.mount(this.settings.gear, true);
     this.life.length = 0; await this.bears.build();
     view.casters.push(this.rider, this.forest, this.props, this.pipework, this.signs, this.bears, this.particles.chunks); view.solids.push(this.rider, this.bears, this.signs, this.props, this.pipework, this.forest, this.particles.chunks); view.clouds.push(this.particles);
-    this.life.push(this.company, this.others, this.bears); this.others.join(view); // in this order: first they move, then they are drawn
+    this.life.push(this.company, this.together, this.others, this.bears); this.others.join(view); // in this order: first they move, then they are drawn
     for (const off of this.taps) off(); this.taps.length = 0;
     for (const b of [this.bus, this.demoBus]) { this.particles.connect({ on: (name, fn) => this.taps.push(b.on(name, fn)) }); this.taps.push(this.signs.connect(b)); }
     await this.climb(0.55);
-    this.loaded = true; this.title();
+    this.loaded = true; this.together.home();
     this.last = performance.now();
     const loop = this.loop = (this.loop || 0) + 1, step = (t) => { if (loop === this.loop && !this.dead) { requestAnimationFrame(step); this.frame(t); } };
     requestAnimationFrame(step);
@@ -350,6 +353,7 @@ export class Game {
     else if (was !== 'title' && was !== 'brief') { this.R = this.demo.state; this.turn = 0; this.attract(); }
   }
   show() {
+    if (this.together.show()) return;
     const { ui, level, seed, settings } = this, sky = { conditions: CONDITIONS, condition: this.condition.id, mountain: mountainName(seed), seed, best: this.best() };
     if (this.state === 'title') ui.title({ levels: LEVELS.map((l) => this.card(l)), level: (this.asked || this.nextUp()).id, next: this.nextUp().id, settings, ...sky });
     else { const card = this.card(level); ui.brief({ level: card, goals: card.goals, plan: this.ready ? this.world.plan : null, ...sky }); }
@@ -358,13 +362,16 @@ export class Game {
   drop() {
     const { ride, goals, lessons, level, world } = this;
     this.audio.unlock(); this.asked = null;
+    const wait = this.together.gate(), alone = !this.together.n; ride.aside = this.together.aside;
     this.state = 'run'; this.R = ride.state; this.R.gear = this.settings.gear; ride.reset(); this.pilot.reset(); this.replay.reset(); this.fresh(); this.forest.reset();
     this.judges.start(level.judged ? world.plan : null);
     const { done } = this.entry(), all = level.goals.findIndex((g) => g.kind === 'moves'); // whoever still has to try all the moves is told when for each, known or not
     goals.set(level.goals, done, world.plan); lessons.set(world, all >= 0 && !done[all] ? [] : this.known);
-    this.ui.ride(world.plan, { level: this.card(level), goals: goals.report() }); this.audio.setScene('run');
-    this.earn.start(ride.state); goals.start(ride.state); lessons.start(); ride.start(); this.time = 1; this.over = 0;
+    this.ui.ride(world.plan, { level: this.card(level), goals: goals.report(), taught: alone }); this.audio.setScene('run'); this.time = 1; this.over = 0;
+    this.earn.start(ride.state); this.gate = wait; if (!wait) this.off();
   }
+  // Go. With friends that is when the three seconds are up, and nobody's lessons hold up the others.
+  off() { this.gate = false; this.goals.start(this.ride.state); if (!this.together.n) this.lessons.start(); this.ride.start(); }
   // ---- The wardrobe -------------------------------------------------------------------------------
   // The player in the snow in front of you, see mirror.js. It opens from the title, the briefing and the results and goes back there.
   fitting(row = null) {
@@ -381,23 +388,26 @@ export class Game {
   }
   leave() {
     if (this.state !== 'fitting') return;
-    const back = this.from; this.earn.look(); this.wear(this.settings.look, false); // whatever was only being tried on comes off again
+    const back = this.from; this.earn.look((k) => this.ui.closet.saw(k)); this.wear(this.settings.look, false); // whatever was only being tried on comes off again
     if (back === 'title') this.title(); else if (back === 'brief') this.brief(); else { this.state = 'results'; this.fresh(); this.clip(); this.tell(); this.sized = false; this.audio.setScene('results'); }
   }
   // A hand up to whoever is around. They wave back.
   wave() { if (this.R.mode === 'crash') return; this.waving = 1.7; this.company.greeted(); this.bus.emit('wave', {}); }
   waved(R, dt) {
     const on = this.waving > 0; this.waving = Math.max(0, this.waving - dt);
-    R.wave = on ? damp(R.wave, 1, 8, dt) : R.wave < 0.005 ? 0 : damp(R.wave, 0, 7, dt); R.look = on ? this.company.near(R, 45) : null;
+    R.wave = on ? damp(R.wave, 1, 8, dt) : R.wave < 0.005 ? 0 : damp(R.wave, 0, 7, dt); R.look = on ? this.company.near(R, 45) || this.together.near(R, 45) : null;
   }
-
   pause() { if (this.state !== 'run' || this.over) return; this.state = 'pause'; this.ui.pause(true); this.audio.setScene('pause'); this.bus.emit('pause', {}); }
   resume() { if (this.state !== 'pause') return; this.state = 'run'; this.ui.pause(false); this.audio.setScene('run'); this.bus.emit('resume', {}); }
   finished(r) { this.result = r; this.over = 0.01; }
-  results() {
-    const { result: r, level, goals } = this, best = this.best(), isNew = r.score > best;
+  // Write down what the run was worth. What the autopilot rides is worth nothing.
+  bank() {
+    const { result: r, level } = this, best = this.best(), isNew = r.score > best;
     if (isNew && !this.bot) { this.entry().best = Math.max(this.entry().best, r.score); if (!level.seed) this.bests[this.seed] = r.score; }
-    this.keep('levels'); this.keep('bests');
+    this.keep('levels'); this.keep('bests'); return { best, isNew };
+  }
+  results() {
+    const { result: r, level, goals } = this, { best, isNew } = this.bank();
     this.state = 'results'; this.quiet();
     const photo = this.replay.best ? this.photograph() : null;
     this.fresh(); this.clip();
@@ -405,7 +415,7 @@ export class Game {
     this.told = [r, { best, isNew, photo, next, level: this.card(level), goals: goals.report(), medal: goals.medal, won: this.earn.take() }]; this.was = this.settings.look; this.tell(); this.audio.setScene('results');
   }
   clip() { if (this.replay.best) { this.R = this.replay.rewind(); this.cinema.cover(this.replay); } else { this.R = this.ride.state; this.cinema.orbit(); } }
-  tell() { this.retake(); this.ui.results(...this.told); }
+  tell() { this.retake(); this.told[1].friends = this.together.board(); this.ui.results(...this.told); }
   // The picture on the results board is taken again if they have changed since.
   retake() {
     const [, all] = this.told; if (!all.photo || same(this.was, this.settings.look)) return false;
@@ -432,8 +442,9 @@ export class Game {
   }
 
   async action(name, value) {
-    this.audio.unlock();
+    if (this.stopped) return; this.audio.unlock();
     if (this.busy && !this.raising && !['mute', 'volume', 'keys', 'station', 'songs', 'shuffle'].includes(name)) return; // the loading picture has no other buttons
+    if (this.together.act(name, value)) return;
     if (name === 'start' && this.busy) this.eager = true; // drop in as soon as the mountain stands
     else if (name === 'start' || name === 'restart') this.drop();
     else if (name === 'resume') this.resume();
@@ -455,7 +466,7 @@ export class Game {
     } else if (name === 'wardrobe') this.fitting(value);
     else if (name === 'dressed') this.leave();
     else if (name === 'look') {
-      if (this.state === 'results') this.earn.look();
+      if (this.state === 'results') this.earn.look((k) => this.told[1].won.some((p) => p.key === k));
       this.wear(value); if (this.state === 'results' && this.retake()) this.ui.reshoot(this.told[1].photo);
     }
     else if (name === 'try') this.wear(value || this.settings.look, false);
@@ -503,7 +514,7 @@ export class Game {
     old.replaceWith(fresh); this.canvas = fresh; this.sized = false;
   }
   async rebuild() {
-    this.busy = true; this.loop++; this.quiet(); this.state = 'boot';
+    this.together.off(); this.busy = true; this.loop++; this.quiet(); this.state = 'boot';
     this.recanvas();
     try { await this.boot(); } catch (e) { this.fail(e); }
   }
@@ -517,14 +528,14 @@ export class Game {
   }
   // It is never the end, only a lighter picture if it keeps happening. What does not come back at all ends in boot().
   async recover() {
-    await this.watched();
+    this.together.off(); await this.watched();
     const now = performance.now(), was = this.tier; this.losses = this.losses.filter((t) => now - t < WITHIN); this.losses.push(now);
     if (this.losses.length > OFTEN) { this.query.delete('q'); this.lighten('low'); } else if (!this.away) this.lighten();
     await this.rebuild();
     if (!this.dead && this.tier !== was) this.ui.note(`Graphics turned down to ${this.tier}`, 4000);
   }
   fail(e) {
-    console.error(e); this.dead = this.stopped = true; this.audio.setMuted(true); // no music to a picture that stands still
+    console.error(e); this.dead = this.stopped = true; this.together.stop(); this.audio.setMuted(true); // no music to a picture that stands still
     if (e.plain) return this.ui.error(e.message);
     this.ui.error(this.loaded ? 'Something broke and the game had to stop. Reload to start again.' : 'This device could not load the game. A current Chrome, Edge, Firefox or Safari with hardware acceleration on should do.', `${e.message || e}\n\n${e.stack || ''}`);
   }
@@ -542,6 +553,7 @@ export class Game {
 
   // Time stretches a little at the top of a big jump and after a hard crash.
   pace(R, dt) {
+    if (this.together.n && this.state === 'run') return this.time = 1; // friends share the seconds
     let want = 1;
     if (this.still.matches && this.state === 'run') want = 1;
     else if (this.state === 'run') {
@@ -561,7 +573,7 @@ export class Game {
     try {
       const dt = Math.min(real, 0.05), cam = this.advance(dt);
       if (!this.sized || this.gov.update(real)) this.fit();
-      this.gov.begin(); this.paint(cam); this.gov.end();
+      this.gov.begin(); this.paint(cam); this.gov.end(); this.together.tell();
       this.ui.update(this.R, this.state === 'pause' ? 0 : dt);
       // Still too slow at the lowest resolution: step down a tier, but only behind the menu, never mid-run.
       if (this.gov.stuck > 3 && (this.state === 'title' || this.state === 'brief') && this.settings.quality === 'auto' && this.lighten()) this.requality();
@@ -586,7 +598,8 @@ export class Game {
     if (this.over > 1.2 && this.state === 'run' && (again || on('confirm'))) this.over = 99; // seen it before
     const live = this.state !== 'pause', auto = this.state === 'run' && this.bot; let R = this.R;
     if (auto) keys = this.pilot.control(R, dt * this.time);
-    if (this.state === 'run') { this.goals.update(R); this.lessons.update(R, keys, dt); }
+    if (this.gate && this.state === 'run') { const s = this.together.left(); ui.lobby.count(s); if (s <= 0) this.off(); }
+    if (this.state === 'run' && !this.gate) { this.goals.update(R); this.lessons.update(R, keys, dt); }
     const t = this.moved = live ? dt * this.pace(R, dt) : 0;
 
     if (live) {
@@ -598,7 +611,7 @@ export class Game {
       } else if (this.state === 'results') {
         if (this.replay.best && !this.replay.play(t, (name, e) => this.demoBus.emit(name, e))) { this.replay.rewind(); this.R = this.replay.R; this.fresh(); this.cinema.cover(this.replay); }
       } else {
-        this.ride.step(keys, t);
+        if (!this.gate) this.ride.step(keys, t);
         this.party.update(R, t); this.earn.update(R); this.waved(R, t);
         if (!this.over) this.replay.update(R, t); else if ((this.over += dt) > 3.6 && (this.party.over || this.over > 14)) { this.results(); }
       }

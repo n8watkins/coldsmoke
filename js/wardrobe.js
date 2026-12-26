@@ -47,10 +47,11 @@ export class Closet {
   }
 
   open({ look, row = null, gear = null } = {}) {
-    this.look = this.shown = readLook(look); this.past.length = 0; this.under = null; this.tried = null; this.gear = gear; this.call(); const { own } = this.ui.settings; this.own = readyOf(this.look) < 0 ? this.look : own ? readLook(own) : null;
+    this.look = this.shown = readLook(look); this.past.length = 0; this.seen = new Set(); this.under = null; this.tried = null; this.gear = gear; this.call(); const { own } = this.ui.settings; this.own = readyOf(this.look) < 0 ? this.look : own ? readLook(own) : null;
     this.el.hidden = false; this.turnTo((tabOf(row) || TABS[0]).id, row); this.letter();
   }
   close() { this.el.hidden = true; }
+  saw(key) { return [...this.seen].some((r) => ROWS[r].some((e) => e.prize && prizeOf(r, e.id) === key)); } // was the tab open that this prize is in
   letter() {
     const { ui } = this, { letters, form } = ui, short = form === 'short';
     letters.paint(this.markText, 'Wardrobe', () => 300, () => (form === 'tall' ? 34 : short ? 40 : 54), { max: 118 });
@@ -59,7 +60,7 @@ export class Closet {
 
   // ---- The boards ---------------------------------------------------------------------------------
   turnTo(id, row = null) {
-    const t = this.tab = TABS.find((x) => x.id === id) || TABS[0]; if (this.tried) this.untry();
+    const t = this.tab = TABS.find((x) => x.id === id) || TABS[0]; if (this.tried) this.untry(); for (const [r] of t.rows) this.seen.add(r); // the dots in the other tabs stay for next time
     for (const b of this.tabs.children) { const on = b.value === t.id; b.setAttribute('aria-selected', on); }
     this.rows.replaceChildren(...(t.rows.length ? [t.id === 'board' && this.gear ? this.gears() : null, ...t.rows.map(([r, name]) => this.board(r, name))].filter(Boolean) : this.whole()));
     this.rows.scrollTop = 0; this.rows.dataset.of = t.id; this.attend(row || t.rows[0]?.[0] || 'all'); this.mind(); this.ui._settle();

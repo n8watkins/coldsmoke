@@ -357,7 +357,7 @@ kbd.thumb { padding-inline: .8em; border-radius: 9em; gap: .35em; }
 .place i::before { content: ''; position: absolute; left: calc(-8 * var(--u)); top: calc(-8 * var(--u)); width: calc(16 * var(--u)); height: calc(16 * var(--u)); border-radius: 50%; background: var(--yellow); border: calc(3 * var(--u)) solid var(--ink); }
 
 /* The goals of the level, under the mountain: what is reached goes quiet, the others say how far it is. */
-.tasks { position: absolute; right: 0; top: calc(100 * var(--u)); width: calc(200 * var(--u)); display: grid; gap: calc(3 * var(--u)); list-style: none; transform-origin: 100% 0; }
+.tasks { position: absolute; right: 0; top: calc(100 * var(--u)); width: max-content; min-width: calc(200 * var(--u)); display: grid; gap: calc(3 * var(--u)); list-style: none; transform-origin: 100% 0; }
 .tasks .board { display: flex; align-items: center; gap: calc(6 * var(--u)); padding: calc(6 * var(--u)) calc(9 * var(--u)) calc(4 * var(--u)) calc(8 * var(--u)); overflow: hidden; font-size: max(11.5px, 14.5 * var(--u)); line-height: 1.25; white-space: nowrap; }
 .tasks .tick { width: 1.2em; height: 1.2em; margin-top: -.12em; }
 .tasks b { order: 1; margin-left: auto; font-weight: 700; font-variant-numeric: tabular-nums; }
@@ -609,7 +609,7 @@ kbd.thumb { padding-inline: .8em; border-radius: 9em; gap: .35em; }
 
 /* The wordmark stays at the top, everything to press goes along the bottom in two columns, the mountain has the middle. */
 .cs[data-form="pane"] .sign { left: var(--l); right: var(--r); width: auto; }
-.cs[data-form="pane"] .sheet:not(.trouble, .book, .front, .brief) { display: grid; grid-template: auto auto 1fr repeat(3, auto) calc(36 * var(--u)) / repeat(2, minmax(0, 1fr)); column-gap: calc(12 * var(--u)); }
+.cs[data-form="pane"] .sheet:not(.trouble, .book, .front, .brief, .door, .hall) { display: grid; grid-template: auto auto 1fr repeat(3, auto) calc(36 * var(--u)) / repeat(2, minmax(0, 1fr)); column-gap: calc(12 * var(--u)); }
 .cs[data-form="pane"] .sheet:not(.trouble) > .gap { display: none; }
 .cs[data-form="pane"] .sheet.book { grid-template-columns: calc(290 * var(--u)) minmax(0, 1fr); column-gap: calc(12 * var(--u)); }
 .cs[data-form="pane"] .plates { grid-template-columns: repeat(3, 1fr); }
@@ -643,7 +643,9 @@ kbd.thumb { padding-inline: .8em; border-radius: 9em; gap: .35em; }
 .cs[data-form="pane"] .coach { bottom: calc(76 * var(--u)); }
 /* There is no room beside the lesson for the speed, and with thumbs on the corners it goes to the top. */
 .cs:is([data-form="pane"], [data-form="tall"])[data-lesson]:not([data-touch]) .motion { opacity: 0; }
-.cs:is([data-form="pane"], [data-form="tall"])[data-touch] .lesson { left: 0; right: 0; bottom: auto; top: 20%; }
+.cs:is([data-form="pane"], [data-form="tall"])[data-touch] .lesson { left: 0; right: 0; bottom: auto; top: calc(152px + 134 * var(--u)); }
+/* It stands below what the trick was called, and that keeps to its name and its landing for as long as somebody is being taught. */
+.cs:is([data-form="pane"], [data-form="tall"])[data-touch][data-lesson] :is(.past, .callout.trick .line:not(.yellow, .snow)) { display: none; }
 .cs[data-form="pane"] .results { grid-template: 1fr auto auto / repeat(2, minmax(0, 1fr)); grid-template-areas: "head tally" "head tally" "foot tally"; padding: var(--t) var(--r) var(--b) var(--l); column-gap: calc(12 * var(--u)); }
 .cs[data-form="pane"] .head { align-self: end; }
 .cs[data-form="pane"] .tally { align-self: end; max-height: calc(600 * var(--u)); }
@@ -712,13 +714,14 @@ kbd.thumb { padding-inline: .8em; border-radius: 9em; gap: .35em; }
 .cs[data-form="tall"] .zone .code svg { height: calc(22 * var(--u)); }
 .cs[data-form="tall"][data-touch] .motion { top: calc(92 * var(--u)); }
 /* Beside the rider and just above the thumbs, so the way ahead stays clear. */
-.cs[data-form="tall"][data-touch] .near { top: calc(100% - 196px - 80 * var(--u)); }
+.cs[data-form="tall"][data-touch] .near { top: calc(100% - 272px - 80 * var(--u)); } /* and clear of the hand that waves */
 .cs[data-form="tall"] .near .let { font-size: calc(21 * var(--u)); font-stretch: 74%; }
 .cs[data-form="tall"] .near.west { padding: calc(3 * var(--u)) calc(11 * var(--u)) calc(4 * var(--u)) calc(25 * var(--u)); }
 .cs[data-form="tall"] .near.east { padding: calc(3 * var(--u)) calc(25 * var(--u)) calc(4 * var(--u)) calc(11 * var(--u)); }
 .cs[data-form="tall"] .near b { display: none; }
 .cs[data-form="tall"] .coach { bottom: calc(76 * var(--u)); padding: 0 calc(26 * var(--u)); }
 .cs[data-form="tall"][data-touch] .coach { bottom: auto; top: 46%; padding: 0; }
+.cs[data-form="tall"][data-touch] .hud:has(.cheer) .coach { visibility: hidden; } /* what was won hangs in the same place for a moment: the hint can wait */
 /* The light on top, a hand to a row. */
 .cs[data-form="tall"] .aloft { flex-wrap: wrap; justify-content: center; width: 100%; }
 .cs[data-form="tall"] .light { order: -1; }
@@ -779,6 +782,7 @@ kbd.thumb { padding-inline: .8em; border-radius: 9em; gap: .35em; }
 .cs[data-form="short"] .halted > .aid { width: max-content; max-width: calc(380 * var(--u)); }
 /* The two columns of the results share the width there is: at their full size they need more than a small phone has. */
 .cs[data-form="short"] .results { grid-template-columns: minmax(0, calc(500 * var(--u))) minmax(0, calc(440 * var(--u))); padding: var(--t) var(--r) var(--b) var(--l); column-gap: calc(12 * var(--u)); }
+.cs[data-form="short"] .foot { padding-top: calc(8 * var(--u)); gap: calc(5 * var(--u)); }
 .cs[data-form="short"] .results .go { width: auto; margin-right: 0; text-wrap: balance; }
 .cs[data-form="short"] .aim { min-height: calc(36 * var(--u)); }
 .cs[data-form="short"] .aim .let { font-size: calc(18 * var(--u)); padding-block: calc(6 * var(--u)) calc(4 * var(--u)); }
@@ -817,7 +821,7 @@ kbd.thumb { padding-inline: .8em; border-radius: 9em; gap: .35em; }
 .cs[data-form="short"] .plates .tile svg { height: calc(42 * var(--u)); aspect-ratio: auto; }
 .cs[data-form="short"] .plates .tile span { padding: calc(5 * var(--u)) calc(5 * var(--u)) calc(2 * var(--u)); font-size: 10.5px; }
 /* What it is worth stands beside the picture, the steps have the width below. */
-.cs[data-form="short"] .how { align-self: stretch; display: grid; align-content: start; grid-template: "film worth" auto "head head" auto "steps steps" auto "tip tip" 1fr / 73% 1fr; overflow: hidden auto; scrollbar-width: none; pointer-events: auto; touch-action: pan-y; font-size: max(13px, 16.5 * var(--u)); line-height: 1.3; }
+.cs[data-form="short"] .how { align-self: stretch; display: grid; align-content: start; grid-template: "film worth" auto "head head" auto "steps steps" auto "tip tip" 1fr / minmax(0, 1fr) minmax(27%, min-content); overflow: hidden auto; scrollbar-width: none; pointer-events: auto; touch-action: pan-y; font-size: max(13px, 16.5 * var(--u)); line-height: 1.3; }
 .cs[data-form="short"] .told { display: contents; }
 .cs[data-form="short"] .film { grid-area: film; }
 .cs[data-form="short"] .told h3 { grid-area: head; padding: calc(8 * var(--u)) calc(16 * var(--u)) calc(6 * var(--u)); }
@@ -840,6 +844,12 @@ kbd.thumb { padding-inline: .8em; border-radius: 9em; gap: .35em; }
 .cs[data-form="short"][data-touch] .near.east { top: 52%; right: auto; left: calc(50% + 80 * var(--u)); }
 .cs[data-form="short"][data-touch] .near b { display: none; }
 .cs[data-form="short"][data-touch] .coach { bottom: 0; }
+.cs[data-form="short"][data-touch] .hud:has(.hands[data-show="aloft"]) .coach { bottom: calc(max(52px, 60 * var(--u)) + 6px); left: 168px; right: 212px; } /* the light has that place, the stick and Grab stand on either side */
+.cs[data-form="short"][data-touch] .hud:has(.hands[data-show="aloft"]) .coach .board { font-size: 13px; padding: 9px 10px 6px; } .cs[data-form="short"][data-touch] .hud:has(.hands[data-show="aloft"]) .coach .board > span { white-space: normal; text-align: center; }
+/* The stick begins where a long callout would end. */
+.cs[data-form="short"][data-touch] .now { margin-top: calc(5 * var(--u)); }
+.cs[data-form="short"][data-touch] .callout .line { padding-block: calc(5 * var(--u)) calc(3 * var(--u)); }
+.cs[data-form="short"][data-touch] .callout.trick .big + .big ~ .line:not(.yellow, .snow) { display: none; }
 
 /* ---- The map of the run ------------------------------------------------------------------------ */
 
@@ -889,10 +899,13 @@ kbd.thumb { padding-inline: .8em; border-radius: 9em; gap: .35em; }
 .tuner svg { width: 26px; height: 26px; fill: var(--snow); }
 .cs[data-still] .touch > .tuner { opacity: .25; }
 .cs[data-touch] .note.station { left: auto; right: calc(var(--r) + 47px); top: calc(var(--t) + 50px); } /* it slides out of the button that was pressed */
+.cs[data-form="short"][data-touch] .note.station { right: calc(var(--r) + var(--aside) + 205 * var(--u)); } /* but not across the speed and the goals */
+.cs[data-form="short"][data-touch]:not([data-narrow]) .note.station { right: calc(var(--r) + var(--aside) + 242 * var(--u)); }
 .cs[data-form="tall"] .note.station[data-under] { top: calc(var(--t) + 156 * var(--u)); } /* clear of the sign of a new zone */
 .cs .note.station[data-beside] { left: auto; right: var(--r); top: var(--t); }
 .cs[data-touch] .station .board { min-height: 44px; }
 .cs[data-form="short"][data-touch] .tasks { right: var(--aside); }
+.cs[data-touch]:is([data-form="wide"], [data-form="pane"]) .motion, .cs[data-form="wide"][data-touch] .tasks { right: var(--aside); } /* on a tablet the hand that waves would lie across the speed. Upright the goals have no room to give */
 .cs[data-form="tall"] .tuned { gap: calc(9 * var(--u)); padding-inline: calc(9 * var(--u)); }
 .cs[data-form="tall"] .tuned b { font-size: calc(21 * var(--u)); }
 .cs:is([data-form="wide"], [data-form="tall"]) .tuning > .option:not(.loud) { padding-block: calc(9 * var(--u)) calc(10 * var(--u)); }
@@ -906,7 +919,11 @@ kbd.thumb { padding-inline: .8em; border-radius: 9em; gap: .35em; }
 @media (max-width: 760px) { .cs[data-form="short"] .tuned { flex-direction: column; align-items: flex-start; justify-content: center; gap: calc(3 * var(--u)); } }
 /* On a small phone the speed hangs a little lower, below the button. The sign of a new zone stays put and laps over its edge: lower, it would cover the trick. */
 .cs[data-form="tall"][data-touch] .motion { top: max(92 * var(--u), 97px); }
-.cs[data-form="tall"][data-touch] .gantry { z-index: 2; pointer-events: none; }
+.cs[data-form="tall"][data-touch] .gantry { z-index: 2; pointer-events: none; top: max(92 * var(--u), 97px); } /* and clear of the button too */
+.cs[data-form="tall"][data-touch] .zone > :last-child { padding-block: calc(6 * var(--u)) calc(2 * var(--u)); }
+.cs[data-form="tall"][data-touch] .zone p { padding-top: 0; }
+.cs[data-form="tall"][data-touch] .now { margin-top: max(30 * var(--u), 33px); } /* what a trick was called begins below it */
+.speed { transition: opacity .15s; } .cs[data-form="tall"][data-signed] .speed { opacity: 0; } /* it hangs behind the sign: half a number is worse than none */
 .cs[data-form="pane"] .tuning > .board { align-content: start; }
 
 /* ---- The wardrobe -------------------------------------------------------------------------------- */
@@ -980,6 +997,7 @@ kbd.thumb { padding-inline: .8em; border-radius: 9em; gap: .35em; }
 .cs[data-form="short"] .rack > .mark { display: none; }
 .cs[data-form="short"] .cells:not(.outfits) > .cell { height: calc(31 * var(--u)); }
 .cs[data-form="short"] .cells.shapes > .cell { height: calc(47 * var(--u)); }
+.cs[data-form="short"] .outfits > .cell span { font-size: 10.5px; }
 .cs[data-form="short"] .tag { min-height: calc(46 * var(--u)); }
 .cs[data-form="short"] .end { margin-top: calc(3 * var(--u)); }
 .cs[data-form="short"] .rack .go { padding-block: calc(5 * var(--u)) calc(7 * var(--u)); }
@@ -1002,9 +1020,14 @@ kbd.thumb { padding-inline: .8em; border-radius: 9em; gap: .35em; }
 .prize { display: flex; align-items: center; gap: calc(12 * var(--u)); background: var(--spruce-lit); padding: calc(8 * var(--u)) calc(14 * var(--u)); font-size: max(12px, 14.5 * var(--u)); line-height: 1.2; }
 .prize > svg { flex: none; width: calc(50 * var(--u)); height: calc(46 * var(--u)); }
 .prize > span { flex: 1 1 auto; min-width: 0; color: var(--frost); }
+.prize small { font-size: inherit; }
 .prize > span b { display: block; font-size: max(13.5px, 18 * var(--u)); color: var(--snow); }
 .prize > .on { color: var(--yellow); font-size: max(13.5px, 18 * var(--u)); }
 .prize > button.yellow:hover { background: var(--yellow-lit); }
+/* On the smallest phones the buttons below it need the lines more: how each was won stands in the wardrobe. */
+.cs[data-form="short"] .prize { padding-block: calc(5 * var(--u)); gap: calc(8 * var(--u)); } .cs[data-form="short"] .prize > svg { width: calc(40 * var(--u)); height: calc(37 * var(--u)); }
+.cs[data-form="short"][data-narrow] .prize small { display: none; }
+@media (max-height: 340px) { .cs[data-form="short"] .prize > svg, .cs[data-form="short"] .results .go .under { display: none; } }
 
 /* A place for the thumb to wave. */
 .hail { position: absolute; top: calc(var(--t) + 100px); right: var(--r); width: 44px; height: 44px; background: var(--spruce); display: grid; place-items: center; }
@@ -1013,3 +1036,97 @@ kbd.thumb { padding-inline: .8em; border-radius: 9em; gap: .35em; }
 .hail svg { width: 26px; height: 26px; fill: var(--snow); }
 .cs[data-still] .touch > .hail { opacity: .25; }
 .cs[data-form="tall"] .row.four button { padding-inline: calc(11 * var(--u)); }
+
+/* ---- Riding together --------------------------------------------------------------------------- */
+
+/* The door: what to be called, and the code of a room if there is one. */
+.sign[data-on="door"] { width: calc(460 * var(--u)); }
+.door > .go { margin-top: auto; margin-bottom: calc(6 * var(--u)); }
+.door > .small:not(button) { text-wrap: balance; }
+.field { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: calc(8 * var(--u)) calc(10 * var(--u)); padding: calc(13 * var(--u)) calc(20 * var(--u)) calc(16 * var(--u)); }
+.field label { display: grid; gap: calc(6 * var(--u)); min-width: 0; }
+.field label > span { color: var(--frost); font-size: max(12.5px, 16 * var(--u)); line-height: 1.2; }
+.field input { width: 100%; min-width: 0; height: max(44px, 52 * var(--u)); padding: .14em .5em 0; border: 0; border-radius: 0; background: var(--snow); color: var(--ink); font-size: max(17px, 25 * var(--u)); font-stretch: 84%; pointer-events: auto; -webkit-user-select: text; user-select: text; }
+.field input::placeholder { color: #8aa19b; opacity: 1; }
+.field > button.small { background: var(--spruce-lit); min-height: max(44px, 52 * var(--u)); padding-inline: calc(14 * var(--u)); display: grid; place-content: center; }
+.field > button.small:hover { background: #276b56; }
+.code-field { grid-template-columns: 1fr; }
+.code-field input { letter-spacing: .3em; }
+.letters { display: grid; grid-template-columns: repeat(7, 1fr); gap: calc(3 * var(--u)); }
+.letters button { height: max(38px, 40 * var(--u)); display: grid; place-content: center; padding-top: .12em; background: var(--spruce-lit); font: 800 max(16px, 20 * var(--u)) / 1 var(--display); font-stretch: 84%; }
+.letters button:hover { background: #276b56; }
+.letters button:active { background: var(--yellow); color: var(--ink); }
+.letters .rub svg { width: 1em; height: 1em; }
+.go[data-busy] { --face: var(--frost); pointer-events: none; }
+.mates { background: var(--blue); }
+button.mates:hover { background: #2a7ac9; }
+.cs[data-form="tall"] .more:has(> .mates:not([hidden])), .cs[data-form="pane"] .brief > .more:has(> .mates:not([hidden])) { flex-wrap: wrap; }
+.cs[data-form="tall"] .more > .mates, .cs[data-form="pane"] .brief > .more > .mates { order: -1; flex: 1 0 100%; text-align: center; }
+.cs:not([data-form="tall"]) .brief > .more:has(> .mates:not([hidden])) button { padding-inline: calc(11 * var(--u)); }
+
+/* The room. */
+.hall > * { width: calc(500 * var(--u)); }
+.hall > .drop { width: calc(534 * var(--u)); margin: auto 0 calc(9 * var(--u)); }
+.hall .plate .what { flex: 1; min-width: 0; }
+.turn { flex: none; width: max(44px, 46 * var(--u)); display: grid; place-content: center; background: var(--spruce-lit); }
+.turn:hover { background: var(--yellow); color: var(--ink); }
+.turn svg { width: calc(22 * var(--u)); height: calc(22 * var(--u)); }
+.hall .wild .tile[disabled] { cursor: default; }
+.room:has(input:not([hidden])) { flex-wrap: wrap; }
+.board.room { display: flex; align-items: center; gap: 0 calc(14 * var(--u)); padding: 0 0 0 calc(20 * var(--u)); font-size: max(12.5px, 17 * var(--u)); }
+.room > .let { flex: 1; letter-spacing: .05em; }
+.room > button { align-self: stretch; min-height: max(44px, 56 * var(--u)); display: grid; place-content: center; min-width: calc(128 * var(--u)); text-align: center; }
+.cs .room > button:hover { background: var(--yellow-lit); }
+.room > input { flex: 1 0 100%; margin: 0 calc(20 * var(--u)) calc(10 * var(--u)) 0; height: 34px; padding: 0 8px; border: calc(2 * var(--u)) solid var(--ink); background: #fff; color: var(--ink); font: 600 14px var(--text); pointer-events: auto; -webkit-user-select: text; user-select: text; }
+.people { list-style: none; display: grid; gap: calc(4 * var(--u)); }
+.people li { display: flex; align-items: center; gap: calc(12 * var(--u)); min-height: calc(42 * var(--u)); padding: calc(4 * var(--u)) calc(16 * var(--u)) 0; font-size: max(13px, 18 * var(--u)); line-height: 1.2; }
+.people i, .mates-table i { flex: none; width: .95em; height: .95em; margin-top: -.12em; border-radius: 50%; background: var(--dot); box-shadow: 0 0 0 calc(2.5 * var(--u)) var(--ink); }
+.who { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; unicode-bidi: isolate; font-weight: 700; }
+.people b { color: var(--frost); font-weight: 600; font-size: max(12px, 15.5 * var(--u)); white-space: nowrap; }
+.people [data-ready] { background: #1c8a48; } .people [data-ready] b { color: #fff; }
+.people [data-is="away"] { opacity: .7; }
+.people [data-is="free"] { background: rgb(18 60 48 / .62); } .people [data-is="free"] .who { font-weight: 600; color: var(--frost); } .people [data-is="free"] i { box-shadow: inset 0 0 0 calc(2.5 * var(--u)) var(--frost); }
+.drop[data-idle] { --face: #7fd39a; } .drop[data-idle]:hover { --face: #97e0ae; }
+
+/* On the hill: the three seconds, and the others on the map, smaller than the player and under them. */
+.count { position: absolute; left: 0; right: 0; top: 12%; text-align: center; font-size: calc(150 * var(--u)); color: var(--yellow); -webkit-text-stroke: calc(14 * var(--u)) var(--ink); paint-order: stroke fill; pointer-events: none; }
+.place .mate::before { background: var(--dot); left: calc(-6.5 * var(--u)); top: calc(-6.5 * var(--u)); width: calc(13 * var(--u)); height: calc(13 * var(--u)); }
+
+/* At the bottom: how everybody did. */
+.mates-table { flex: none; padding: calc(9 * var(--u)) calc(16 * var(--u)) calc(7 * var(--u)); }
+.mates-table p { display: flex; justify-content: space-between; color: var(--frost); font-size: max(12px, 14.5 * var(--u)); line-height: 1.2; }
+.mates-table dl { margin-block: calc(4 * var(--u)); }
+.mates-table dl > div { display: flex; align-items: center; gap: calc(10 * var(--u)); padding: calc(4 * var(--u)) calc(8 * var(--u)) calc(2 * var(--u)); margin-inline: calc(-8 * var(--u)); font-size: max(12.5px, 17 * var(--u)); line-height: 1.25; }
+.mates-table [data-you] { background: var(--spruce-lit); }
+.mates-table dt { display: flex; align-items: center; gap: calc(9 * var(--u)); flex: 1; min-width: 0; } .mates-table dt b { width: .7em; color: var(--frost); }
+.mates-table dd { display: flex; gap: calc(12 * var(--u)); white-space: nowrap; font-variant-numeric: tabular-nums; } .mates-table dd span { min-width: 3.1em; text-align: right; }
+.mates-table .first { color: var(--yellow); } .mates-table [data-still] { color: var(--frost); }
+
+.cs[data-form="pane"] .sign[data-on="door"] { width: calc(460 * var(--u)); }
+.cs[data-form="pane"] .hall > .plate { margin-bottom: auto; }
+.cs[data-form="pane"] .hall > .drop { margin-top: calc(4 * var(--u)); }
+.cs[data-form="tall"] .sign[data-on="door"] { width: auto; }
+.cs[data-form="tall"] .hall > * { width: auto; }
+.cs[data-form="tall"] .hall > .plate { margin-bottom: auto; }
+.cs[data-form="tall"] .hall > .drop { margin: calc(4 * var(--u)) 0; }
+.cs[data-form="tall"] .hall > .more { flex-wrap: wrap; }
+/* On its side: what is ridden on the left, who is there on the right. */
+.cs[data-form="short"] .front .more:has(> .mates:not([hidden])) button { padding-inline: calc(14 * var(--u)); }
+.cs[data-form="short"] .sign[data-on="door"] { width: calc(460 * var(--u)); }
+.cs[data-form="short"] .sheet.door > :not(.go) { width: auto; min-width: calc(420 * var(--u)); }
+.cs[data-form="short"] .door:has(.code-field:not([hidden])) .code-field { position: absolute; left: calc(100% + 14 * var(--u)); top: 0; width: min(330 * var(--u), 100vw - 520 * var(--u)); }
+/* The smallest phones on their side: one more button does not fit beside the levels, nor beside the map, nor seven letters beside the name. */
+@media (max-width: 700px) {
+  .cs[data-form="short"] .front > .more:has(> .mates:not([hidden])) { flex-wrap: wrap; max-width: calc(100% - 510 * var(--u)); }
+  .cs[data-form="short"] .front > .more > .mates { order: -1; flex: 1 0 100%; text-align: center; }
+  .cs[data-form="short"] .front > .more:has(> .mates:not([hidden])) > button { flex-grow: 1; }
+  .cs[data-form="short"] .front:has(> .more > .mates:not([hidden])) > .rule { bottom: calc(var(--b) + 86 * var(--u)); }
+  .cs[data-form="short"] :is(.front, .brief) > .more:has(> .mates:not([hidden])) kbd { display: none; }
+  .cs[data-form="short"] .door .code-field:not([hidden]) { min-width: 0; } .cs[data-form="short"] .letters { grid-template-columns: repeat(5, 1fr); }
+}
+.cs[data-form="short"] .field { padding-block: calc(8 * var(--u)) calc(10 * var(--u)); }
+.cs[data-form="short"] .sheet.hall { display: grid; grid-template: auto auto 1fr auto auto / calc(460 * var(--u)) minmax(0, 1fr); gap: calc(4 * var(--u)) calc(14 * var(--u)); }
+.cs[data-form="short"] .sheet.hall > * { width: auto; }
+.cs[data-form="short"] .hall > .plate { grid-area: 1 / 1; } .cs[data-form="short"] .hall > .wild { grid-area: 2 / 1; }
+.cs[data-form="short"] .hall > .drop { grid-area: 4 / 1; margin: 0; padding-block: calc(7 * var(--u)) calc(6 * var(--u)); } .cs[data-form="short"] .hall > .more { grid-area: 5 / 1 / 6 / 3; }
+.cs[data-form="short"] .hall > .room { grid-area: 1 / 2; } .cs[data-form="short"] .hall > .people { grid-area: 2 / 2 / 5 / 3; align-content: start; } .cs[data-form="short"] .hall > .red { grid-area: 3 / 1; align-self: end; }

@@ -40,6 +40,8 @@ no per-frame garbage in hot loops, no `texture()` with implicit derivatives insi
 | `wardrobe.js` `swatches.js` `mirror.js` | The wardrobe: its boards, the small pictures on them, and the rider standing in the snow beside them |
 | `bears.js` `bear.js` `bearpose.js` | Bears: where they live and what they make of you; body and coat; skeleton, gaits and poses |
 | `others.js` `company.js` | Everybody else on the hill: drawing them, whoever steers them; and the ones the computer steers |
+| `together.js` `net.js` `wire.js` `lobby.js` | Riding with friends: what the game makes of a room; the line to it; what goes over the line and how it is played back; the boards |
+| `../worker/` | The server the rooms live on. The game rides without it |
 | `forest.js` `props.js` `signs.js` `particles.js` `trails.js` | Trees, man-made things, gates and signs, spray, tracks in the snow |
 | `pipework.js` `dress.js` | What the superpipe looks like; flags, nets, tents, crowd, height poles and the judges' stand of a competition |
 | `snows.js` `chunks.js` `sluff.js` | Which snow lies where and what flies in it; its solid pieces; the slide that runs beside you in a couloir |
@@ -387,6 +389,57 @@ the swinging) and `every` (seconds between two looks around) to be changed on th
 
 `levels.js` says how many there are: `company` other riders and `bears` bears.
 
+## Riding together (`together.js`, `net.js`, `wire.js`, `lobby.js`, `worker/`)
+
+Up to four people in a room with a code of four characters. Alone none of it runs: no line is opened and nothing is asked for before somebody presses
+"Ride together", and where there are no rooms (`roomsAt()` in `net.js`: any address but the owner's two and `wrangler dev`) that button never comes up.
+
+- `wire.js` is shared by the page, the server and the tests: the messages, what is allowed in them, a state as 76 bytes, numbers in a fixed order
+  (`FIELDS`), and `Track`, which plays somebody back from their states: at least 150 ms late, more on a line that shakes, gliding from one to the next, going
+  on by themselves for 280 ms when nothing comes. `WIRE` goes up when two versions could not play together any more.
+- `net.js` keeps the line: says hello, asks "are you there" every 10 s, tries again after 0.4 to 8 s with the same key, so that it is the same place in the room.
+- `together.js` is the only one who knows both the game and the room. The lobby is the briefing (`state 'brief'`) with other boards. A press goes to its `act()` first.
+  `at(level)` gives the mountain and the light of the room to `Game.choose`; `gate()` says in `Game.drop` whether three seconds are to be counted, `left()` how many
+  still are. It hangs in `game.life` between `company` and `others`, and moves everybody to where they are by now. `n` is the shared run we are on, 0 alone.
+  A result is owed (`owed`) until our name is on the table of the room, because a line can be dead without knowing it. Starting over goes to the run that the others are on, and waits with them while it is counted down.
+  When the graphics are lost in a room, `off()` tells the others at once that we ride no more. While the picture is built afresh (`shut`) what the room says is only written down, and
+  `home()` goes by it. After `Game.fail()` the line is closed (`stop()`) without a goodbye, so that a page loaded again gets the same place back. The name is kept under `name` in the store.
+- `lobby.js` draws the door, the room, the count, the dots on the map and the table. Names are only ever set as text.
+- `worker/room-logic.js` is a room as plain logic, tested without a server; `room.js` gives it sockets that hibernate, storage and an alarm; `limits.js` counts;
+  `day.js` is the account of all rooms for the day; `index.js` lets in whoever comes from the game.
+
+Browser to room, all JSON but the states: `hello {v, name, look, gear, hill, key}` (`look` as `packLook` writes it; the browser makes up its own key, so a hello said twice is one person), `me`, `ready {on}`, `hill {level, seed, light}` and `go` (the host; a second one within the count is the other half of a double click and does nothing), `print {n, p}`,
+`on {n}`, `down {n, score, time, marks}`, `off`, `bye`. Room to browser: `in {id, key, code}`, `room {code, host, hill, run, table, people}`, whole, after every change,
+`go {n, in}`, and the states of the others as they came, with who it is in the second byte.
+
+What to know about it:
+
+- **Nothing waits for the line.** When it is down the run goes on, and the others see a rider fade away (1.5 s without a word) and come back. Their place is theirs for ten minutes;
+  only in a full room somebody new gets it, and not in the first minute (`HOLD`).
+- On a shared run time never slows down (`pace` is 1), First Tracks does not stop for lessons, `company.js` casts nobody, and nobody bumps into anybody
+  (`others.add({ solid: false, colour, name })`). Everybody has a place of their own at the gate and at the bottom (`Physics.aside`).
+- The mountain is made by every browser for itself, so it has to be the same one. `printOf()` is a short sum over its trees and posts, sent once for each mountain;
+  whoever differs from the host is marked, and everybody is told.
+- **Bears** are played by every browser for itself too, from the same riders. A bear minds whoever is nearest, and once it is after somebody it stays with them
+  (`Bears.whose`). So all see it run after the same person, but only that one can be caught, shoved or paid for it. The others hear a growl over there.
+- **The room believes what it is told.** It does not know the mountain, so whoever changes their game can claim any score. That is all right among friends with a
+  link, and why there is no list of the best of all people. Own medals and best scores are kept by each browser, as alone.
+- Nobody is asked for a name of their own: one is lent, and what is typed is up to 12 characters of plain text. There is no chat. Addresses are never kept: the account of the day counts them for ten minutes under
+  a number made with a salt of that day.
+
+What it costs. A visit is only files and free: `run_worker_first` in `wrangler.jsonc` sends the server nothing but `/room/*`. One person riding sends 10 states a
+second (2 standing still, none paused), and Cloudflare counts 20 of those as one request; what goes out is free. Four people who ride for an hour without a break are
+144,000 messages, 7,200 requests. The room was measured here at about 0.5 ms of work a message: 72 s, 9 GB-s an hour, if Cloudflare only counts that. If it counts the room as awake
+all the time, because there is never a quiet moment, it is 450. The free plan has 100,000 requests and 13,000 GB-s a day, so 13 hours of four people by requests; paid, an hour is
+less than a cent. `limits.js` stops at 1,000,000 messages a day (50,000 requests, about 7 hours of four people), 400 new rooms a day, 8 for one address in ten minutes. The free plan also ends at 100,000 rows written
+a day, for everything the owner has there: a room writes a row for every change of who is there, ready or down, up to 60 at once and then ten a minute (`ink`), one to three more a minute while somebody is in,
+and all rooms together stop at 60,000. The counts are stored, not held in memory: an object that hears nothing for ten seconds forgets.
+What there is no limit to for one address alone is messages: whoever fills all the rooms they may open and sends as fast as they are let comes to 26,000 a minute (measured here) and has used up the
+day for everybody in about 40 minutes. Then nobody rides together until midnight UTC; it costs nothing more, and riding alone goes on.
+A room closes ten minutes after the last one has left and after four hours at the latest.
+
+To try it: `npx wrangler dev`, then http://localhost:8787 in two windows, or `node tools/together.mjs run`. To put it on the web: `npx wrangler deploy`, nothing else.
+
 ## Skis (`skis.js`, `skipose.js`, `gear.js`)
 
 `R.gear` says what somebody rides, and is all there is to it: board and skis are the same ride, the same points and the same event for event. Set it on
@@ -414,6 +467,7 @@ a stranger sends.
 
 `Rider.prepare(view)` fills `uStand`: how much sun the mountain lets through where they stand (`terrain.hillAt(x, z)`, the baked shadow without the trees), and for everybody but the
 player the distance to the lens under which they dissolve into dots (`CLOSE`). `view` calls it for its own lists, `others.js` for each of its people. Both are uniforms, not variants of the shader.
+`uGone` is how far a friend has faded who is no longer heard of. It goes through the same grain as `uStand`, and the lesser of the two counts.
 
 ## Looks
 
@@ -462,8 +516,12 @@ Each has a test in `tests/repairs.test.mjs` that begins with the name of the fau
 - **The same trees on every setting.** The region is baked in 1024, 1536 or 2048 points. What stands where is decided on the coarse one only (`COARSE` in
   `region.js`, `coarse` in `buildWorld`, `field.bare` for the ground without it), so place nothing by asking the fine one.
 - **Rock is solid.** Snow steeper than `RIDE.wall` (as a slope, not an angle) is a wall: `meetWall()` lets you scrape along it at a flat angle and crash into it at a steep one.
-- **Hops.** `HOP` in `tricks.js`: a jump off plain snow right after another one is worth less the less air it has, and adds nothing to the multiplier.
-- **Nothing for nothing.** `R.idle` is how long nobody has touched anything. Goals and judges look at it, so somebody who holds no key reaches no goal.
+- **Hops.** `HOP` in `tricks.js`: a jump off plain snow adds nothing to the multiplier and winds the combo's clock up only as far as it has air; right after another one its points go by its air as well.
+- **Nothing for nothing.** `R.idle` is how long nobody has steered, jumped or grabbed, `R.hands` (0..1) how much of the last few seconds they have been steering. Goals and prizes for close calls
+  ask `drifts(R)` in `goals.js`; a goal of points counts the part of each combo that somebody had a hand in; a tree that goes by on its own adds nothing to a combo; a bear is only outrun by whoever did something about it.
+- **Goals on the map.** A goal that is about a kind of thing on the course says which in `KINDS` (`on: 'cliff' | 'gap' | 'jump'`); without it the move decides. `RunMap.show(plan, light, goals)` marks those.
+- **News in the ride.** `RideHud.clear()` moves the boards in the middle (goals, prizes) clear of the trick on the left, the goals on the right and, on an upright phone, the lesson. Call it after anything that grows there.
+- **Dots in the wardrobe.** `earn.look(of)` clears only the keys that `of` says; on leaving, those are the ones in tabs that were opened (`closet.saw(key)`).
 
 ## Tests and tools
 
@@ -472,6 +530,7 @@ Each has a test in `tests/repairs.test.mjs` that begins with the name of the fau
 The rest drive headless Chromium (Playwright). Its graphics are done in software, so they are slow, and nothing they time says much about a real GPU.
 
 - `node tools/flow.mjs ride|menus|gear|lessons|levels|card` uses the real page like a person: chooses a level, drops in, steers, jumps, pauses, finishes, changes everything there is to change; rides First Tracks as a beginner who only does what the boards say; rides every level to its end.
+- `node tools/together.mjs run|end|lost|doors [port]` needs `npx wrangler dev` running: two browsers in one room over a line that is slow and stalls, and how far what each sees of the other is from what happened.
 - `node tools/shot.mjs 'dev/x.html?a=1' out.png 1280 720` serves the folder, opens the page, waits for `window.__ready`, prints console errors and
   `window.__log`, and saves a screenshot.
 - `dev/play.html?film=...` rides the real game with the autopilot at a fixed 60 Hz and paints only the moments asked for: course distances

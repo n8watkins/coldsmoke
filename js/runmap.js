@@ -25,8 +25,8 @@ const THINGS = {
   tree: { box: '-9 -17 18 20', words: ['tree', 'trees'], art: (on) => `<path fill="${on ? '#ffc21a' : '#2b6b57'}" stroke="#0b211b" stroke-width="1.5" stroke-linejoin="round" d="M0-15.5 7 0H1.4v2.6h-2.8V0H-7z"/>` },
   gap: { box: '-11 -7 22 24', words: ['crevasse', 'crevasses'], art: (on) => `<path fill="${on ? '#ffc21a' : '#1f66ad'}" stroke="#0b211b" stroke-width="1.6" stroke-linejoin="round" d="M-6-5 6-2 3 10l1 8-5 9-2-10z"/>` },
 };
-// Which of them a goal is about, by the move that it asks for.
-const ASKS = { gates: 'gate', grind: 'rail', flip: 'jump', spin: 'jump', jump: 'cliff', boost: 'gap', near: 'tree' };
+// Which of them a goal is about: it says so itself (`on` in goals.js), or the move that it asks for does.
+const ASKS = { gates: 'gate', grind: 'rail', flip: 'jump', spin: 'jump', near: 'tree' };
 const icon = (kind) => `<svg viewBox="${THINGS[kind].box}" aria-hidden="true">${THINGS[kind].art(false, 0)}</svg>`;
 
 // One entry for things side by side: you can only take one of them.
@@ -39,13 +39,13 @@ export class RunMap {
     this.el = h('figure', 'runmap', { 'aria-label': 'Map of the run' }, this.view, this.key);
   }
 
-  // moves: what the goals are about, as in moves.js.
-  show(plan, light, moves = []) {
+  // goals: of the level, as describeGoal() has them.
+  show(plan, light, goals = []) {
     const end = plan.marks.finish, at = (d) => plan.at(plan.P, d), top = at(0), scale = (WIDE - BACK - TAIL) / end, n = 150;
     const ys = Array.from({ length: n + 1 }, (_, i) => (top - at(end * i / n)) * scale);
     this.x = (d) => BACK + clamp(d, 0, end) * scale;
     this.y = (x) => { const f = clamp((x - BACK) / (end * scale), 0, 1) * n, i = Math.min(n - 1, f | 0); return lerp(ys[i], ys[i + 1], f - i); };
-    this.plan = plan; this.drop = ys[n]; this.wanted = new Set(moves.map((m) => ASKS[m]).filter(Boolean)); this.light = light;
+    this.plan = plan; this.drop = ys[n]; this.wanted = new Set(goals.map((g) => g.on || ASKS[g.move]).filter(Boolean)); this.light = light;
     this.zones = plan.zones.filter((z) => z.d1 > 0 && z.d0 < end).map((z) => ({ name: z.name, d0: Math.max(z.d0, 0), d1: Math.min(z.d1, end) }));
     this.named = this.zones.filter((z, i, all) => all.findIndex((o) => o.name === z.name) === i); // every name hangs there once: a phone has no room for more
 
@@ -55,6 +55,7 @@ export class RunMap {
     // What is asked for comes first.
     const kinds = Object.keys(THINGS).filter((k) => this.things[k].length).sort((a, b) => this.wanted.has(b) - this.wanted.has(a));
     this.key.replaceChildren(...kinds.map((k) => { const many = this.things[k].length; return h('li', this.wanted.has(k) ? 'on' : '', picture(icon(k)), h('span', '', `${many} ${THINGS[k].words[+(many !== 1)]}`)); }));
+    this.key.hidden = !kinds.length;
     this.names.replaceChildren(...this.named.map((z) => h('div', '', h('i'), h('b', '', picture(codeSvg(codeOf(z.name))), h('span', '', z.name)))));
     this.lessons = plan.lessons || [];
     this.taught.replaceChildren(...this.lessons.map((l) => h('div', '', h('i'), h('b', '', moveOf(l.id)?.tag || moveOf(l.id)?.name || l.id))));

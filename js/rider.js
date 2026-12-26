@@ -492,7 +492,7 @@ ${Ski.SKI_VS}
 // Everything is painted from the bind pose in metres, so a seam is a distance and stays sharp at any range.
 const FS = FRAME_GLSL + SHADE_GLSL + `
 in vec3 vQ, vN, vB, vNB; in vec4 vX; in float vLoose; flat in int vPart; out vec4 o; // vQ is measured from the rider: world coordinates are too coarse to differentiate
-uniform vec3 uPal[16]; uniform int uCut; uniform sampler2D uArt; uniform vec4 uSnow, uFold, uBody[9]; uniform vec3 uOrg; uniform float uBare; uniform vec2 uStand; // how much of the sun the mountain lets through to them, and how close to the lens they begin to dissolve (0: never)
+uniform vec3 uPal[16]; uniform float uGone; uniform int uCut; uniform sampler2D uArt; uniform vec4 uSnow, uFold, uBody[9]; uniform vec3 uOrg; uniform float uBare; uniform vec2 uStand; // uGone: how much of them has faded away. uStand: how much of the sun the mountain lets through to them, and how close to the lens they begin to dissolve (0: never)
 #define MAIN uPal[0]
 #define SECOND uPal[1]
 #define ACCENT uPal[2]
@@ -680,7 +680,10 @@ float bodyShade(vec3 n){
 float ggx(float nh, float a2){ float d = nh*nh*(a2-1.0)+1.0; return a2/(d*d); } // no pi: sun colour already carries it
 
 void main(){
-  if (uStand.y > 0.0) { float d = distance(vQ+uOrg,uCam.xyz); if (d < uStand.y && fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(0.06711056,0.00583715)))) >= smoothstep(0.45*uStand.y,uStand.y,d)) discard; }
+  if (uStand.y > 0.0 || uGone > 0.0) { // grain by grain, so nothing has to be sorted. One grain for both reasons: whichever takes away more, not the two on top of each other
+    float d = distance(vQ+uOrg,uCam.xyz), stay = min(1.0-uGone, uStand.y > 0.0 ? smoothstep(0.45*uStand.y,uStand.y,d) : 1.0);
+    if (fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(0.06711056,0.00583715)))) >= stay) discard;
+  }
   P = vB; B = normalize(vNB); dBx = dFdx(vB); dBy = dFdy(vB); pw = max(0.5*(length(dBx)+length(dBy)),1.0e-5); fine = smoothstep(0.0022,0.0010,pw); micro = smoothstep(0.0009,0.0004,pw);
   vP = vQ+uOrg; vec3 g = normalize(vN), v = normalize(uCam.xyz-vP), px = dFdx(vQ), py = dFdy(vQ);
   // Where cloth is pulled right across a joint its skinned normal means nothing: lean on the triangle's own.
@@ -884,9 +887,10 @@ export class Rider {
   // The shadow of the mountain is baked into the map of the hill, and not in the cascades.
   prepare(view) { const { terrain } = view, o = this.pose.origin; this.stand[0] = terrain?.hillAt ? terrain.hillAt(o[0], o[2]) : 1; }
   // coarse: 0 the whole body, 1 or 2 one of the lighter ones, if they have been made.
-  draw(pass, coarse = 0) {
+  // gone: 0 to 1, how much of them has faded away.
+  draw(pass, coarse = 0, gone = 0) {
     const { pose } = this, main = pass === 'main', ski = this.gear === 'ski', body = this.like || this, kit = ski ? body.ski : body, p = (main ? kit.main : kit.shadow).use();
-    if (main) p.set(shared()).set({ uPal: this.pal, uCut: this.cut, uArt: this.art, uSnow: this.snow, uFold: this.fold, uBody: pose.balls, uBare: this.hide & HIDE.none ? 1 : 0, uStand: this.stand }); else p.set({ uVP: pass.viewProj });
+    if (main) p.set(shared()).set({ uPal: this.pal, uGone: gone, uCut: this.cut, uArt: this.art, uSnow: this.snow, uFold: this.fold, uBody: pose.balls, uBare: this.hide & HIDE.none ? 1 : 0, uStand: this.stand }); else p.set({ uVP: pass.viewProj });
     p.set({ uBones: pose.m, uOrg: pose.origin, uFlex: this.flex, uWind: this.wind, uHide: this.hide, uPuff: this.puff }); if (ski) p.set({ uSki: pose.bends });
     (kit.lite && (coarse || !kit.mesh) ? kit.lite[Math.max(coarse, 1) - 1] : kit.mesh).draw();
     if (this.on.length) { if (this.hide) p.set({ uHide: 0 }); for (const name of this.on) this.extra(name, coarse > 0).draw(); }

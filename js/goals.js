@@ -24,8 +24,10 @@ export function movesIn(name, e) {
 // No goal is reached by doing nothing: the rider alone gets down any run, past trees, over jumps and along rails that lie on the way.
 // So what counts is what you did there: a trick over the jump, a tree or a wall that you steered to, points that you had a hand in.
 export const DRIFTING = 3; // seconds since you last steered, jumped or grabbed, after which a tree goes by on its own (R.idle, see physics.js)
+const STEERING = 0.12;     // and how much of the time you have to be steering, or a key held for a grab, or a tap now and then, would do (R.hands)
+export const drifts = (R) => R?.idle > DRIFTING || R?.hands < STEERING;
 const did = (e) => !!(e.kind === 'air' && (e.half || e.flips || e.grab || e.wide));
-const near = (s, name, R) => (name === 'near' && !(R.idle > DRIFTING) ? s.at + 1 : undefined);
+const near = (s, name, R) => (name === 'near' && !drifts(R) ? s.at + 1 : undefined);
 // R, the key that puts you back on the track, is a way out of a fall and counts as one.
 const fell = (name, e) => name === 'crash' || (name === 'respawn' && !!e?.asked);
 const KINDS = {
@@ -69,14 +71,20 @@ const KINDS = {
   },
   score: {
     text: (g) => `Score ${points(g.n)}`, short: () => 'Points', tip: () => 'Link moves: the longer the combo, the more each one is worth.', move: 'combo', unit: 'points',
-    of: (g) => g.n, look(s, R) { if (!(R.idle > 0) || R.tuck > 0.3 || R.brake > 0.3 || R.boosting) s.yours = true; }, hear(s, name, e, R) { if (name !== 'bank' || !s.yours) return undefined; s.yours = false; return R.score; },
+    of: (g) => g.n, look(s, R) { if (!(R.idle > 0) || R.tuck > 0.3 || R.brake > 0.3 || R.boosting) s.yours = true; },
+    // Of every combo the part that you had a hand in: what was added since you last touched something, or right after. For whoever rides that is all of it.
+    hear(s, name, e, R) {
+      if (name === 'combo') { const sum = e.points || 0, more = sum - s.sum; s.sum = sum; if (s.yours || !(R.idle > DRIFTING)) s.mine += more; s.yours = false; }
+      if (name === 'bank' || name === 'comboLost') { const share = s.sum > 0 ? s.mine / s.sum : 1; s.sum = s.mine = 0; if (name === 'bank') { s.gift += (e.total || 0) * (1 - share); return Math.round(R.score - s.gift); } }
+      return undefined;
+    },
   },
   drops: {
-    text: (g) => `Land tricks off ${COUNT[g.n]} cliffs`, short: () => 'Cliffs', tip: () => 'Point it straight. A grab will do.', move: 'grab',
+    text: (g) => `Land tricks off ${COUNT[g.n]} cliffs`, short: () => 'Cliffs', tip: () => 'Point it straight. A grab will do.', move: 'grab', on: 'cliff',
     of: (g) => g.n, hear: (s, name, e) => (name === 'land' && e.off === 'cliff' && s.did ? s.at + 1 : undefined),
   },
   gap: {
-    text: () => 'Do a trick over the crevasse', short: () => 'Crevasse', tip: () => 'Take the big ramp in the middle: it carries you across.', move: 'jump',
+    text: () => 'Do a trick over the crevasse', short: () => 'Crevasse', tip: () => 'Take the big ramp in the middle: it carries you across.', move: 'jump', on: 'gap',
     hear: (s, name, e, R, g, plan) => (name === 'land' && s.did && plan?.gap && s.up < plan.gap.d0 && R.d > plan.gap.d1 - 3 ? 1 : undefined),
   },
   // For the pipe: a hit is an air over the lip and back down the same wall. A stop or a fall ends the row (wallride.js counts it).
@@ -90,11 +98,11 @@ const KINDS = {
     hear(s, name, e) { if (name === 'hit') { const n = (e.n > 1 ? s.at : 0) + (s.yours ? 1 : 0); s.yours = false; return n; } return fell(name, e) || name === 'respawn' ? 0 : undefined; },
   },
   jumps: {
-    text: (g) => `Land a trick off all ${COUNT[g.n]} jumps`, short: () => 'Jumps', tip: () => 'Not round the ramps. A fall and you start again.', move: 'jump',
+    text: (g) => `Land a trick off all ${COUNT[g.n]} jumps`, short: () => 'Jumps', tip: () => 'Not round the ramps. A fall and you start again.', move: 'jump', on: 'jump',
     of: (g) => g.n, hear: (s, name, e) => (name === 'land' && s.did && (e.off === 'kicker' || e.off === 'mega') ? s.at + 1 : fell(name, e) ? 0 : undefined),
   },
   aloft: {
-    text: (g) => `Fly for ${COUNT[g.s] || g.s} seconds`, short: (g) => `${g.s} s air`, tip: () => 'Tuck down the run-in. Let go of everything right at the edge.', move: 'jump',
+    text: (g) => `Fly for ${COUNT[g.s] || g.s} seconds`, short: (g) => `${g.s} s air`, tip: () => 'Tuck down the run-in. Let go of everything right at the edge.', move: 'jump', on: 'jump',
     hear: (s, name, e, R, g) => (name === 'land' && e.air >= g.s ? 1 : undefined),
   },
   // The judges (judges.js) give marks out of 100: 25 for height, 25 for how hard your tricks are, 20 for showing different things, 15 for
@@ -116,7 +124,7 @@ const KINDS = {
 };
 
 // The words for one goal, for screens that do not ride.
-export const describeGoal = (g) => { const k = KINDS[g.kind]; return { text: k.text(g), short: k.short(g), tip: k.tip(g), move: k.move, of: k.of?.(g) ?? 1, unit: k.unit || 'count' }; };
+export const describeGoal = (g) => { const k = KINDS[g.kind]; return { text: k.text(g), short: k.short(g), tip: k.tip(g), move: k.move, on: k.on, of: k.of?.(g) ?? 1, unit: k.unit || 'count' }; };
 export const medalFor = (n) => [null, 'bronze', 'silver', 'gold'][n] ?? null;
 
 export class Goals {
@@ -130,7 +138,7 @@ export class Goals {
     this.list = goals.map((goal, i) => ({ goal, kind: KINDS[goal.kind], ...describeGoal(goal), i, done: !!done[i], fresh: false, s: null }));
     for (const g of this.list) this.clear(g);
   }
-  clear(g) { g.s = { at: 0, best: 0, seen: new Set(), lost: false, fault: '', used: 0, up: Infinity, did: false, yours: false }; g.fresh = false; g.shown = 0; g.over = false; g.reached = false; }
+  clear(g) { g.s = { at: 0, best: 0, seen: new Set(), lost: false, fault: '', used: 0, up: Infinity, did: false, yours: false, sum: 0, mine: 0, gift: 0 }; g.fresh = false; g.shown = 0; g.over = false; g.reached = false; }
   // A new run: counts go back to nothing, ticks stay.
   start(R) { this.R = R; this.on = true; for (const g of this.list) { g.done ||= g.fresh; this.clear(g); } }
   stop() { this.on = false; }

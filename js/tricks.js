@@ -2,6 +2,7 @@
 // Physics reports take-offs, landings, grinds and close calls; this turns them into names, points and combos.
 import { clamp, lerp, sat, TAU } from './math.js';
 import { SKI_TRICKS } from './gear.js';
+import { DRIFTING } from './goals.js';
 
 // --- Tuning --------------------------------------------------------------------------------------
 const SPIN_POINTS = 120, SPIN_POWER = 1.45; // points = 120 * (half turns)^1.45, so bigger is worth disproportionately more
@@ -15,9 +16,9 @@ const GATE = { first: 20, more: 3, most: 50, step: 0.1, boost: 0.03, keep: 0.85 
 const LINE = { gate: 25, most: 300 };       // a whole string without a miss, by its length
 const BEAR = { near: [240, 80], within: 3, fled: 600, leapt: 1000, cub: 400 }; // points, for passing one this close, for getting away and for clearing it
 const OVER = 34, OVER_POWER = 1.2;          // points for metres over the lip of a pipe, where height is what it is all about
-// A hop off plain snow can be had anywhere, a jump cannot. So it keeps a combo going, but adds nothing to the multiplier. The first one
-// after a real thing is worth its points. The next is only worth as much of them as it has air, nothing with this many seconds and
-// everything with that many, half of it again for each one more, and winds the clock up half as far.
+// A hop off plain snow can be had anywhere, a jump cannot. So it adds nothing to the multiplier, and the clock runs on through it: it is wound up
+// again only as far as the hop has air, not at all with `from` seconds and up to `keep` with `to`. Else one hop between two jumps, or two walls of a
+// pipe, would hold a combo for a whole run. (A bump that throws you unasked is no hop.) The first one after a real thing is worth its points, the next only as much of them as it has air, half of it again for each one more.
 const HOP = { from: 1, to: 1.6, keep: 0.5 };
 const COMBO_TIME = 2.4;                     // seconds of plain riding before the combo banks
 const MAX_MULT = 10;
@@ -103,7 +104,7 @@ export class Tricks {
     const { R } = this;
     R.score = 0;
     R.combo.points = 0; R.combo.mult = 1; R.combo.timer = 0; R.combo.names.length = 0;
-    this.multF = 1;           // near misses only add half a step, so the multiplier is kept as a fraction
+    this.multF = 0;           // near misses only add half a step, so the multiplier is kept as a fraction. 0: nothing yet that counts for it
     this.grabs = [];          // finished grabs this air: { id, name, t, tweak }
     this.live = false;        // a combo is running
     this.hops = 0;            // hops off plain snow since the last real thing
@@ -116,7 +117,7 @@ export class Tricks {
     const { R } = this, { combo } = R;
     if (R.speed > this.stats.topSpeed) this.stats.topSpeed = R.speed;
     if (!this.live) return;
-    const hop = R.mode === 'air' && R.air.off === 'snow' && this.hops > 0 && R.air.t < HOP.to; // the clock runs on until it is a real one
+    const hop = R.mode === 'air' && R.air.off === 'snow' && (R.air.asked || this.hops > 0) && R.air.t < HOP.to; // the clock runs on until it is a real one
     if (!riding && !hop) { combo.timer = Math.min(1, combo.timer + dt * 2); return; }
     combo.timer -= dt / COMBO_TIME;
     if (combo.timer <= 0) { if (hop) combo.timer = 0.01; else this.bank(); }
@@ -181,10 +182,10 @@ export class Tricks {
     pts += 70 * Math.pow(Math.max(0, air - 0.5), 1.25);
     if (wall) pts += OVER * Math.pow(Math.max(0, height), OVER_POWER);
     pts *= LANDING[quality] * (wasSwitch ? SWITCH_BONUS : 1);
-    const hop = R.air.off === 'snow' && air < HOP.to, again = hop && this.hops > 0, jump = again ? sat((air - HOP.from) / (HOP.to - HOP.from)) * REPEAT ** (this.hops - 1) : 1;
+    const hop = R.air.off === 'snow' && air < HOP.to, high = sat((air - HOP.from) / (HOP.to - HOP.from)) * REPEAT ** Math.max(0, this.hops - 1), again = hop && this.hops > 0, jump = again ? high : 1;
     const fresh = this.fresh(name);
     pts = Math.round(pts * fresh * jump / 10) * 10;
-    this.score(name, pts, hop ? 0 : fresh < 1 ? 0.5 : spun >= 2 ? 2 : spun || grab ? 1 : 0.5, again ? jump * HOP.keep : 1);
+    this.score(name, pts, hop ? 0 : fresh < 1 ? 0.5 : spun >= 2 ? 2 : spun || grab ? 1 : 0.5, again || (hop && R.air.asked) ? high * HOP.keep : 1);
     if (hop) this.hops++; else if (air >= HOP.to || R.air.off !== 'lip') this.hops = 0;
     this.bus.emit('trick', { name, points: pts, detail, air, flips, half, grab: this.grabs.find((g) => g.id !== WIDE)?.id ?? null, wide: this.grabs.some((g) => g.id === WIDE), isSwitch: wasSwitch, kind: 'air', quality, wall, height, spun, way: wall === dir ? 'uphill' : BOARD_TRICKS.side(dir, wasSwitch) });
     return { name, points: pts, detail };
@@ -209,7 +210,8 @@ export class Tricks {
     const pts = Math.round((worth * clamp(speed / 22, 0.6, 1.5)) / 5) * 5;
     this.stats.nears++;
     this.fill(lerp(0.075, 0.035, sat((dist - 0.4) / 1.8)) * (bear ? 2 : 1));
-    this.score(null, pts, bear ? 1 : 0.5);
+    if (this.R.idle > DRIFTING) this.score(null, pts, 0, 0); // it went by on its own: points, but nothing for the combo
+    else this.score(null, pts, bear ? 1 : 0.5);
     this.bus.emit('near', { what, dist, side, points: pts });
   }
 
@@ -242,9 +244,10 @@ export class Tricks {
   fresh(name) { let k = 1; for (const n of this.R.combo.names) if (n === name) k *= REPEAT; return k; }
   score(name, points, step, clock = 1) {
     const { R, stats } = this, { combo } = R;
-    this.multF = Math.min(MAX_MULT, this.live ? this.multF + step : 1);
+    // What adds nothing to the multiplier can begin a combo, but the first thing that does is then the one that counts as the beginning.
+    this.multF = !step ? this.multF : this.multF ? Math.min(MAX_MULT, this.multF + step) : 1;
+    combo.points += points; combo.mult = Math.max(1, Math.floor(this.multF)); combo.timer = Math.max(combo.timer, this.live ? clock : 1);
     this.live = true;
-    combo.points += points; combo.mult = Math.floor(this.multF); combo.timer = Math.max(combo.timer, clock);
     if (name) {
       combo.names.push(name);
       const e = { name, points };
@@ -271,7 +274,7 @@ export class Tricks {
   }
   clear() {
     const { combo } = this.R;
-    this.live = false; this.multF = 1;
+    this.live = false; this.multF = 0;
     combo.points = 0; combo.mult = 1; combo.timer = 0; combo.names.length = 0;
   }
 

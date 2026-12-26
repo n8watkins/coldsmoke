@@ -7,6 +7,7 @@
 //   who.shown   false while they are off the hill: not drawn, not in anybody's way, and their next appearance leaves no track from the last
 //   who.mover   what world.movers knows of them. A Physics that rides for them should have it as its `self`
 //   who.dress(outfit)   other clothes, a number from the wardrobe or an object like those in there
+//   who.faint   0 to 1, how far they have faded away. solid: false makes somebody nobody can run into, as on a shared run (together.js)
 import { gl, Program, Tex, Mesh, FRAME_GLSL } from './gl.js';
 import { DEPTH_GLSL } from './post.js';
 import { Rider } from './rider.js';
@@ -36,12 +37,12 @@ export class Others {
   build() { this.body.lighten(); this.body.skier(this.quality !== 'low'); this.sample = new Tex({ w: 1, h: 1, ifmt: gl.SRGB8_ALPHA8, fmt: gl.RGBA, type: gl.UNSIGNED_BYTE }); }
   join(view) { this.view = view; view.casters.push(this); view.solids.push(this); view.clouds.push(this); }
   setWorld(world) { this.world = world; for (const p of this.list) { this.enlist(p); this.trails?.forget(p.path); } }
-  enlist(p) { const { movers } = this.world; if (!movers.includes(p.mover)) movers.push(p.mover); }
+  enlist(p) { if (!p.solid) return; const { movers } = this.world; if (!movers.includes(p.mover)) movers.push(p.mover); }
 
-  add({ id, outfit = 0, name = '', R = blankState(), throws = 6.5, hit } = {}) {
+  add({ id, outfit = 0, name = '', colour = '', solid = true, R = blankState(), throws = 6.5, hit } = {}) {
     this.remove(id);
     const rider = new Rider({ like: this.body, shrink: 2 }); rider.setOutfit(outfit);
-    const p = { id, R, rider, name: '', shown: true, dress: (o) => rider.setOutfit(o), call: (n) => this.call(p, n),
+    const p = { id, R, rider, name: '', colour, solid, faint: 0, shown: true, dress: (o) => rider.setOutfit(o), call: (n) => this.call(p, n),
       mover: { kind: 'rider', x: 0, y: -1e4, z: 0, r: 0.45, tall: 1.8, vx: 0, vz: 0, throws, hit },
       path: this.trails?.path(), snow: this.particles?.thrower(), far: 0, seen: false, posed: false, owed: 0, level: 2, at: [0, 0, 0], label: null, wide: 1 };
     this.list.push(p); if (p.path) this.paths.push(p.path); if (this.world) this.enlist(p); if (name) this.call(p, name);
@@ -55,11 +56,12 @@ export class Others {
   }
   // A name is plain text from somebody else: it is only ever painted.
   call(p, name) {
-    p.name = String(name).replace(/\s+/g, ' ').trim().slice(0, 12).trim(); p.label?.free(); p.label = null; if (!p.name) return;
-    const c = document.createElement('canvas'), g = c.getContext('2d'), font = '700 40px system-ui, "Segoe UI", Roboto, Arial, sans-serif'; g.font = font;
-    c.width = Math.min(512, Math.ceil(g.measureText(p.name).width) + 48); c.height = 64;
+    p.name = String(name).replace(/\s+/g, ' ').trim(); p.name = [...p.name].slice(0, 12).join('').trim(); p.label?.free(); p.label = null; if (!p.name) return;
+    const c = document.createElement('canvas'), g = c.getContext('2d'), font = '700 40px system-ui, "Segoe UI", Roboto, Arial, sans-serif', dot = p.colour ? 34 : 0; g.font = font;
+    c.width = Math.min(512, Math.ceil(g.measureText(p.name).width) + 48 + dot); c.height = 64;
     g.font = font; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = 'rgba(6,16,26,0.78)'; g.beginPath(); g.roundRect(2, 4, c.width - 4, 56, 28); g.fill();
-    g.fillStyle = '#fff'; g.fillText(p.name, c.width / 2, 34);
+    if (dot) { g.fillStyle = p.colour; g.beginPath(); g.arc(34, 32, 12, 0, 7); g.fill(); }
+    g.fillStyle = '#fff'; g.fillText(p.name, (c.width + dot) / 2, 34, c.width - 48 - dot);
     p.label = new Tex({ data: c, ifmt: gl.SRGB8_ALPHA8, fmt: gl.RGBA, type: gl.UNSIGNED_BYTE, mips: true }); p.wide = c.width / c.height;
   }
 
@@ -98,18 +100,21 @@ export class Others {
     const c = view.cam.pos, away = this.hidden(), tan = Math.tan(view.cam.fov / 2) / 0.55;
     for (const p of this.list) {
       p.on = (p.shown || p === this.trial) && !away && (p.posed || p === this.trial); if (!p.on) { p.seen = false; continue; }
-      if (p === this.trial) { p.seen = true; p.far = 6; p.level = 0; continue; }
+      if (p === this.trial) { p.seen = true; p.far = 6; p.level = p.gone = 0; continue; }
       const P = p.R.pos, o = p.rider.pose.origin; if (p.posed) for (let i = 0; i < 3; i++) { o[i] += P[i] - p.at[i]; p.at[i] = P[i]; }
       const far = p.far = Math.hypot(P[0] - c[0], P[1] - c[1], P[2] - c[2]) * tan; p.seen = far < FAR && sphereInFrustum(view.planes, P[0], P[1] + 0.9, P[2], 1.5);
-      p.rider.prepare(view); p.level = far < NEAR[this.quality] ? 0 : far < MID[this.quality] ? 1 : 2;
+      p.rider.prepare(view);
+      p.gone = p.solid ? 0 : Math.max(p.faint, smooth(2.6, 1.2, far)); // who cannot be run into can end up right in front of the camera: then you see through them
+      if (p.gone > 0.99) p.on = p.seen = false;
+      p.level = far < NEAR[this.quality] ? 0 : far < MID[this.quality] ? 1 : 2;
     }
   }
   draw(pass, post) {
     if (pass === 'fx') return this.names(post);
     for (const p of this.list) {
       if (!p.on) continue; const P = p.R.pos;
-      if (pass === 'main') { if (p.seen) for (let i = p === this.trial ? 0 : 2; i < 3; i++) p.rider.draw(pass, i === 2 ? p.level : i); continue; }
-      if (p.far > 150 || p !== this.trial && !sphereInFrustum(pass.planes, P[0], P[1] + 0.9, P[2], 1.3)) continue;
+      if (pass === 'main') { if (p.seen) for (let i = p === this.trial ? 0 : 2; i < 3; i++) p.rider.draw(pass, i === 2 ? p.level : i, p.gone); continue; }
+      if (p.far > 150 || p.gone > 0.5 || p !== this.trial && !sphereInFrustum(pass.planes, P[0], P[1] + 0.9, P[2], 1.3)) continue;
       p.rider.draw(pass, pass.shadow === 0 ? 1 : 2);
     }
   }
@@ -118,7 +123,7 @@ export class Others {
     for (const p of this.list) {
       const label = p.label || (p === this.trial && this.sample); if (!p.on || !p.seen || !label) continue;
       if (!on) { on = true; gl.enable(gl.BLEND); gl.blendEquation(gl.FUNC_ADD); gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE); gl.disable(gl.CULL_FACE); gl.disable(gl.DEPTH_TEST); u.uDepth = post.scene.depth; u.uProj = post.proj; }
-      const h = p.rider.points.head, P = p.R.pos, tall = clamp(1.5 / p.far, 0.032, 0.075) * Math.min(1, 1.25 * post.w / post.h); at[0] = h ? h[0] : P[0]; at[1] = (h ? h[1] : P[1] + 1.7) + 0.38; at[2] = h ? h[2] : P[2]; at[3] = sat((p.far - 1.5) / 2) * sat((260 - p.far) / 60);
+      const h = p.rider.points.head, P = p.R.pos, tall = clamp(1.5 / p.far, 0.032, 0.075) * Math.min(1, 1.25 * post.w / post.h); at[0] = h ? h[0] : P[0]; at[1] = (h ? h[1] : P[1] + 1.7) + 0.38; at[2] = h ? h[2] : P[2]; at[3] = sat((p.far - 1.5) / 2) * sat((260 - p.far) / 60) * (1 - p.gone);
       size[1] = tall * 2; size[0] = tall * 2 * p.wide * post.h / post.w; u.uTag = label; this.tag.use().set(u); this.quad.draw();
     }
     if (on) gl.disable(gl.BLEND);

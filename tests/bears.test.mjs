@@ -30,7 +30,7 @@ async function game(id, seed, bot = 1) {
 }
 // A rider who goes where we say: way(t) gives [x, z, speed, metres off the snow].
 function lead(g, seconds, way) {
-  const { R, w } = g; let was = null;
+  const { R, w } = g; let was = null; R.idle = 0; // somebody rides
   for (let t = 0; t < seconds; t += H) {
     const [x, z, v = 0, up = 0] = way(t, R);
     R.vel[0] = was ? (x - was[0]) / H : 0; R.vel[1] = 0; R.vel[2] = v ? -v : 0; was = [x, z];
@@ -202,4 +202,11 @@ test('whoever is chased sees the bear, on an upright phone too, and never loses 
     assert.ok(seen > ran * least, `${id} ${seed} at ${aspect.toFixed(2)}: in the picture for ${seen.toFixed(1)} of ${ran.toFixed(1)} s`);
     assert.ok(edge < 0.85, `${id} ${seed} at ${aspect.toFixed(2)}: the rider at ${edge.toFixed(2)} of the way to the edge`);
   }
+});
+test('with friends about, a bear goes after the nearest, stays with them, and nobody else is caught or paid for it', async () => {
+  const [id, seed] = ALL[0], g = await game(id, seed), b = g.bears.list.find((o) => !o.cub), ph = new Physics(g.w, new Bus()), Q = ph.state; g.together = { out: [Q] }; g.log.length = 0;
+  g.ride.respawn(20); ph.start(); ph.respawn(Math.max(5, -b.z - 70)); const pilot = new Autopilot(g.w, { seed: 2 }), acts = new Set(); let mine = 0;
+  for (let i = 0; i < 60 * 14; i++) { ph.step(pilot.control(Q, H), H); g.bears.step(H, g.R, g); acts.add(b.act); if (b.after === g.R && Math.hypot(Q.pos[0] - b.x, Q.pos[2] - b.z) < 50) mine++; }
+  assert(acts.has('notice') || acts.has('curious'), `it never looked up: ${[...acts]}`); assert.equal(mine, 0, 'it minded somebody far up the hill'); assert(!g.log.some((s) => /caught|leap|trick|crash/.test(s)), g.log.join());
+  g.together.out = []; g.bears.step(H, g.R, g); assert.equal(b.after, g.R, 'and when they have gone it is ours again');
 });

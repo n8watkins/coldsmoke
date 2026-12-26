@@ -32,7 +32,7 @@ export class Mirror {
     this.R = blankState(); this.frame = [0, 0, 1]; this.aspect = 1.78; this.world = null; this.fresh = true; this.at = [0, 0, 0]; this.dist = 8; this.show('all');
   }
   set(world, sun, sunAt = null) {
-    this.world = world; this.sun = sun; const az = atan2(sun[0], sun[2]), posts = world.posts || [], lamps = world.plan.lamps || []; let best = -1e9;
+    this.world = world; this.sun = sun; const az = atan2(sun[0], sun[2]), posts = [...(world.posts || []), ...(world.gates || []).flatMap((g) => [-1, 1].flatMap((s) => [g.x + s * g.w / 2 * g.nx, g.y, g.z + s * g.w / 2 * g.nz, 0.9]))], lamps = world.plan.lamps || []; let best = -1e9;
     const lit = (d, x, z) => { let k = 0; for (const l of lamps) k += Math.max(0, 1 - hypot(l.d - d, world.lineX(l.d) + l.u - x) / 40); return k * 14; }; // right under a floodlight everything is white
     // Below whatever stands about at the start: level snow with room all round, nothing between it and the camera, and something far off behind.
     for (let i = 0; i < 168; i++) {
