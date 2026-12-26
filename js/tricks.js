@@ -15,11 +15,15 @@ const GATE = { first: 20, more: 3, most: 50, step: 0.1, boost: 0.03, keep: 0.85 
 const LINE = { gate: 25, most: 300 };       // a whole string without a miss, by its length
 const BEAR = { near: [240, 80], within: 3, fled: 600, leapt: 1000, cub: 400 }; // points, for passing one this close, for getting away and for clearing it
 const OVER = 34, OVER_POWER = 1.2;          // points for metres over the lip of a pipe, where height is what it is all about
+// A hop off plain snow can be had anywhere, a jump cannot. So it keeps a combo going, but adds nothing to the multiplier. The first one
+// after a real thing is worth its points. The next is only worth as much of them as it has air, nothing with this many seconds and
+// everything with that many, half of it again for each one more, and winds the clock up half as far.
+const HOP = { from: 1, to: 1.6, keep: 0.5 };
 const COMBO_TIME = 2.4;                     // seconds of plain riding before the combo banks
 const MAX_MULT = 10;
 const GRAB_MIN = 0.22;                      // a grab shorter than this was a fumble
 const TWEAK_AFTER = 0.6, TWEAK_TIME = 0.4;  // hold on to bone it out
-export const MEDALS = { bronze: 6000, silver: 32000, gold: 75000 }; // a first run, a good one, and one to be proud of
+export const MEDALS = { bronze: 6000, silver: 22000, gold: 50000 }; // a first run, a good one, and one to be proud of
 
 // --- Names ---------------------------------------------------------------------------------------
 const GRABS = {
@@ -102,6 +106,7 @@ export class Tricks {
     this.multF = 1;           // near misses only add half a step, so the multiplier is kept as a fraction
     this.grabs = [];          // finished grabs this air: { id, name, t, tweak }
     this.live = false;        // a combo is running
+    this.hops = 0;            // hops off plain snow since the last real thing
     this.streak = 0;          // gates in a row
     this.stats = { topSpeed: 0, bigAir: 0, bigHeight: 0, bestTrick: null, over: 0, tricks: [], nears: 0, gates: 0, crashes: 0 };
   }
@@ -111,9 +116,10 @@ export class Tricks {
     const { R } = this, { combo } = R;
     if (R.speed > this.stats.topSpeed) this.stats.topSpeed = R.speed;
     if (!this.live) return;
-    if (!riding) { combo.timer = Math.min(1, combo.timer + dt * 2); return; }
+    const hop = R.mode === 'air' && R.air.off === 'snow' && this.hops > 0 && R.air.t < HOP.to; // the clock runs on until it is a real one
+    if (!riding && !hop) { combo.timer = Math.min(1, combo.timer + dt * 2); return; }
     combo.timer -= dt / COMBO_TIME;
-    if (combo.timer <= 0) this.bank();
+    if (combo.timer <= 0) { if (hop) combo.timer = 0.01; else this.bank(); }
   }
 
   // --- Air ---------------------------------------------------------------------------------------
@@ -175,9 +181,11 @@ export class Tricks {
     pts += 70 * Math.pow(Math.max(0, air - 0.5), 1.25);
     if (wall) pts += OVER * Math.pow(Math.max(0, height), OVER_POWER);
     pts *= LANDING[quality] * (wasSwitch ? SWITCH_BONUS : 1);
+    const hop = R.air.off === 'snow' && air < HOP.to, again = hop && this.hops > 0, jump = again ? sat((air - HOP.from) / (HOP.to - HOP.from)) * REPEAT ** (this.hops - 1) : 1;
     const fresh = this.fresh(name);
-    pts = Math.round(pts * fresh / 10) * 10;
-    this.score(name, pts, fresh < 1 ? 0.5 : spun >= 2 ? 2 : spun || grab ? 1 : 0.5);
+    pts = Math.round(pts * fresh * jump / 10) * 10;
+    this.score(name, pts, hop ? 0 : fresh < 1 ? 0.5 : spun >= 2 ? 2 : spun || grab ? 1 : 0.5, again ? jump * HOP.keep : 1);
+    if (hop) this.hops++; else if (air >= HOP.to || R.air.off !== 'lip') this.hops = 0;
     this.bus.emit('trick', { name, points: pts, detail, air, flips, half, grab: this.grabs.find((g) => g.id !== WIDE)?.id ?? null, wide: this.grabs.some((g) => g.id === WIDE), isSwitch: wasSwitch, kind: 'air', quality, wall, height, spun, way: wall === dir ? 'uphill' : BOARD_TRICKS.side(dir, wasSwitch) });
     return { name, points: pts, detail };
   }
@@ -186,6 +194,7 @@ export class Tricks {
   grind(kind, styles, t) {
     const { R } = this;
     if (t < 0.18) return;
+    this.hops = 0;
     let pts = 90 + 230 * t, best = '50-50', most = 0;
     for (const k in styles) if (k !== '50-50') { pts += styles[k] * 190; if (styles[k] > most) { most = styles[k]; best = k; } }
     if (most < 0.12) best = '50-50';

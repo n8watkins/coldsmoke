@@ -22,6 +22,7 @@ no per-frame garbage in hot loops, no `texture()` with implicit derivatives insi
 | --- | --- |
 | `math.js` `noise.js` `gl.js` `bus.js` | Shared kit |
 | `levels.js` | The runs you can choose from, and the kinds of country they go through. Pure data |
+| `keep.js` | What the storage holds: cleaning what comes out of it, adding up what two tabs know |
 | `goals.js` `lessons.js` | What a level asks of you, and how First Tracks teaches the moves |
 | `course.js` | Slope profile, centreline, features, 1 m heightfield, for a seed and a level |
 | `thicket.js` | Levels made of trees: the parts of a wood, where every tree stands, and the way through |
@@ -66,6 +67,9 @@ tools can ride a run without drawing it.
 - `Governor` keeps the frame rate by changing the render resolution, from GPU timer queries where the browser has them and from frame times where it
   has not. When even the lowest resolution is too slow it drops a quality tier, but only behind the title, never during a run.
 - Quality tiers (`low`, `medium`, `high`) change shaders, meshes and texture sizes, so changing one rebuilds the picture on a fresh canvas.
+- When the browser takes the graphics away `recover()` builds the picture again, one step lighter if it was during a ride. After three losses within five
+  minutes it goes to low for good; only when no picture can be had at all does `fail()` say so, and then everything is silent.
+- What is kept (`keep(what)`) is always merged with what the storage holds by then, because another tab may have written meanwhile. The bot stores nothing.
 - `pace()` slows time a little at the top of a big jump and after a crash. The ride and the spray get the slowed time, menus and music the real one.
 
 ### The radio
@@ -123,14 +127,17 @@ R = {
   jump,                 // held: crouch. released: pop
   grab,                 // null | 'indy' | 'melon' | 'mute' | 'tail', held
   boost,                // held
-  pressed }             // Set of one-shot actions: 'confirm' 'pause' 'reset' 'camera' 'mute' 'radio' 'wave'
+  pressed }             // Set of one-shot actions: 'confirm' 'pause' 'reset' 'camera' 'radio' 'wave'
 ```
+
+Mute does not wait for a frame: `input.onMute` is called by the key itself, so it works while a mountain is loading too.
 
 ## Events (`bus.emit(name, data)`)
 
 | Event | Data |
 | --- | --- |
-| `start`, `respawn`, `pause`, `resume` | |
+| `start`, `pause`, `resume` | |
+| `respawn` | `d`, `asked` (bool): the player pressed Reset while riding, which counts as a fall. False after a crash, which was one already, and when they were set free |
 | `pop` | `power` 0..1, `perfect` |
 | `takeoff` | `speed`, `kicker` (bool), `big` (bool, more than about 1.6 s of air predicted) |
 | `land` | `quality` 'perfect' 'clean' 'sketchy', `impact` m/s into the snow, `air` s, `height` m |
@@ -140,7 +147,7 @@ R = {
 | `brush` | `x, y, z`, `strength`, `what` 'tree' 'leg' 'post': clipped the branches of a tree (also when `what` is missing), the padded leg of a sign, something hard |
 | `grindStart`, `grindEnd` | `kind`, `style`, `t` |
 | `combo`, `bank`, `comboLost` | `points`, `mult`, `total` |
-| `crash` | `what` 'tree' 'rock' 'post' 'ground' 'gap' 'bear', `impact` |
+| `crash` | `what` 'tree' 'rock' 'post' 'ground' 'gap' 'bear' 'wall', `impact` |
 | `boostStart`, `boostEnd`, `boostReady` | |
 | `rest` | `how` 'stand' 'sit' 'kneel', or null when they set off; `was`, the same for before. Sent at every change |
 | `plop` | `how` 'sit' 'kneel', `over` (bool, rolled over rather than let down): the body meets the snow |
@@ -192,7 +199,7 @@ Screens: `title` (choose a level) -> `brief` (what it asks, with the map of the 
 | --- | --- |
 | `gate` | `run, i, of, streak` (gates in a row without a miss), `points, x, y, z, side` (-1..1, where between the poles you crossed) |
 | `gateMiss` | `run, i, of` |
-| `trick` | also `flips` (signed whole flips, + front), `half` (half turns landed), `grab` (id or null), `isSwitch`, `kind` `'air' 'grind' 'gates'` |
+| `trick` | also `flips` (signed whole flips, + front), `half` (half turns landed), `grab` (id or null), `isSwitch`, `kind` `'air' 'grind' 'gates'`, `style` of a grind: `'50-50' 'boardslide' 'nosepress' 'tailpress'`, `way` of a turn, see Competitions. Names differ on skis, so tell tricks apart by these and not by `name` |
 | `crash` | also `why`: `'sideways' 'upside' 'hard'` for a bad landing, else null; `by`: radians short (-) or past (+) |
 | `progress` | `i, at, of, lost`: goal number `i` moved on, such as 2 of 3. `lost`: out of reach for the rest of this run |
 | `goal` | `i, text, done, of`: goal number `i` is reached, the level now stands at `done` of `of` |
@@ -423,6 +430,8 @@ It is what `settings.look` keeps, what the wardrobe changes and what can be sent
 - Jacket cuts and board pictures are painted by the shader from the bind pose (`clothes.js`), so they cost no triangles. Hats, ears, the suit, scarf and cape
   are meshes on the rider's own bones, built the first time somebody wears them. Scarf and cape hang from springs in `pose.js` and are pushed by the wind.
 - `Earn` listens to the bus. Nothing is counted in the frame loop but the seconds somebody sits. It keeps `prizes` in the store, apart from the settings.
+  Like all that is remembered it is added to what the store holds by then (`addPrizes` in `keep.js`), so two tabs never cost anybody a prize. `watched`: the autopilot rides and wins nothing.
+- `Game.save` writes only those settings that were changed in this tab since it last read or wrote them (`addSettings`). A new setting needs a default in `Game.tidy`, and a check there if rubbish in it could hurt.
 - `Party` decides when `R.joy` is done: at the finish, and for 1.9 s after a clean landing worth 1000 points or more. The bow, the dance and the rest are in `JOYS`:
   `play(t, put, fx)` for the finish, `ride(t, put, fx)` for the move, where the legs are busy.
 - `Mirror` gives the wardrobe a rider state and a camera of its own on a level place of the mountain that is up. The rider, the light and the picture are the real ones.
@@ -441,8 +450,20 @@ moving and everything that rescues somebody who is stuck: nothing but the rider 
 - Brake again, or keep holding: down, then over to the other side. Heels in is `'sit'`, facing down the hill; toes in is `'kneel'`, facing up it.
 - Jump hops up, left or right held chooses where the nose lands. Left, right or forward pushes off.
 - Being run into is the only other way out. `physics.rest.dig` then has them brake and settle again as they were.
+- Whoever goes down needs room behind them. Under a lip, at the foot of a rock or at the edge of a deck `room()` looks for the nearest spot that has some and
+  `scoot()` moves them there while they go down.
 - The body reads `rest`, `restWas` and `restT` and nothing else, so other riders and a replay rest just as well. `pose.js` puts hips and knees on
   the real snow under them (`seat`), so it holds on any slope.
+
+## Repairs that others build on
+
+Each has a test in `tests/repairs.test.mjs` that begins with the name of the fault.
+
+- **The same trees on every setting.** The region is baked in 1024, 1536 or 2048 points. What stands where is decided on the coarse one only (`COARSE` in
+  `region.js`, `coarse` in `buildWorld`, `field.bare` for the ground without it), so place nothing by asking the fine one.
+- **Rock is solid.** Snow steeper than `RIDE.wall` (as a slope, not an angle) is a wall: `meetWall()` lets you scrape along it at a flat angle and crash into it at a steep one.
+- **Hops.** `HOP` in `tricks.js`: a jump off plain snow right after another one is worth less the less air it has, and adds nothing to the multiplier.
+- **Nothing for nothing.** `R.idle` is how long nobody has touched anything. Goals and judges look at it, so somebody who holds no key reaches no goal.
 
 ## Tests and tools
 

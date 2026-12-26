@@ -75,15 +75,16 @@ test('flips and spins ask for the right way round and enough of it', () => {
 test('points count once they are banked', () => {
   const { bus, g, R } = setup([{ kind: 'score', n: 1000 }]);
   bus.emit('combo', { total: 5000 }); assert.equal(g.report()[0].at, 0);
-  R.score = 400; bus.emit('bank', {}); assert.equal(g.report()[0].at, 400);
-  R.score = 1200; bus.emit('bank', {}); assert.equal(g.report()[0].done, true);
+  R.score = 400; g.update(R); bus.emit('bank', {}); assert.equal(g.report()[0].at, 400);
+  R.score = 1200; g.update(R); bus.emit('bank', {}); assert.equal(g.report()[0].done, true);
 });
 
 test('cliffs count when landed, and the crevasse only when flown across', () => {
   const plan = { gap: { d0: 100, d1: 121 } }, { bus, g, R } = setup([{ kind: 'drops', n: 2 }, { kind: 'gap' }], { plan });
-  bus.emit('land', { off: 'lip' }); bus.emit('land', { off: 'cliff' }); assert.equal(g.report()[0].at, 1);
-  R.d = 126; bus.emit('takeoff', {}); R.d = 150; bus.emit('land', { off: 'snow' }); assert.equal(g.report()[1].done, false, 'put back beyond it');
-  R.d = 96; bus.emit('takeoff', {}); R.d = 140; bus.emit('land', { off: 'mega' }); assert.equal(g.report()[1].done, true);
+  const did = () => bus.emit('trick', trick({ grab: 'indy' }));
+  did(); bus.emit('land', { off: 'lip' }); bus.emit('land', { off: 'cliff' }); assert.equal(g.report()[0].at, 1);
+  R.d = 126; bus.emit('takeoff', {}); did(); R.d = 150; bus.emit('land', { off: 'snow' }); assert.equal(g.report()[1].done, false, 'put back beyond it');
+  R.d = 96; bus.emit('takeoff', {}); did(); R.d = 140; bus.emit('land', { off: 'mega' }); assert.equal(g.report()[1].done, true);
 });
 
 test('the six moves are recognised', () => {

@@ -20,7 +20,8 @@ export function pluck(p, f, len, { ring = 3, dull = 0.35, pick = 0.6, at = 0.17,
 }
 // The same, played into a node: at once or after `when` seconds, `v` loud, and stopped by a palm if `cut` is given.
 export function string(p, f, to, { len = 2, v = 1, when = 0, cut, ...how } = {}) {
-  const s = p.ctx.createBufferSource(); s.buffer = pluck(p, f, len, how);
+  const s = p.ctx.createBufferSource(), work = () => { s.buffer = pluck(p, f, len, how); };
+  if (p.later) p.later.push(work); else work(); // see Bank.render in audio.js
   s.connect(p.amp(cut ? [[0, v], [when + cut * 0.6, v], [when + cut, 0]] : v, to)); s.start(p.at + when);
   return s;
 }

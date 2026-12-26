@@ -138,6 +138,7 @@ const bump = (el, by = 1.16) => calm.matches || el.animate([{ transform: `scale(
 const CRASH = {
   tree: ['Hit a tree', 'Hold {down} to slow down where they stand close.'],
   rock: ['Hit a rock', 'Steer round it, or jump over it.'],
+  wall: ['Rode into the rock', 'Steer along a wall, not at it.'],
   post: ['Hit something solid', 'Steer round it.'], // a lift tower, a building, the groomer, a sign
   bear: ['Ran into a bear', 'Give them room. They were here first.'],
   chase: ['Caught by a bear', 'Keep riding and it gives up.'],
@@ -281,11 +282,12 @@ export class UI {
   }
 
   // The levels, as the list of runs at the foot of a lift. `level` is the one to ride next.
-  title({ levels, level, settings }) {
+  // level: the one to have chosen. next: the one that is up next, which may be another.
+  title({ levels, level, next = level, settings }) {
     const from = this.screen;
     if (settings) this.setSettings(settings);
     this._hangers();
-    this._runs(levels, level);
+    this._runs(levels, level, next);
     if (from === 'title') return;
     const opening = from === 'loading', chosen = from === 'brief' && this._run(this.level.id);
     this._clear(opening);
@@ -498,9 +500,9 @@ export class UI {
   wardrobe(earn) { this.closet.earn = earn; this.setSettings({}); }
 
   // A line of news that belongs to no screen: note('Sound off').
-  note(text) {
+  note(text, duration = 1400) {
     this.news.textContent = text;
-    this.news.animate([{ opacity: 0 }, { opacity: 1, offset: 0.08 }, { opacity: 1, offset: 0.85 }, { opacity: 0 }], { duration: 1400 });
+    this.news.animate([{ opacity: 0 }, { opacity: 1, offset: 0.08 }, { opacity: 1, offset: 0.85 }, { opacity: 0 }], { duration });
   }
 
   // ---- Building the signpost --------------------------------------------------------
@@ -633,16 +635,16 @@ export class UI {
   }
   _long() { flag(this.runs, 'more', this._scrolls(this.runs, 1)); flag(this.runs, 'less', this._scrolls(this.runs, -1)); }
   _run(id) { return [...this.runs.children].find((b) => b.value === id); }
-  _runs(levels, next) {
+  _runs(levels, level, next) {
     const { letters } = this, begun = levels.some((l) => l.medal || l.best);
     letters.forget(this.runs);
     this.runs.replaceChildren(...levels.map((l) => {
-      const up = l.id === next, name = h('span', 'let');
+      const up = l.id === level, name = h('span', 'let');
       letters.paint(name, l.name, () => (up ? { wide: 270, short: 230, tall: this.room - 150, pane: 440 }[this.form] : 226), () => (this.form === 'short' ? (up ? 32 : 21) : up ? 38 : 25), { max: up ? 104 : 92 });
       return h('button', up ? 'run finger' : 'run board', { type: 'button', value: l.id, onclick: () => { this.sound('click'); this.fn('level', l.id); } },
         h('span', 'code', picture(codeSvg(l.grade)), h('b', '', String(l.n))),
         h('span', 'what', name, up ? h('span', 'about', l.about) : null, h('span', 'asks', ...asks(l.goals).map((t, i) => h('span', '', tick(l.goals[i].done && 'done'), t)))),
-        l.medal ? picture(medalDisc(l.medal)) : null, h('span', 'sky', picture(viewOf(l.light))), up ? h('b', 'tab', begun ? 'Next' : 'Start here') : null);
+        l.medal ? picture(medalDisc(l.medal)) : null, h('span', 'sky', picture(viewOf(l.light))), up && level === next ? h('b', 'tab', begun ? 'Next' : 'Start here') : null);
     }));
   }
 
@@ -958,7 +960,7 @@ class Ride {
     this.combo = {}; this.emptyPot();
     this.up = null; this.landing = null; this.lastLost = null; this.finale = null; this.airText = '';
     this.x = -99;
-    this.run = null; this.quiet = 0; this.cheering = [];
+    this.run = null; this.quiet = 0; this.cheering = []; this.waiting = [];
     for (const box of [this.nowBox, this.past, this.cheers, this.flags]) box.replaceChildren();
     for (const a of this.el.getAnimations({ subtree: true })) a.cancel();
     this.coach.reset(); this.hands.reset(); this.lesson.reset();
@@ -967,7 +969,7 @@ class Ride {
   start(plan, goals) {
     this.reset();
     this.drawMap(plan);
-    this.taught = !!plan.lessons?.length;
+    this.taught = !!plan.lessons?.length; flag(this.cheers, 'pipe', !!plan.superpipe);
     this.setGoals(goals);
     this.el.hidden = false;
     slam(this.score, 80, 0.4, 1);
@@ -995,7 +997,7 @@ class Ride {
     this.age(dt);
     if (!this.taught) this.coach.update(R, dt);
     this.lesson.update(R, dt);
-    this.hands.update(R, !!this.coach.now, this.lesson.on);
+    this.hands.update(R, !!this.coach.now, this.lesson.on && !this.lesson.away);
   }
 
   roll(score, dt) {
@@ -1036,6 +1038,11 @@ class Ride {
     const g = this.goals[i];
     if (g) { g.done = g.fresh = true; this.goals.forEach((o) => this.tell(o)); bump(g.el, 1.3); }
     const el = h('div', done === of ? 'board cheer yellow' : 'board cheer', picture(medalDisc(medalFor(done))), h('div', '', h('div', 'let', text), h('p', '', done === of ? 'All goals reached. That is gold!' : `Goal reached, ${done} of ${of}`)));
+    this.cheer(el);
+  }
+  // Two at a time, but one after the other in the pipe: there is no more room between what the trick was worth and who flies there.
+  cheer(el) {
+    if (this.cheering.length && 'pipe' in this.cheers.dataset) return this.waiting.push(el);
     this.cheers.append(el); this.cheering.push({ el, age: 0 });
     if (this.cheering.length > 2) this.cheering.shift().el.remove();
     slam(el, 0, 1.1, 1); this.glint(el, 0);
@@ -1044,8 +1051,7 @@ class Ride {
   prize({ row, id, name }) {
     if (this.finale) return; // won at the line: the results say so in a moment, and here it would lie across the time
     const el = h('div', 'board cheer yellow', picture(pictureOf(row, id, this.ui.settings.gear)), h('div', '', h('div', 'let', name), h('p', '', 'New in your wardrobe')));
-    this.cheers.append(el); this.cheering.push({ el, age: 0 }); if (this.cheering.length > 2) this.cheering.shift().el.remove();
-    slam(el, 0, 1.1, 1); this.glint(el, 0);
+    this.cheer(el);
   }
 
   // A flag for every gate of the string you are in: green once you are through, red where you were not.
@@ -1123,7 +1129,7 @@ class Ride {
   }
 
   // Over the line. Let the last trick have its moment first.
-  finish({ time = 0 }) { this.finale = { wait: this.up ? 1 : 0.3, time }; }
+  finish({ time = 0 }) { this.waiting.length = 0; this.finale = { wait: this.up ? 1 : 0.3, time }; }
 
   bad(title, lost, advice) {
     const line = h('div', 'board line', h('span', '', lost ? `${num(lost)} points lost` : '')), help = advice && h('div', 'board line snow advice', h('p', '', ...this.ui.words(advice)));
@@ -1141,7 +1147,7 @@ class Ride {
 
   trick({ name, points, detail }) {
     const boards = this.cut(name, 'yellow'), said = detail && detail.toLowerCase() !== name.toLowerCase();
-    boards.push(h('div', 'board line', h('span', '', said ? detail[0].toUpperCase() + detail.slice(1) : ''), h('b', '', `+${num(points)}`)));
+    boards.push(points ? h('div', 'board line', h('span', '', said ? detail[0].toUpperCase() + detail.slice(1) : ''), h('b', '', `+${num(points)}`)) : h('div', 'board line', h('span', '', 'More air, more points'))); // one small hop too many
     if (this.landing) { boards.push(this.landingBoard(this.landing)); this.landing = null; }
     this.post('trick', boards, 1.55, clamp(0.7 + points / 9000, 0.7, 1.5), name);
   }
@@ -1211,7 +1217,7 @@ class Ride {
     if (this.up) { this.up.age += dt; if (this.up.age > this.up.life) this.drop(); }
     if (this.lastLost && (this.lastLost.age += dt) > 1) this.lastLost = null;
     if (this.quiet && (this.quiet -= dt) <= 0) { this.quiet = 0; this.run = null; fall(this.flags).onfinish = () => { if (this.run === null) this.flags.replaceChildren(); for (const a of this.flags.getAnimations()) a.cancel(); }; }
-    for (const c of this.cheering) if ((c.age += dt) > 3.4) { this.cheering.shift(); fall(c.el).onfinish = () => c.el.remove(); break; }
+    for (const c of this.cheering) if ((c.age += dt) > 3.4) { this.cheering.shift(); fall(c.el).onfinish = () => { c.el.remove(); if (this.waiting.length) this.cheer(this.waiting.shift()); }; break; }
     if (this.finale && (this.finale.wait -= dt) < 0) {
       this.post('finish', [...this.cut('You made it', 'yellow'), h('div', 'board line', h('span', '', 'Your time'), h('b', '', clock(this.finale.time)))], 9, 0.8);
       this.finale = null;
@@ -1257,6 +1263,7 @@ class Ride {
     this.zoneCode.innerHTML = codeSvg(codeOf(name));
     this.zoneName.textContent = name; this.zoneTip.textContent = ZONES[name]?.tip || '';
     for (const a of this.zoneSign.getAnimations()) a.cancel();
+    this.signed = performance.now() + 3800; if (tall) this.ui.dial.make(this.signed); // upright they hang in the same place
     const away = tall ? 'translateX(110%)' : 'translateY(-105%)', past = tall ? 'translateX(-3%)' : 'translateY(7%)';
     this.zoneSign.animate(calm.matches ? [{ opacity: 0 }, { opacity: 1, offset: 0.08 }, { opacity: 1, offset: 0.92 }, { opacity: 0 }] : [
       { opacity: 1, transform: away, easing: 'cubic-bezier(.2, .6, .4, 1)' },
@@ -1306,11 +1313,12 @@ class Ride {
 
 // One hint at a time, shown when it can be used, gone for good once the rider has done it.
 const LEARNED = 'coldsmoke.learned';
+const PATIENCE = 8, AWAY = 45; // seconds that a hint stays up unheeded, and that it stays away then
 class Coach {
   constructor(ui, box) {
     this.ui = ui; this.box = box;
-    try { this.done = JSON.parse(localStorage.getItem(LEARNED)) || {}; } catch { this.done = {}; }
-    this.now = null; this.held = 0;
+    try { this.done = { ...JSON.parse(localStorage.getItem(LEARNED)) }; } catch { this.done = {}; }
+    this.now = null; this.held = 0; this.aged = {}; this.off = {}; // seconds each hint has been up, and has still to stay away
     for (const [event, lesson] of [['pop', 'jump'], ['grab', 'grab'], ['boostStart', 'boost']]) ui.bus.on(event, () => { if (ui.screen === 'ride') this.learn(lesson); });
   }
 
@@ -1319,7 +1327,7 @@ class Coach {
   learn(lesson) {
     if (this.done[lesson]) return;
     this.done[lesson] = 1;
-    try { localStorage.setItem(LEARNED, JSON.stringify(this.done)); } catch { /* private window: they will see it again next time */ }
+    try { if (!this.ui.watched) localStorage.setItem(LEARNED, JSON.stringify(this.done)); } catch { /* private window: they will see it again next time */ }
     if (this.now === lesson) this.say(null);
   }
 
@@ -1330,6 +1338,10 @@ class Coach {
     let want = null;
     if (air) { if (!shown && air.t + (air.eta || 0) > 0.7) want = !done.spin ? 'spin' : !done.grab ? 'grab' : null; }
     else if (R.mode === 'ground' && R.speed > 4) want = touch && !done.steer ? 'steer' : !done.jump ? 'jump' : !done.boost && R.boost > 0.35 && !R.boosting ? 'boost' : null;
+    // Somebody may have read it and have other plans. It steps aside then, and tries again much later.
+    for (const l in this.off) this.off[l] -= dt;
+    if (this.now && (this.aged[this.now] = (this.aged[this.now] || 0) + dt) > PATIENCE) { this.aged[this.now] = 0; this.off[this.now] = AWAY; this.held = 0; }
+    if (this.off[want] > 0) want = null;
     // Airs are short: leave a hint up long enough to read, even if the board is back on the snow.
     this.held -= dt;
     if (want !== this.now && (this.held <= 0 || !this.now || R.rest || (air && shown))) this.say(want);
@@ -1354,7 +1366,14 @@ class Coach {
       spin: { keyboard: '{left} {right} to spin, {up} {down} to flip', gamepad: 'Push the left stick to spin and flip', touch: 'Slide your left thumb to spin and flip' }[device],
       grab: { keyboard: 'Hold {indy} {melon} {mute} {tail} to grab the board', gamepad: 'Hold {indy} {tail} {mute} {melon} to grab the board', touch: 'Hold Grab, slide to pick one' }[device],
     }[lesson];
-    return this.ui.words(said(text, this.ui.settings.gear)).filter((w) => w !== ' ').map((w) => (typeof w === 'string' ? h('span', '', w.trim()) : w));
+    // The board may break between any two of these, so what belongs to a key, like a comma, goes with it.
+    const out = [];
+    for (const w of this.ui.words(said(text, this.ui.settings.gear))) {
+      const [, stop, rest] = typeof w === 'string' ? w.match(/^([,.]?)(.*)$/s) : [];
+      if (stop) out.push(h('span', '', out.pop(), stop));
+      if (rest?.trim()) out.push(h('span', '', rest.trim())); else if (typeof w !== 'string') out.push(w);
+    }
+    return out;
   }
 }
 
@@ -1382,7 +1401,7 @@ class Lesson {
     this.el = h('div', 'lesson', this.board); this.shade = h('div', 'shade', this.bend);
     this.reset();
   }
-  reset() { this.on = false; flag(this.ui.root, 'lesson', false); this.id = this.state = this.said = null; this.board.hidden = true; for (const a of this.board.getAnimations()) a.cancel(); this.point(null); }
+  reset() { this.on = this.away = false; flag(this.el, 'away', false); flag(this.ui.root, 'lesson', false); this.id = this.state = this.said = null; this.board.hidden = true; for (const a of this.board.getAnimations()) a.cancel(); this.point(null); }
 
   hear({ id, n, of, state, way }) {
     const fresh = !this.on;
@@ -1397,6 +1416,7 @@ class Lesson {
 
   // 'hold' also comes when the key is up again, and a rail is lined up with before it is ridden: look at the hands and the board.
   update(R) {
+    if (!!R.rest !== this.away) { this.away = !!R.rest; flag(this.el, 'away', this.away); if (this.away) this.point(null); else if (this.on) { this.said = null; this.say(); } } // somebody sitting down is not in a hurry, and wants to know how to get up
     if (!this.on) return;
     const k = this.ui.input.out, held = { jump: k.jump, spin: Math.abs(k.steer) > 0.3, flip: Math.abs(k.pitch) > 0.3, grab: !!k.grab }[this.id];
     const part = this.state !== 'hold' ? this.state : this.id === 'grind' ? (R.mode === 'grind' ? 'on' : 'hold') : held === false ? 'free' : 'hold';

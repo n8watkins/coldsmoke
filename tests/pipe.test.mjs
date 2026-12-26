@@ -28,7 +28,7 @@ function run(world, control, { hz = 60, most = 240, each = null, goals = null, j
   const bus = new Bus(), J = new Judges(bus), T = goals && new Goals(bus), ph = new Physics(world, bus), R = ph.state, o = { hits: [], falls: [], airs: [], names: [], R, ph, J };
   if (judged) J.start(world.plan); if (T) { T.set(goals, [], world.plan); T.start(R); }
   bus.on('hit', (e) => o.hits.push(e)); bus.on('crash', (e) => o.falls.push(`${e.what} at ${R.d.toFixed(0)}`)); bus.on('finish', (e) => { o.end = e; }); bus.on('land', (e) => o.airs.push(e)); bus.on('trick', (e) => o.names.push(e.name));
-  ph.start(); for (let i = 0; i < hz * most && !o.end; i++) { ph.step(control(R, 1 / hz), 1 / hz); assert(R.pos.every(Number.isFinite) && R.vel.every(Number.isFinite), 'a number got lost at ' + R.time); each?.(R, ph, i); }
+  ph.start(); for (let i = 0; i < hz * most && !o.end; i++) { T?.update(R); ph.step(control(R, 1 / hz), 1 / hz); assert(R.pos.every(Number.isFinite) && R.vel.every(Number.isFinite), 'a number got lost at ' + R.time); each?.(R, ph, i); }
   o.goals = T?.report(); return o;
 }
 const pump = (R) => { const P = R.pipe; return P.on ? { steer: Math.sign(P.lean || 1) * (Math.abs(P.lean) < 1.18 ? 1 : 0), pitch: P.high < 0.75 ? 1 : 0 } : {}; };

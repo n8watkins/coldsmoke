@@ -189,9 +189,9 @@ test('the shelf takes songs, leaves the rest, and shuffles without losing any', 
 
 test('the choice is saved, and restored on the next visit; the files are not, so the station before them is', async () => {
   globalThis.matchMedia ||= () => ({ matches: false });
-  const { Game } = await import('../js/game.js'), { Dial } = await import('../js/dial.js'), kept = {}, log = [];
+  const { Game } = await import('../js/game.js'), { Dial } = await import('../js/dial.js'), kept = {}, log = [], { tidy, save } = Game.prototype;
   const dial = { stations: STATIONS, id: 'front', has: 0, turn(id) { this.id = id; }, show() {}, known: Dial.prototype.known, next: Dial.prototype.next };
-  const game = { settings: { station: 'front' }, store: { set: (k, v) => { kept[k] = JSON.parse(JSON.stringify(v)); } }, save: Game.prototype.save, tune: Game.prototype.tune, ui: { dial, sound() {} }, audio: { tune: (id) => log.push(id) } };
+  const game = { settings: { station: 'front' }, had: { station: '"front"' }, store: { get: (k, d) => kept[k] ?? d, set: (k, v) => { kept[k] = JSON.parse(JSON.stringify(v)); } }, tidy, save, tune: Game.prototype.tune, ui: { dial, sound() {} }, audio: { tune: (id) => log.push(id) } };
   game.tune(dial.next()); assert.equal(kept.settings.station, 'thaw'); assert.equal(dial.id, 'thaw'); assert.deepEqual(log, ['thaw']);
   game.tune('own'); assert.equal(kept.settings.station, 'thaw'); assert.equal(dial.id, 'own');
   assert.equal(dial.known(kept.settings.station), 'thaw'); assert.equal(dial.known('own'), 'front'); assert.equal(dial.known('a station that closed'), 'front'); assert.equal(dial.known(undefined), 'front');

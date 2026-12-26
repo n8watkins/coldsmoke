@@ -1027,7 +1027,7 @@ function softenShoulder(terrain, world) {
     E[(j * MAP_W + i) * 2] = -gx * l; E[(j * MAP_W + i) * 2 + 1] = -gz * l;
   }
   gl.bindTexture(gl.TEXTURE_2D, terrain.courseH.t); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, r0, MAP_W, rows, gl.RED, gl.FLOAT, H);
-  gl.bindTexture(gl.TEXTURE_2D, terrain.courseN.t); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, r0, MAP_W, rows, gl.RG, gl.FLOAT, E); gl.generateMipmap(gl.TEXTURE_2D);
+  gl.bindTexture(gl.TEXTURE_2D, terrain.courseN.t); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, r0, MAP_W, rows, gl.RG, gl.FLOAT, E); if (caps.hdr) gl.generateMipmap(gl.TEXTURE_2D);
   gl.bindTexture(gl.TEXTURE_2D, null);
 }
 

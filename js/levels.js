@@ -58,7 +58,7 @@ export const LEVELS = [
       { ...LINE, zone: 'Kicker line', n: 1, air: 1.5 }, ROW, { ...LINE, n: 1, air: 1.65 }, ROW, { ...LINE, air: 1.8, grow: 0.2 },
       { part: 'big', zone: 'The big one' }, { part: 'home', chalets: 9, beyond: 26, reach: 130, last: 0 },
     ],
-    goals: [{ kind: 'grind', n: 4 }, { kind: 'flip', way: 'back' }, { kind: 'score', n: 60000 }],
+    goals: [{ kind: 'grind', n: 3 }, { kind: 'flip', way: 'back' }, { kind: 'score', n: 50000 }],
   },
   {
     // See FINALS in finals.js.
@@ -74,7 +74,7 @@ export const LEVELS = [
       { part: 'cornice', top: 1580, edge: 7, steep: 45, land: 44, W: 22, wallH: 44, wallW: 32, rocky: 1 }, 'needle', 'eye', { part: 'boulders', secs: 6, slope: 18 },
       { part: 'home', chalets: 3, beyond: 28, reach: 95 },
     ],
-    goals: [{ kind: 'drops', n: 4 }, { kind: 'speed', kmh: 160 }, { kind: 'time', s: 55 }],
+    goals: [{ kind: 'drops', n: 3 }, { kind: 'speed', kmh: 160 }, { kind: 'time', s: 55 }],
   },
   {
     id: 'no-elbow-room', n: 7, name: 'No Elbow Room', grade: 'black', about: 'Steep, and the trees close in',
@@ -100,13 +100,13 @@ export const LEVELS = [
   {
     id: 'top-to-bottom', n: 9, name: 'Top to Bottom', grade: 'double', about: 'The whole mountain, crevasse and all',
     seed: 7, light: 'bluebird', company: 3, bears: 3,
-    goals: [{ kind: 'gap' }, { kind: 'spin', deg: 1080 }, { kind: 'score', n: 75000 }],
+    goals: [{ kind: 'gap' }, { kind: 'spin', deg: 1080 }, { kind: 'score', n: 50000 }],
   },
   {
     // Any mountain, any light. The same course as Top to Bottom, on a seed of its own.
     id: 'free', n: 10, name: 'Free Ride', grade: 'double', about: 'A new mountain every time',
     seed: 0, light: null, company: 3, bears: 3,
-    goals: [{ kind: 'score', n: 6000 }, { kind: 'score', n: 32000 }, { kind: 'score', n: 75000 }],
+    goals: [{ kind: 'score', n: 6000 }, { kind: 'score', n: 22000 }, { kind: 'score', n: 50000 }],
   },
 ];
 export const FULL = LEVELS.find((l) => l.id === 'top-to-bottom');

@@ -298,11 +298,12 @@ void main(){
   vec3 T = vTB; vec4 big = pelt(P,B,0.31,0.0);
   float s, hair;
 #ifdef SHELL
-  hair = c.g; s = 0.25+0.75*h;
+  float up = mix(h,0.5,EVEN); hair = mix(c.g,0.5,EVEN); s = 0.25+0.75*up;
 #else
   s = 0.0; vec4 q; const int M = TAPS;
   for (int i=0;i<M;i++) { q = pelt(P+T*(float(i)-float(M-1)*0.5)*0.0135*min(1.0,len*25.0),B,0.8,0.3); s += q.r; } s /= float(M); hair = q.g;
   s = mix(0.55,smoothstep(0.12,0.62,s),smoothstep(0.003,0.03,len)*0.65+0.35);
+  s = mix(s,0.62,EVEN*min(uFur.y*4.0,1.0)*smoothstep(0.004,0.022,len));
 #endif
   float t = vX.z-0.5, lockT = big.b*0.6+big.a*0.25;
   vec3 a = mix(uCoat[0],uCoat[1],smoothstep(0.0,0.55,s)); a = mix(a,uCoat[2],smoothstep(0.45,1.0,s)*(0.55+0.45*lockT)); a *= 0.80+0.40*hair*0.6+0.30*lockT;
@@ -310,7 +311,7 @@ void main(){
   a = mix(a,uCoat[3]*1.1,uLook.w*smoothstep(0.075,0.0,abs(P.y-0.62-ax*0.9)-0.035)*smoothstep(0.42,0.5,f)*smoothstep(0.17,0.10,ax)); // some have a pale crescent on the chest
   float rough = 0.55, bare = 0.0, relief = (s-0.5)*len*0.16; vec3 gloss = vec3(0.0);
 #ifndef SHELL
-  a *= 1.0-mix(0.30,0.58,uFur.y)*smoothstep(0.004,0.022,len); // between real hairs you look down at the skin
+  a *= 1.0-mix(0.30,0.58-0.24*EVEN,uFur.y)*smoothstep(0.004,0.022,len); // between real hairs you look down at the skin
   // Skin where there is no hair: nose, lips, the inside of the mouth, the rims of the eyes and the cups of the ears.
   float w = max(pw,0.0012), nose = smoothstep(-w,w,0.030-length(vec3(max(ax-0.014,0.0),(P.y-0.853)*1.15,max(1.196-f,0.0)*1.6)))*smoothstep(1.186,1.186+2.0*w,f);
   float in1 = 0.0345-length(vec3(max(ax-0.022,0.0),max(P.y-0.752,0.0)*1.1,max(f-1.128,0.0))), gum = smoothstep(-0.001,0.003,in1)*step(0.93,f)*step(P.y,0.82);
@@ -331,9 +332,9 @@ void main(){
   vec3 r1 = cross(py,g), r2 = cross(g,px); float det = dot(px,r1); vec3 bend = sign(det)*(dFdx(relief)*r1+dFdy(relief)*r2); float lim = abs(det)*0.9/max(length(bend),1.0e-12); n = normalize(abs(det)*g-bend*min(1.0,lim));
 #endif
   vec3 tw = normalize(vT+g*0.35+1.0e-4), hv = normalize(l+v); float ndl = dot(n,l), nv = max(dot(n,v),0.04), tl = dot(tw,l), th = dot(tw,hv);
-  float shade = dot(g,l) > -0.4 ? sunShadow(wp,g) : 0.0, deep = mix(0.50+0.50*s,1.0,snow); // deep in the coat it is dark
+  float shade = dot(g,l) > -0.4 ? sunShadow(wp+g*len*1.4*EVEN,g) : 0.0, deep = mix(0.50+0.50*s,1.0,snow); // deep in the coat it is dark
 #ifdef SHELL
-  deep = mix(0.30+0.70*h,1.0,snow);
+  deep = mix(0.30+0.70*up,1.0,snow);
 #endif
   float dif = clamp((ndl+0.22)/1.22,0.0,1.0); dif *= mix(1.0,sqrt(max(1.0-tl*tl,0.0)),0.45*(1.0-bare));
   vec3 c0 = a*(sun*dif*shade*deep+ambient(n)*1.5*sky*(0.35+0.65*deep)); // more than its share: snow all round lights a bear in the shade from every side
@@ -354,12 +355,14 @@ export const COATS = {
 };
 export const coat = (name) => Float32Array.from(COATS[name].flatMap(linear));
 
+// With few coats the tips stand alone: bright dots, with dark holes between them. So medium keeps the coats closer to one colour,
+// and looks up its shade above the hair: the shadow map has the hair in it, so the skin lies in its shadow (EVEN in the shader).
 const LAYERS = { high: 11, medium: 5, low: 0 }, SHAGGY = { high: 24, medium: 13, low: 0 }; // coats of hair, and up to how many metres away
 const NEAR_BODY = { high: 42, medium: 34, low: 20 };
 
 export class BearBody {
   constructor({ quality = 'high' } = {}) {
-    this.quality = quality; const fs = FS.replace('TAPS', quality === 'low' ? '3' : '5');
+    this.quality = quality; const fs = FS.replace('TAPS', quality === 'low' ? '3' : '5').replaceAll('EVEN', quality === 'medium' ? '0.7' : '0.0');
     this.main = new Program('bear', VS, fs); this.shadow = new Program('bear-shadow', VS, SHADOW_FS, { SHADOW: 1 });
     this.fur = LAYERS[quality] ? new Program('bear-fur', VS, fs, { SHELL: 1, SHADOW_FAST: 1 }) : null;
     this.uF = new Float32Array(4); this.U = { uBones: null, uOrg: null, uCoat: null, uFur: this.uF, uLook: null, uFlow: null, uHide: null };

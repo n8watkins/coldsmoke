@@ -89,6 +89,8 @@ export const RIDE = {
   body: 0.3, bodySquare: 0.45,     // metres you are wide to somebody who moves, and how square you have to run into them to be thrown at all
   pad: 0.4, padSpeed: 10, padSquare: 0.85, shove: 3.2, // posts thinner than this are the padded legs of signs. It takes a fast square hit on
                                    // one to crash, otherwise it knocks you aside this hard, m/s
+  wall: 2.4, scrape: 3,            // rise over run from which rock is a wall nobody stands on, and m/s2 it takes off you while you lean on it
+  peel: 0.1, under: 0.3, sinking: 1.5, // so long after a takeoff, this deep in the snow and going down into it at so many m/s, it was none
   crashTime: 1.85, skipTime: 0.9, respawnSpeed: 9, immunity: 2,
   stopTime: 1.7,                   // metres to a standstill after the line, per m/s
 
@@ -155,7 +157,7 @@ export function blankState() {
     boost: 0, boosting: false,
     score: 0, combo: { points: 0, mult: 1, timer: 0, names: [] },
     zone: '',
-    heading: 0, wobble: 0, immune: 0,
+    heading: 0, wobble: 0, immune: 0, idle: 99,
     gear: 'board', // or 'ski': what is under their feet. Nothing here cares, only whoever draws, names or plays it
     wave: 0, cheer: 0, look: null, // to somebody else: an arm up, both of them, and the point they look at
   };
@@ -220,7 +222,7 @@ export class Physics {
       yaw: 0, shift: 0, nudge: 0, slide: -Math.PI / 2, side: -1,               // heading; the leading end's angle off it; which way a skid turns
       charge: 0, loading: false, carried: 0, queued: null, coyote: 0, lateRelease: 9, wasJump: false, pressed: false,
       vyPeak: 0, kick: 0, press: 0, brushT: 0, stuckD: d, stuckT: 0, clockOn: false,
-      asked: false, spin0: 0, wasSwitch: false, cork: 0, cleared: false, realLip: false, sinceLook: 0,
+      asked: false, spin0: 0, wasSwitch: false, cork: 0, cleared: false, scraped: false, realLip: false, sinceLook: 0,
       rail: null, railA: 0, railSpeed: 0, noRail: null, noRailT: 0, slideTo: 0, slideV: 0, jolt: 0, lineD: 0, stopD: 0, pushing: 0,
     });
     this.rest.clear(); this.pipe?.clear();
@@ -229,7 +231,7 @@ export class Physics {
     this.legs.set(0);
     R.mode = 'ready'; R.t = R.time = 0;
     R.edge = R.toe = R.carve = R.slip = R.crouch = R.absorb = R.tuck = R.brake = R.wobble = R.immune = 0;
-    R.isSwitch = false; R.boost = 0.3; R.boosting = false; R.zone = '';
+    R.isSwitch = false; R.boost = 0.3; R.boosting = false; R.zone = ''; R.idle = 99;
     this.clearAir();
     const x = this.world.lineX(d);
     this.p[0] = x; this.p[1] = this.world.heightAt(x, -d); this.p[2] = -d;
@@ -301,6 +303,7 @@ export class Physics {
     this.pressed = I.jump && !this.wasJump;
     this.wasJump = I.jump;
     if (dead(I.pitch) * this.carried <= 0) this.carried = 0;
+    this.state.idle = dead(I.steer) || this.pressed || I.grab ? 0 : this.state.idle + dt;
 
     this.instinct();
     const n = Math.ceil(dt / STEP - 1e-6), h = dt / n;
@@ -421,6 +424,10 @@ export class Physics {
       nx = p[0] + v[0] * h; nz = p[2] + v[2] * h;
       const b = (nz - k.z0) * k.fx - (nx - k.x0) * k.fz, half = k.w * 0.5 + 0.06;
       if (Math.abs(b) < half) { const push = sign(b) * half - b; nx -= k.fz * push; nz += k.fx * push; }
+    }
+    for (let i = 0; i < 2 && this.wallAt(nx, nz, p[1]); i++) { // into a wall of rock: along it, or off our feet
+      if (this.meetWall(h)) return;
+      nx = p[0] + v[0] * h; nz = p[2] + v[2] * h;
     }
     const ny = w.heightAt(nx, nz), step = p[1] + v[1] * h - ny;
     this.jolt = damp(this.jolt, 0, 12, h) + (Math.abs(step) > 0.03 + speed * h * 0.4 ? step : 0); // a sudden step in the snow: ease over it
@@ -701,7 +708,7 @@ export class Physics {
     this.clearAir();
     set(this.launchUp, this.up); set(this.baseUp, this.up); this.pipe?.leave();
     this.wasSwitch = R.isSwitch; this.spin0 = R.isSwitch ? Math.PI : 0;
-    this.cleared = false; this.cork = 0; this.press = 0; this.bend = 0;
+    this.cleared = this.scraped = false; this.cork = 0; this.press = 0; this.bend = 0;
     this.predict();
     const rim = !rail && !this.offDeck && this.overRim();
     if (rim) { this.offWall(popped); this.predict(); }
@@ -795,7 +802,7 @@ export class Physics {
     else a.apex = Math.max(a.apex, (this.overGap(c) ? c[1] - w.plan.at(w.plan.P, -c[2]) : above) - T.com); // the crevasse is not height
     if (this.fellInGap(c[1] - T.com) || this.obstacles(h) || this.stranded(h)) return;
     if (this.tryRail(c[0], c[1] - T.com, c[2], true)) return;
-    if (above < 2.1) this.touchdown();
+    if (above < 2.1 || (above < 7 && this.steepAt(c[0], c[2]))) this.touchdown(h);
   }
 
   // Never eat a jump press: a release just after the lip is still perfect, and holding on through it still pops.
@@ -906,18 +913,26 @@ export class Physics {
     Z[0] = X[1] * Y[2] - X[2] * Y[1]; Z[1] = X[2] * Y[0] - X[0] * Y[2]; Z[2] = X[0] * Y[1] - X[1] * Y[0];
   }
 
-  touchdown() {
+  touchdown(h) {
     const { c, v, world: w, X, Y } = this, a = this.state.air;
     this.airAxes();
     let fx = c[0] - Y[0] * T.com, fz = c[2] - Y[2] * T.com;
-    const fy = c[1] - Y[1] * T.com, board = this.gapAt(fx, fy, fz);
+    const fy = c[1] - Y[1] * T.com;
+    if (this.scrape(fx, fy, fz, h)) return;
+    fx = c[0] - Y[0] * T.com; fz = c[2] - Y[2] * T.com;
+    const board = this.gapAt(fx, fy, fz);
     const nose = this.gapAt(fx + X[0] * 0.68, fy + X[1] * 0.68, fz + X[2] * 0.68);
     const tail = this.gapAt(fx - X[0] * 0.68, fy - X[1] * 0.68, fz - X[2] * 0.68);
     const head = this.gapAt(c[0] + Y[0] * 0.8, c[1] + Y[1] * 0.8, c[2] + Y[2] * 0.8) - 0.1;
     const body = this.gapAt(c[0], c[1], c[2]) - 0.35;
     const low = Math.min(board, nose, tail, head, body);
-    if (!this.cleared) { if (low > 0.04 || a.t > 0.3) this.cleared = true; else return; } // still peeling off the lip
-    if (low > 0) return;
+    // Still peeling off the lip, unless there is no doubt that we are going under: deep, and further down all the time. On a ramp there
+    // is always doubt: its edge would throw us off and catch us again at every step.
+    if (!this.cleared) {
+      const under = a.t > T.peel && board < -T.under && w.deckAt(fx, fz) < 0 && -dot(v, this.snowNormal(fx, fz, this.yaw, 0.8, this.tmp)) > T.sinking;
+      if (low > 0.04 || a.t > 0.3 || under) this.cleared = true; else return;
+    }
+    if (low > 0 || this.steepAt(fx, fz)) return; // nobody lands on a wall, see scrape()
     // The middle of the board is still over the crevasse, but if its leading end is on the far lip you made it.
     if (this.overGap(c) && w.plan.at(w.plan.P, -fz) - w.heightAt(fx, fz) > 2) {
       const s = X[2] < 0 ? 0.7 : -0.7, end = s > 0 ? nose : tail;
@@ -950,8 +965,9 @@ export class Physics {
   }
 
   land(x, z, n, impact) {
-    const R = this.state, a = R.air, { v, p } = this, quality = this.verdict(a.flip, a.spin, a.t, impact, !!a.grab);
+    const R = this.state, a = R.air, { v, p } = this; let quality = this.verdict(a.flip, a.spin, a.t, impact, !!a.grab);
     if (FALLS[quality]) { this.crash('ground', impact, 0, 0, quality, this.missedBy(quality)); return; }
+    if (this.scraped) quality = 'sketchy';
 
     const air = a.t, height = a.apex;
     this.hold(lerp(18, 9, sat(Math.max(offFlip(a.flip), offSpin(a.spin)) / 0.9)));
@@ -969,7 +985,8 @@ export class Physics {
     this.vyPeak = v[1]; this.kick = 0; this.slide = 0; this.jolt = 0;
     this.legs.v += impact * 1.5;
     const wall = this.pipe?.landed({ quality, air }) || 0;
-    this.tricks.land({ quality, air, height, wasSwitch: this.wasSwitch, minor: air < 0.45, wall });
+    if (this.scraped) this.tricks.letGo(); // whatever it was going to be, it ended against the rock
+    else this.tricks.land({ quality, air, height, wasSwitch: this.wasSwitch, minor: air < 0.45, wall });
     this.bus.emit('land', { quality, impact, air, height, off: a.off, wall });
     this.clearAir();
     // A jump pressed on the way down is still wanted.
@@ -1087,6 +1104,60 @@ export class Physics {
   }
   // Where two strings run side by side, only the one you are on can be missed.
   otherLane(g, x) { return this.gates.some((o) => o.run !== g.run && Math.abs(o.d - g.d) < 20 && Math.abs(o.x - x) < Math.abs(g.x - x)); }
+
+  // --- Walls of rock ---------------------------------------------------------------------------------------
+  // Is the ground at x, z too steep to stand on? If so rock is how steep it is, and rx, rz the level way out of it. The crevasse and
+  // the superpipe have rules of their own.
+  steepAt(x, z) {
+    const w = this.world, e = 0.5, { gap } = w.plan, sp = w.plan.superpipe, d = -z;
+    if ((gap && d > gap.d0 - 8 && d < gap.d1 + 8) || (sp && d > sp.top - 26 && d < sp.d1 + 26)) return false;
+    const gx = w.terrainAt(x + e, z) - w.terrainAt(x - e, z), gz = w.terrainAt(x, z + e) - w.terrainAt(x, z - e), s = Math.hypot(gx, gz);
+    if (s < T.wall) return false;
+    this.rock = s; this.rx = -gx / s; this.rz = -gz / s;
+    return true;
+  }
+  // Would going there from height y be riding into a wall? The nose of the board finds out first: the snow piled up at its foot would
+  // otherwise turn us along it before we ever got there.
+  wallAt(x, z, y) {
+    const { v } = this, k = 0.7 / Math.max(Math.hypot(v[0], v[2]), 0.1);
+    return this.rises(x + v[0] * k, z + v[2] * k, y) || this.rises(x, z, y);
+  }
+  rises(x, z, y) { return this.steepAt(x, z) && this.v[0] * this.rx + this.v[2] * this.rz < 0 && this.world.terrainAt(x, z) > y; }
+  // Straight into it you fall. Otherwise you go along it, and it takes speed off you for as long as you lean on it. The first touch
+  // costs most.
+  meetWall(h) {
+    const { v, rx, rz, state: R } = this, into = -(v[0] * rx + v[2] * rz), speed = Math.hypot(v[0], v[2]), square = into / Math.max(speed, 0.1), first = this.brushT <= 0;
+    if (R.immune <= 0 && into > T.hitSpeed && square > T.hitSquare) { this.crash('wall', into, rx, rz); return true; }
+    if (first) this.hold(9);
+    let tx = -rz, tz = rx; // along it, the way we were going, and down the hill if there is no telling
+    if (v[0] * tx + v[2] * tz < (square > 0.98 ? 1e9 * tz : 0)) { tx = -tx; tz = -tz; }
+    const on = Math.max((v[0] * tx + v[2] * tz) * (first ? 1 - 0.3 * square : 1) - T.scrape * h, Math.min(speed, 1.6));
+    v[0] = tx * on + rx * 0.8; v[2] = tz * on + rz * 0.8;
+    if (v[2] > 0) v[2] *= 0.3; // never sent back up the hill
+    this.faceTravel();
+    if (first && speed > 3 && R.immune <= 0) { this.brushT = 0.25; R.wobble = Math.max(R.wobble, 0.6); }
+    return false;
+  }
+  // The same in the air: out of the rock again, and off it. There is nothing to stand on, so on we fall. x, y, z: the board.
+  scrape(x, y, z, h) {
+    const { c, v, world: w } = this;
+    for (let i = 0; i < 4; i++) {
+      let under = w.terrainAt(x, z) - y, at = 0;
+      const foot = w.terrainAt(c[0], c[2]) - c[1] + T.com;
+      if (foot > under) { under = foot; at = 1; }
+      if (under <= 0 || !(at ? this.steepAt(c[0], c[2]) : this.steepAt(x, z))) return false;
+      const { rock: s, rx, rz } = this;
+      if (!i) {
+        this.scraped = true;
+        if (v[0] * rx + v[2] * rz < 0 && this.meetWall(h)) return true;
+        const vn = ((v[0] * rx + v[2] * rz) * s + v[1]) / (s * s + 1); // and what comes down on it from above
+        if (vn < 0) { v[0] -= rx * s * vn; v[1] -= vn; v[2] -= rz * s * vn; this.sinceLook = 9; }
+      }
+      const out = Math.min(under / s, 0.7) + 0.02;
+      c[0] += rx * out; c[2] += rz * out; x += rx * out; z += rz * out;
+    }
+    return false;
+  }
 
   // --- Things to hit ---------------------------------------------------------------------------------------
   obstacles(h) {
@@ -1331,8 +1402,9 @@ export class Physics {
   }
 
   // Back on the line, moving, with a moment of grace.
-  respawn(d) {
-    const R = this.state, { world: w, p, v } = this;
+  // asked: with the key, rather than after a fall or because you were stuck. The next gate is then on the house, neither ridden nor missed.
+  respawn(d, asked = false) {
+    const R = this.state, { world: w, p, v } = this, fell = R.mode === 'crash'; // whoever lies there has had their fall
     this.tricks.lose(); // no saving a combo by bailing out of it
     d = this.safeSpot(d);
     const x = w.lineX(d);
@@ -1349,7 +1421,8 @@ export class Physics {
     this.rail = null; this.queued = null; this.coyote = 0; this.loading = false; this.charge = 0;
     this.stuckD = d; this.stuckT = 0;
     set(this.was, p); this.gates.forEach((g, i) => { if (g.d < d + 1) this.gateDone[i] = 1; }); // carried past them: neither ridden nor missed
-    this.bus.emit('respawn', { d });
+    if (asked) { const next = this.gateDone.indexOf(0, this.gates.findIndex((g) => g.d >= d + 1)); if (next >= 0) this.gateDone[next] = 1; }
+    this.bus.emit('respawn', { d, asked: asked && !fell });
   }
   // Among trees nowhere is wide open. Good enough is a spot on the easy line, facing a gap: nothing within ROOM of straight ahead for 18 m, and a little less beyond.
   clearing(d) {

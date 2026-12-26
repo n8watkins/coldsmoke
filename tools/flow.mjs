@@ -163,7 +163,8 @@ if (part === 'ride') {
   await check('changing the quality rebuilds the picture', async () => { await G((g) => { g.query.delete('q'); g.action('quality', 'medium'); }); await until((g) => g.tier === 'medium' && g.state === 'title' && !g.busy, 90000); return picture(); });
   const lose = () => page.evaluate(() => window.__gl().getExtension('WEBGL_lose_context').loseContext());
   await check('losing the graphics card brings back the title', async () => { await G((g) => { g.gone = g.view; }); await lose(); await until((g) => g.view !== g.gone && g.state === 'title' && !g.busy, 90000); trouble.length = 0; return picture(); });
-  await check('losing it again and again says so', async () => { await G((g) => { g.losses = 3; }); await lose(); await until((g) => g.dead); await page.waitForTimeout(200); must(/graphics/i.test(await read()), 'no message'); trouble.length = 0; });
+  await check('losing it again and again goes on with the lightest picture', async () => { await G((g) => { g.gone = g.view; g.losses = [1, 2, 3].map(() => performance.now()); }); await lose(); await until((g) => g.view !== g.gone && g.state === 'title' && !g.busy && g.tier === 'low', 90000); trouble.length = 0; return picture(); });
+  await check('one that never comes back says so', async () => { await page.evaluate(() => { const P = HTMLCanvasElement.prototype, was = P.getContext; P.getContext = function (k, ...a) { return /webgl/.test(k) ? null : was.call(this, k, ...a); }; }); await lose(); await until((g) => g.stopped, 60000); await page.waitForTimeout(200); must(/graphics/i.test(await read()) && /reload/i.test(await read()), 'no message'); trouble.length = 0; });
 }
 console.log(`${failed ? failed + ' FAILED' : 'all passed'} in ${((Date.now() - t0) / 1000).toFixed(0)} s`);
 await browser.close(); server.close(); process.exit(failed ? 1 : 0);

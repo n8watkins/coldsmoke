@@ -12,7 +12,7 @@ const HOLD = {
   KeyJ: 'indy', KeyK: 'melon', KeyL: 'mute', KeyI: 'tail',
   KeyZ: 'indy', KeyX: 'melon', KeyC: 'mute', KeyV: 'tail',
 };
-const TAP = { Enter: 'confirm', NumpadEnter: 'confirm', Escape: 'pause', KeyP: 'pause', KeyR: 'reset', KeyQ: 'camera', KeyM: 'mute', KeyT: 'radio', KeyG: 'wave', KeyH: 'moves' };
+const TAP = { Enter: 'confirm', NumpadEnter: 'confirm', Escape: 'pause', KeyP: 'pause', KeyR: 'reset', KeyQ: 'camera', KeyT: 'radio', KeyG: 'wave', KeyH: 'moves' };
 const MENU = {
   ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down',
   Enter: 'confirm', NumpadEnter: 'confirm', Space: 'confirm', Escape: 'back', KeyP: 'back', KeyH: 'moves', KeyQ: 'turnleft', KeyE: 'turnright',
@@ -58,6 +58,7 @@ export class Input {
     this._device = matchMedia('(hover: none) and (pointer: coarse)').matches ? 'touch' : 'keyboard';
     this.wasd = false;           // steering with the left hand (then grabs are J K L I) or on the arrows (then Z X C V)
     this.onDevice = null;        // called with the new device when the player switches
+    this.onMute = null;          // called when the key for it goes down, whatever the game is busy with
 
     const on = (name, fn, opts) => addEventListener(name, fn, opts);
     on('keydown', (e) => this._down(e));
@@ -135,6 +136,7 @@ export class Input {
     if (e.isComposing) return;
     // Leave browser shortcuts alone. Shift is a game key, so it does not count as one.
     if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.code === 'KeyM') { e.preventDefault(); if (!e.repeat) this.onMute?.(); return; }
     if (this._menu) return this._menuKey(e);
     this._shift(e);
     const hold = HOLD[e.code], tap = TAP[e.code];
@@ -162,7 +164,7 @@ export class Input {
 
   _menuKey(e) {
     const cmd = MENU[e.code];
-    if (!cmd) { if ((e.code === 'KeyM' || e.code === 'KeyT') && !e.repeat) this.taps.add(TAP[e.code]); return; }
+    if (!cmd) { if (e.code === 'KeyT' && !e.repeat) this.taps.add(TAP[e.code]); return; }
     e.preventDefault();
     this.device = 'keyboard';
     if (e.repeat && !(cmd in STEER)) return;

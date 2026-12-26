@@ -47,12 +47,14 @@ export class Dial {
     this.about.textContent = this.sayAbout.textContent = about;
     this.pick.textContent = this.has ? 'Pick others' : 'Pick songs';
   }
+  // Makes room for the sign of a zone, which is up until then.
+  make(until) { if (until > performance.now()) flag(this.board, 'under', true); }
   // Up for two seconds: on the ride under the middle of the top edge, or beside the button that was pressed. Over a menu it goes to the corner,
   // out of the way of the signpost. Settings say it themselves.
   show() {
     const { ui } = this;
     if (ui.aside === 'settings') return;
-    flag(this.board, 'beside', ui.screen !== 'ride');
+    flag(this.board, 'beside', ui.screen !== 'ride'); flag(this.board, 'under', false); this.make(ui.rideHud.signed);
     const from = calm.matches ? 'none' : ui.screen === 'ride' && ui.input.device === 'touch' ? 'translateX(12px)' : 'translateY(-12px)';
     this.board.firstChild.animate([{ opacity: 0, transform: from }, { opacity: 1, transform: 'none', offset: 0.07 }, { opacity: 1, transform: 'none', offset: 0.9 }, { opacity: 0, transform: 'none' }], { duration: 2300, easing: 'ease-out' });
   }

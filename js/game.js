@@ -23,6 +23,7 @@ import { Bears } from './bears.js';
 import { Physics } from './physics.js';
 import { Autopilot } from './autopilot.js';
 import { MEDALS } from './tricks.js';
+import { settingsFrom, addLevels, addBests, addMoves, addSettings, marks } from './keep.js';
 import { LEVELS, levelOf } from './levels.js';
 import { Goals, describeGoal, medalFor, movesIn } from './goals.js';
 import { Judges } from './judges.js';
@@ -37,6 +38,7 @@ import { clamp, sat, smooth, damp, dot, norm, lerp } from './math.js';
 const bell = new MessageChannel(), waiting = [];
 const breathe = () => new Promise((r) => { waiting.push(r); bell.port1.onmessage = () => waiting.shift()(); bell.port2.postMessage(0); });
 const LOST = 'The graphics driver stopped responding, so the run is closed for now. Reload to try again.';
+const OFTEN = 3, WITHIN = 5 * 60e3; // so many times in so many ms the picture may be lost before it is the light one from then on
 const ELSEWHERE = new Error('The player picked another level while this one was being raised.');
 const STILL = { steer: 0, pitch: 0, jump: false, grab: null, boost: false, pressed: new Set() }; // a player doing nothing
 const TIERS = {
@@ -121,29 +123,30 @@ export class Game {
     Object.assign(this, { canvas, ui, input, audio, bus, store, query });
     this.demoBus = new Bus();
     this.state = 'boot'; this.chase = new Chase(bus); this.cinema = new Cinema(); this.mirror = new Mirror(); this.replay = new Replay(bus); this.party = new Party(bus);
-    this.time = 1; this.bot = query.has('bot');
-    this.saved = store.get('settings', {});
-    this.settings = { quality: 'auto', music: 0.7, effects: 0.8, muted: false, station: 'front', gear: 'board', keys: true, seed: 7, condition: 'bluebird', ...this.saved };
-    this.settings.look = readLook(this.settings.look ?? this.settings.outfit); delete this.settings.outfit; // it used to be the number of one of four
+    this.time = 1; this.bot = ui.watched = query.has('bot'); // watched: the autopilot learns the moves then, not the player
+    this.settings = this.tidy(store.get('settings', {})); this.had = marks(this.settings);
     this.settings.gear = onFoot(this.query.get('gear') || this.settings.gear);
     this.party.joy = this.settings.look.joy;
-    this.bests = store.get('bests', {});      // by mountain, for free rides
-    this.record = store.get('levels', {});    // by level: which goals were ever reached, and the best score
-    this.known = store.get('moves', []);      // moves that need no teaching any more
-    this.earn = new Earn({ bus, store, record: () => this.record, light: () => this.condition?.id });
+    this.bests = addBests(store.get('bests'));      // by mountain, for free rides
+    this.record = addLevels(store.get('levels'));   // by level: which goals were ever reached, and the best score
+    this.known = addMoves(store.get('moves'));      // moves that need no teaching any more
+    this.losses = [];                               // when the picture was lost, lately
+    this.earn = new Earn({ bus, store, record: () => this.record, light: () => this.condition?.id, watched: this.bot });
     this.judges = new Judges(bus); this.goals = new Goals(bus); this.lessons = new Lessons(bus);
     // ?level=night-shift opens a level, ?seed=12 any mountain, ?cond=0 to 2 any light.
     this.choose(query.has('level') ? levelOf(query.get('level')) : query.has('seed') || !ui.brief ? levelOf('free') : this.nextUp());
+    this.asked = query.has('level') || query.has('seed') ? this.level : null; // the one to have chosen on the first title
     audio.setVolume({ music: this.settings.music, sfx: this.settings.effects }); audio.setMuted(this.settings.muted);
     this.settings.station = ui.dial.known(this.settings.station); ui.dial.turn(this.settings.station); audio.tune(this.settings.station);
     audio.shelf.onChange = (none) => { ui.dial.write(none ? 'These files would not play' : audio.shelf.title); if (this.state === 'run' || none) ui.dial.show(); };
     audio.onLost = () => { ui.dial.turn('front'); ui.dial.show(); };
     ui.wardrobe(this.earn); ui.onAction((name, value) => this.action(name, value));
     bus.on('finish', (r) => this.finished(r));
-    bus.on('goal', ({ i }) => { this.entry().done[i] = true; this.store.set('levels', this.record); }); // at once: they may never reach the finish
-    bus.on('*', (name, e) => { if (this.lessons.on) for (const m of movesIn(name, e)) if (!this.known.includes(m)) { this.known.push(m); this.store.set('moves', this.known); } });
+    bus.on('goal', ({ i }) => { if (this.bot) return; this.entry().done[i] = true; this.keep('levels'); }); // at once: they may never reach the finish
+    bus.on('*', (name, e) => { if (this.lessons.on && !this.bot) for (const m of movesIn(name, e)) if (!this.known.includes(m)) { this.known.push(m); this.keep('moves'); } });
     bus.on('respawn', () => { this.dip = 1; });
     for (const b of [bus, this.demoBus]) b.on('brush', (e) => { if ((e.what || 'tree') === 'tree') this.forest.shake(e.x, e.y, e.z, e.strength); });
+    input.onMute = () => this.mute();
     this.taps = [];
     // Whatever else lives on the hill. Each of them may have: setWorld(world, level) when a mountain has been raised, reset(R) when somebody new
     // sets off down it or the picture cuts elsewhere, step(dt, R, game) every frame, and warm(R) to stand in front of the camera once before
@@ -154,7 +157,29 @@ export class Game {
     document.addEventListener('visibilitychange', () => { this.seen = performance.now(); if (document.hidden && this.state === 'run') this.pause(); });
   }
 
-  save() { this.store.set('settings', this.settings); }
+  // Whatever the storage holds, made into settings. What this version does not know stays in there.
+  tidy(saved) {
+    const loud = (v) => v >= 0 && v <= 1, tier = (v) => Object.hasOwn(TIERS, v);
+    const s = settingsFrom(saved, { quality: 'auto', music: 0.7, effects: 0.8, muted: false, station: 'front', gear: 'board', keys: true, seed: 7, condition: 'bluebird' },
+      { quality: (v) => v === 'auto' || tier(v), auto: tier, music: loud, effects: loud, own: (v) => readyOf(readLook(v)) < 0, seed: (v) => Number.isInteger(v) && v > 0, condition: (v) => CONDITIONS.some((c) => c.id === v) });
+    s.look = readLook(s.look ?? s.outfit); delete s.outfit; // it used to be the number of one of four
+    return s;
+  }
+  // Another tab may have changed something else since.
+  save() { const { store, settings } = this; store.set('settings', addSettings(this.tidy(store.get('settings', {})), settings, this.had)); this.had = marks(settings); }
+  // Another tab may have earned something since: add that before writing. What the autopilot earns is nobody's.
+  keep(what) {
+    if (this.bot) return;
+    const { store } = this;
+    if (what === 'levels') store.set(what, this.record = addLevels(store.get(what), this.record));
+    else if (what === 'bests') store.set(what, this.bests = addBests(store.get(what), this.bests));
+    else store.set(what, this.known = addMoves(store.get(what), this.known));
+  }
+  // On the key press, not with the next frame: while a mountain goes up there are none.
+  mute() {
+    const { settings, ui } = this; if (this.stopped) return;
+    settings.muted = !settings.muted; this.audio.setMuted(settings.muted); ui.setSettings({ muted: settings.muted }); ui.note(settings.muted ? 'Sound off' : 'Sound on'); this.save();
+  }
   // Everything that shows what the player wears. Without `keep` it is only tried on: see fitting().
   wear(look, keep = true) {
     const o = dress(look); this.rider?.setOutfit(o); this.particles?.dye(o.trail);
@@ -189,13 +214,15 @@ export class Game {
   }
 
   // ---- Loading ------------------------------------------------------------------------------------
-  // A device that cannot load the game gets one more try with the lightest graphics. One whose player only looked away for a
-  // moment gets the same again.
+  // A device that cannot load the game gets one more try with the lightest graphics. One that lost the picture over it gets a few, each
+  // after a longer rest, and the same graphics again if its player only looked away for a moment.
   async boot() {
-    try { await this.load(); } catch (e) {
-      const away = this.dead && this.away;
-      if (e.plain || !(away || this.lighten('low'))) throw e;
-      console.warn(e); await this.watched(); this.recanvas(); await this.load();
+    for (let n = 1; ; n++) try { return await this.load(); } catch (e) {
+      const lost = this.dead || gl?.isContextLost() || (e.plain && this.losses.length > 0);
+      if (lost && n > 3) throw Object.assign(new Error(LOST), { plain: true });
+      if (!lost && (e.plain || n > 1)) throw e;
+      if (!(lost && this.away) && !this.lighten('low') && !lost) throw e;
+      console.warn(e); await this.watched(); if (lost) await new Promise((go) => setTimeout(go, n * 800)); this.recanvas();
     }
   }
   // Step down to a lighter picture for good. False if there is none.
@@ -220,7 +247,7 @@ export class Game {
     if (!initGL(this.canvas)) throw Object.assign(new Error('This game needs WebGL 2, and this browser did not offer it. A current Chrome, Edge, Firefox or Safari will do, with hardware acceleration on.'), { plain: true });
     this.lost = new AbortController();
     this.canvas.addEventListener('webglcontextlost', () => this.dropped(), { signal: this.lost.signal });
-    const quality = this.tier = this.query.get('q') || (this.settings.quality === 'auto' ? this.settings.auto || guessTier() : this.settings.quality);
+    const quality = this.tier = this.query.get('q') || this.wanted;
     this.gov = new Governor(quality === 'low' ? 0.4 : 0.5);
     const view = this.view = new View({ quality });
     this.forest = new Forest({ quality }); this.props = new Props({ quality }); this.pipework = new Pipework({ quality }); this.signs = new Signs({ quality }); this.rider = new Rider({ quality }); this.rider.wear = dress(this.settings.look); this.rider.wax();
@@ -272,9 +299,9 @@ export class Game {
   async raise() {
     if (this.raising) return; // climb() notices by itself
     this.raising = true;
-    try { while (!this.ready) await this.climb().catch((e) => { if (e !== ELSEWHERE) throw e; }); } catch (e) { return this.dead && this.away ? this.rebuild() : this.fail(e); } finally { this.raising = false; }
+    try { while (!this.ready) await this.climb().catch((e) => { if (e !== ELSEWHERE) throw e; }); } catch (e) { return this.dead ? this.recover() : this.fail(e); } finally { this.raising = false; }
     this.turn = 0; this.attract();
-    if (this.later) { this.later = false; return this.requality(); }
+    if (this.later) { this.later = false; if (this.wanted !== this.tier) return this.requality(); }
     if (this.state === 'fitting') this.stand(); else if (this.state === 'brief') { this.show(); if (this.eager) this.drop(); }
   }
   // Draw a little of everything while nobody can see it, in a tiny picture. Many drivers build a pipeline only when it is first
@@ -324,16 +351,17 @@ export class Game {
   }
   show() {
     const { ui, level, seed, settings } = this, sky = { conditions: CONDITIONS, condition: this.condition.id, mountain: mountainName(seed), seed, best: this.best() };
-    if (this.state === 'title') ui.title({ levels: LEVELS.map((l) => this.card(l)), level: this.nextUp().id, settings, ...sky });
+    if (this.state === 'title') ui.title({ levels: LEVELS.map((l) => this.card(l)), level: (this.asked || this.nextUp()).id, next: this.nextUp().id, settings, ...sky });
     else { const card = this.card(level); ui.brief({ level: card, goals: card.goals, plan: this.ready ? this.world.plan : null, ...sky }); }
   }
   quiet() { this.goals.stop(); this.lessons.stop(); }
   drop() {
     const { ride, goals, lessons, level, world } = this;
-    this.audio.unlock();
+    this.audio.unlock(); this.asked = null;
     this.state = 'run'; this.R = ride.state; this.R.gear = this.settings.gear; ride.reset(); this.pilot.reset(); this.replay.reset(); this.fresh(); this.forest.reset();
     this.judges.start(level.judged ? world.plan : null);
-    goals.set(level.goals, this.entry().done, world.plan); lessons.set(world, this.known);
+    const { done } = this.entry(), all = level.goals.findIndex((g) => g.kind === 'moves'); // whoever still has to try all the moves is told when for each, known or not
+    goals.set(level.goals, done, world.plan); lessons.set(world, all >= 0 && !done[all] ? [] : this.known);
     this.ui.ride(world.plan, { level: this.card(level), goals: goals.report() }); this.audio.setScene('run');
     this.earn.start(ride.state); goals.start(ride.state); lessons.start(); ride.start(); this.time = 1; this.over = 0;
   }
@@ -368,8 +396,8 @@ export class Game {
   finished(r) { this.result = r; this.over = 0.01; }
   results() {
     const { result: r, level, goals } = this, best = this.best(), isNew = r.score > best;
-    if (isNew) { this.entry().best = Math.max(this.entry().best, r.score); if (!level.seed) this.bests[this.seed] = r.score; }
-    this.store.set('levels', this.record); this.store.set('bests', this.bests);
+    if (isNew && !this.bot) { this.entry().best = Math.max(this.entry().best, r.score); if (!level.seed) this.bests[this.seed] = r.score; }
+    this.keep('levels'); this.keep('bests');
     this.state = 'results'; this.quiet();
     const photo = this.replay.best ? this.photograph() : null;
     this.fresh(); this.clip();
@@ -420,7 +448,7 @@ export class Game {
       this.reseed(); this.query.delete('seed');
       if (this.ui.brief) return this.brief(levelOf('free'));
       this.choose(this.level); this.audio.setScene('title'); this.state = 'boot';
-      try { await this.climb(); this.title(); } catch (e) { this.fail(e); }
+      try { await this.climb(); this.title(); } catch (e) { if (this.dead) this.recover(); else this.fail(e); }
     } else if (name === 'condition') {
       const c = CONDITIONS.find((k) => k.id === value);
       if (c && c !== this.condition) { this.condition = c; this.recolour = c; this.settings.condition = c.id; this.save(); }
@@ -466,9 +494,9 @@ export class Game {
   // A different tier means different shaders and meshes, so the picture is rebuilt on a fresh canvas.
   async requality() {
     if (this.raising) { this.later = true; return; }
-    const { quality, auto } = this.settings;
-    if ((quality === 'auto' ? auto || guessTier() : quality) !== this.tier) await this.rebuild();
+    if (this.wanted !== this.tier) await this.rebuild();
   }
+  get wanted() { const { quality, auto } = this.settings; return quality === 'auto' ? auto || guessTier() : quality; }
   recanvas() {
     const old = this.canvas, fresh = old.cloneNode(false);
     this.lost?.abort(); gl?.getExtension('WEBGL_lose_context')?.loseContext();
@@ -482,15 +510,21 @@ export class Game {
   // Phones take the graphics away from pages in the background, and drivers restart. Once somebody is looking, build it all afresh
   // and go back to the menu. If it went before their eyes the picture may have been too much for it, so take a lighter one.
   async dropped() {
+    if (this.stopped) return;
     this.away = document.hidden || performance.now() - (this.seen ?? -1e9) < 3000;
     if (this.busy) { this.dead = true; return; } // still loading: step() notices
-    this.busy = true; await this.watched();
-    if ((this.losses = (this.losses || 0) + 1) > 3) return this.fail(Object.assign(new Error(LOST), { plain: true }));
-    if (!this.away) this.lighten();
+    this.busy = true; await this.recover();
+  }
+  // It is never the end, only a lighter picture if it keeps happening. What does not come back at all ends in boot().
+  async recover() {
+    await this.watched();
+    const now = performance.now(), was = this.tier; this.losses = this.losses.filter((t) => now - t < WITHIN); this.losses.push(now);
+    if (this.losses.length > OFTEN) { this.query.delete('q'); this.lighten('low'); } else if (!this.away) this.lighten();
     await this.rebuild();
+    if (!this.dead && this.tier !== was) this.ui.note(`Graphics turned down to ${this.tier}`, 4000);
   }
   fail(e) {
-    console.error(e); this.dead = true;
+    console.error(e); this.dead = this.stopped = true; this.audio.setMuted(true); // no music to a picture that stands still
     if (e.plain) return this.ui.error(e.message);
     this.ui.error(this.loaded ? 'Something broke and the game had to stop. Reload to start again.' : 'This device could not load the game. A current Chrome, Edge, Firefox or Safari with hardware acceleration on should do.', `${e.message || e}\n\n${e.stack || ''}`);
   }
@@ -537,7 +571,6 @@ export class Game {
   // Move everything on by dt seconds and return the camera. Draws nothing to the screen.
   advance(dt, keys = this.input.poll()) {
     const { view, ui, audio } = this, on = (k) => keys.pressed.has(k);
-    if (on('mute')) { this.settings.muted = !this.settings.muted; audio.setMuted(this.settings.muted); ui.setSettings({ muted: this.settings.muted }); ui.note(this.settings.muted ? 'Sound off' : 'Sound on'); this.save(); }
     if (on('radio')) this.tune(ui.dial.next());
     if (this.recolour) { // takes a moment, so black first and the work a frame later
       if (this.dip > 0.99) { view.setCondition(this.recolour); this.recolour = null; }
@@ -546,7 +579,7 @@ export class Game {
     if (this.state === 'run') {
       if (on('pause')) this.pause();
       if (on('camera')) this.chase.cycle();
-      if (on('reset') && !this.over && this.R.mode !== 'ready') this.ride.respawn(this.R.d);
+      if (on('reset') && !this.over && this.R.mode !== 'ready') this.ride.respawn(this.R.d, true);
       if (on('wave')) this.wave();
     }
     const again = keys.jump && !this.held0; this.held0 = keys.jump;

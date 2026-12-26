@@ -39,8 +39,9 @@ export class Judges {
     this.bus = bus; this.on = false;
     bus.on('trick', (e) => this.on && (e.kind === 'air' || e.kind === 'grind') && this.see(e));
     bus.on('land', (e) => this.on && e.air > 0.8 && this.felt(e));
-    bus.on('crash', () => { if (!this.on) return; this.falls++; this.landings.push(0); this.now = 0; this.say(); });
-    bus.on('respawn', () => { this.now = 0; });
+    const fall = () => { if (!this.on) return; this.falls++; this.landings.push(0); this.now = 0; this.say(); };
+    bus.on('crash', fall);
+    bus.on('respawn', (e) => { if (e.asked) fall(); this.now = 0; }); // to give up is to fall
     bus.on('finish', (e) => { if (this.on) { e.marks = this.marks(); this.on = false; } });
     this.start(null);
   }

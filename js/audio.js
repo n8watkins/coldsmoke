@@ -1021,7 +1021,7 @@ class Bank {
   // Rendered on the browser's own threads, a few at a time, in the order given.
   async load(names, recipes = RECIPES, gently = false) {
     const queue = [...names], worker = async () => { while (queue.length) { const n = queue.shift(); this.got[n] = await this.cook(n, recipes[n], gently); } };
-    await Promise.all([worker(), worker(), worker()]);
+    await Promise.all(gently ? [worker(), worker()] : [worker(), worker(), worker()]);
   }
   // A station's own instruments, made when it is first tuned in to and kept from then on. Whatever is struck as a whole chord is
   // recorded as one: 'chug Em', 'chug G' and so on for the chords of every section that asks for it.
@@ -1047,12 +1047,12 @@ class Bank {
       }
       return takes;
     }
-    if (gently) { // somebody is riding meanwhile: set up one by one, with room for the picture in between, and all rendered side by side
+    if (gently) { // somebody is riding meanwhile: one after the other, with room for the picture in between, and never more than two on the way
       for (const [i, root] of (spec.roots || Array(spec.variants || 1).fill(0)).entries()) {
         await this.breathe();
-        takes.push((spec.roots ? this.render(spec, seed + root, hz(root)) : this.render(spec, seed + i)).then((buf) => ({ root, loop: !!spec.loop, buf })));
+        takes.push({ root, loop: !!spec.loop, buf: await this.render(spec, seed + (spec.roots ? root : i), spec.roots && hz(root), true) });
       }
-      return Promise.all(takes);
+      return takes;
     }
     if (spec.roots) return Promise.all(spec.roots.map(async (root) => ({ root, loop: !!spec.loop, buf: await this.render(spec, seed + root, hz(root)) })));
     for (let i = 0; i < (spec.variants || 1); i++) takes.push({ root: 0, loop: !!spec.loop, buf: await this.render(spec, seed + i) });
@@ -1066,10 +1066,12 @@ class Bank {
     await new Promise((ok) => setTimeout(ok));
     this.since = performance.now(); this.gap = this.since - now;
   }
-  async render({ len, ch, make, loop }, seed, f) {
+  async render({ len, ch, make, loop }, seed, f, gently) {
     const { rate } = this, n = Math.round(len * rate), fold = loop === 'exact' ? n : loop ? Math.round(0.4 * rate) : 0;
     const c = new OfflineAudioContext(ch, n + fold, rate);
-    make(new Patch(c, this.raw, seed), f);
+    const p = new Patch(c, this.raw, seed); if (gently) p.later = [];
+    make(p, f);
+    for (const string of p.later || []) { await this.breathe(); string(); } // a chord is six of them, too much for one go
     const raw = await c.startRendering();
     if (!loop) return level(raw, 0.9);
     // Exact loops keep the second lap, once filters have settled. Noise folds its tail over its head at equal power.
@@ -1880,7 +1882,7 @@ class Band {
 // What each kind of rail sounds like. Kinked rails are tubes too, and a rainbow is a bent box.
 const MADE_OF = { rail: 'steel', kink: 'steel', box: 'box', rainbow: 'box', log: 'log' };
 // The first knock of a crash: what, how loud and how fast. A lift tower, a wall or a parked groomer is as hard as rock, but bigger.
-const KNOCK = { tree: ['crack', 0.7, 0.85], rock: ['clack', 0.7, 0.85], post: ['clack', 1.3, 0.6], ground: ['slap', 0.7, 0.85], bear: ['slap', 1, 0.6], rider: ['slap', 0.9, 0.95] };
+const KNOCK = { tree: ['crack', 0.7, 0.85], rock: ['clack', 0.7, 0.85], wall: ['clack', 0.7, 0.85], post: ['clack', 1.3, 0.6], ground: ['slap', 0.7, 0.85], bear: ['slap', 1, 0.6], rider: ['slap', 0.9, 0.95] };
 
 class Mountain {
   constructor(ctx, mix, bank, band) {
@@ -1939,9 +1941,12 @@ class Mountain {
       if (glide) q.pan.linearRampToValueAtTime(clamp(pan + glide, -1, 1), t + 0.16);
     }
     tail.connect(to); src.start(t);
-    this.shots.push({ tail, end: t + s.buf.duration / (rate * 0.95) });
+    this.shots.push({ tail, g, to, end: t + s.buf.duration / (rate * 0.95) });
     if (this.shots.length > 40) this.shots.shift().tail.disconnect();
   }
+
+  // Time stands still, so nothing that happened before may go on sounding. Not even a bear.
+  hush() { const t = this.ctx.currentTime; for (const s of this.shots) if (s.to !== this.mix.ui) s.g.gain.setTargetAtTime(0, t, 0.04); }
 
   // Every frame. `ride` is false on menus and when paused: the board and the speed go away, the mountain stays.
   update(R, dt, ride) {
@@ -2260,7 +2265,7 @@ export class GameAudio {
       const { band, mix, ctx } = this;
       if (!band) return;
       if (name === 'title') { this.airborne = false; this.said = this.passed = null; band.leave(); return; }
-      if (name === 'pause') mix.shut(360, ctx.currentTime, 0.12);
+      if (name === 'pause') { mix.shut(360, ctx.currentTime, 0.12); this.mountain?.hush(); }
       else if (was === 'pause') mix.shut(band.lid, ctx.currentTime, 0.12);
       if (name === 'results' && band.name !== 'summit') band.go('results');
     });

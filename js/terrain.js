@@ -1,6 +1,6 @@
 // The mountain. A quadtree of small grids morphs from half-metre snow at the board to 128 m
 // cells at the far ranges, all displaced from two height textures: the 1 m run and the 16 km region.
-import { gl, Program, Tex, Mesh, DynBuffer, FRAME_GLSL } from './gl.js';
+import { gl, caps, Program, Tex, Mesh, DynBuffer, FRAME_GLSL } from './gl.js';
 import { SHADE_GLSL, shared } from './shading.js';
 import { MAP_W, MAP_H, X0, D0 } from './course.js';
 import { REG_SPAN, REG_X0, REG_Z0 } from './region.js';
@@ -206,7 +206,8 @@ export class Terrain {
     this.free();
     this.courseH = new Tex({ w: MAP_W, h: MAP_H, ifmt: gl.R32F, fmt: gl.RED, type: gl.FLOAT, data: field.H, ...near });
     this.regionH = new Tex({ w: region.w, h: region.h, ifmt: gl.R32F, fmt: gl.RED, type: gl.FLOAT, data: region.H, ...near });
-    this.courseN = new Tex({ w: MAP_W, h: MAP_H, ifmt: gl.RG16F, fmt: gl.RG, type: gl.FLOAT, data: courseNormals(field), mips: true, aniso: true });
+    // Smaller copies of it can only be made where the graphics can draw into numbers like these. Elsewhere it is read as it is.
+    this.courseN = new Tex({ w: MAP_W, h: MAP_H, ifmt: gl.RG16F, fmt: gl.RG, type: gl.FLOAT, data: courseNormals(field), mips: caps.hdr, aniso: caps.hdr });
     // cx plus three tracks left by earlier riders, as x positions per metre of descent
     const ln = new Float32Array(MAP_H * 4), s = plan.seed * 1.7;
     for (let i = 0; i < MAP_H; i++) {

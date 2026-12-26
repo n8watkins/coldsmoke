@@ -118,6 +118,7 @@ export const PIPES = {
     c.calm(-60, end + sink + 10);
     c.plan.marks.parkEnd = c.d;
     c.plan.open.push({ d0: 14, d1: end + sink + 20, u: 0, half: 44 }); // nobody needs a tree on the deck
+    c.plan.open.push({ d0: end + sink - 14, d1: end + sink + 100, u: 0, half: 84 }); // nor where somebody ends up who comes out of it still on an edge
     c.then((plan) => {
       const pipe = plan.superpipe = makePipe(plan, { d0, end, d1: end + sink - 2, fall, bowls });
       // From up here one sees best: where the company (company.js) sits to watch, between the lip and the net.

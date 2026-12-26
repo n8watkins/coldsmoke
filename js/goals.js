@@ -20,6 +20,14 @@ export function movesIn(name, e) {
 // moves explains it. of: how much it takes, 1 unless said otherwise. unit: how to write the count.
 // hear(s, name, e, R): what an event does to the count; look(s, R): what a frame does. Both return the new count or undefined.
 // Setting s.lost means that it cannot be reached any more in this run.
+//
+// No goal is reached by doing nothing: the rider alone gets down any run, past trees, over jumps and along rails that lie on the way.
+// So what counts is what you did there: a trick over the jump, a tree or a wall that you steered to, points that you had a hand in.
+export const DRIFTING = 3; // seconds since you last steered, jumped or grabbed, after which a tree goes by on its own (R.idle, see physics.js)
+const did = (e) => !!(e.kind === 'air' && (e.half || e.flips || e.grab || e.wide));
+const near = (s, name, R) => (name === 'near' && !(R.idle > DRIFTING) ? s.at + 1 : undefined);
+// R, the key that puts you back on the track, is a way out of a fall and counts as one.
+const fell = (name, e) => name === 'crash' || (name === 'respawn' && !!e?.asked);
 const KINDS = {
   moves: {
     text: (g) => `Try all ${COUNT[g.n]} moves`, short: () => 'Moves tried', tip: () => 'Turn, jump, spin, flip, grab, grind. You will be told when.', move: 'steer',
@@ -30,25 +38,25 @@ const KINDS = {
     of: (g) => g.n, hear: (s, name) => (name === 'gate' ? s.at + 1 : undefined),
   },
   near: {
-    text: (g) => `Skim past ${g.n} trees or rocks`, short: () => 'Near misses', tip: () => 'Closer than an arm’s length, without touching.', move: 'near',
-    of: (g) => g.n, hear: (s, name) => (name === 'near' ? s.at + 1 : undefined),
+    text: (g) => `Skim past ${g.n} trees or rocks`, short: () => 'Near misses', tip: () => 'Steer past them, closer than an arm’s length.', move: 'near',
+    of: (g) => g.n, hear: (s, name, e, R) => near(s, name, R),
   },
   row: {
     text: (g) => `${cap(COUNT[g.n] || String(g.n))} near misses in one combo`, short: () => 'In a row', tip: () => 'Skim a tree every two seconds.', move: 'near',
-    of: (g) => g.n, hear: (s, name) => (name === 'near' ? s.at + 1 : ['bank', 'comboLost', 'crash', 'respawn'].includes(name) ? 0 : undefined),
+    of: (g) => g.n, hear: (s, name, e, R) => (['bank', 'comboLost', 'crash', 'respawn'].includes(name) ? 0 : near(s, name, R)),
   },
   brakeless: { // a crash counts too: whoever does nothing at all never brakes either
     text: () => 'Never brake and never crash', short: () => 'Flawless', tip: () => 'Look two trees ahead, turn early.', move: 'steer',
     look(s, R) { if (!s.fault && R.mode === 'ground' && R.brake > 0.3) { s.lost = true; s.fault = 'You braked'; } },
-    hear(s, name) { if (name === 'crash') s.lost = true; return name === 'finish' && !s.lost ? 1 : undefined; },
+    hear(s, name, e) { if (fell(name, e)) { s.lost = true; if (name !== 'crash') s.fault ||= 'You started over'; } return name === 'finish' && !s.lost ? 1 : undefined; },
   },
   clean: {
     text: () => 'Finish without a crash', short: () => 'No crash', tip: () => 'Lean back to brake when it gets tight.', move: 'brake',
-    hear(s, name) { if (name === 'crash') s.lost = true; return name === 'finish' && !s.lost ? 1 : undefined; },
+    hear(s, name, e) { if (fell(name, e)) { s.lost = true; if (name !== 'crash') s.fault ||= 'You started over'; } return name === 'finish' && !s.lost ? 1 : undefined; },
   },
   grind: {
-    text: (g) => `Grind ${COUNT[g.n]} rails`, short: () => 'Rails', tip: () => 'Ride or jump onto one and stay on it.', move: 'grind',
-    of: (g) => g.n, hear: (s, name, e) => (name === 'trick' && e.kind === 'grind' ? s.at + 1 : undefined),
+    text: (g) => `Do tricks on ${COUNT[g.n]} rails`, short: () => 'Rails', tip: () => 'Turn, or lean, once you are on it.', move: 'grind',
+    of: (g) => g.n, hear: (s, name, e) => (name === 'trick' && e.kind === 'grind' && e.style !== '50-50' ? s.at + 1 : undefined),
   },
   flip: {
     text: (g) => (g.way === 'back' ? 'Land a backflip' : g.way === 'front' ? 'Land a front flip' : 'Land a flip'), short: (g) => (g.way === 'back' ? 'Backflip' : g.way === 'front' ? 'Front flip' : 'Flip'),
@@ -61,15 +69,15 @@ const KINDS = {
   },
   score: {
     text: (g) => `Score ${points(g.n)}`, short: () => 'Points', tip: () => 'Link moves: the longer the combo, the more each one is worth.', move: 'combo', unit: 'points',
-    of: (g) => g.n, hear: (s, name, e, R) => (name === 'bank' ? R.score : undefined),
+    of: (g) => g.n, look(s, R) { if (!(R.idle > 0) || R.tuck > 0.3 || R.brake > 0.3 || R.boosting) s.yours = true; }, hear(s, name, e, R) { if (name !== 'bank' || !s.yours) return undefined; s.yours = false; return R.score; },
   },
   drops: {
-    text: (g) => `Land ${COUNT[g.n]} cliff drops`, short: () => 'Cliffs', tip: () => 'Point it straight and stay centred in the air.', move: 'jump',
-    of: (g) => g.n, hear: (s, name, e) => (name === 'land' && e.off === 'cliff' ? s.at + 1 : undefined),
+    text: (g) => `Land tricks off ${COUNT[g.n]} cliffs`, short: () => 'Cliffs', tip: () => 'Point it straight. A grab will do.', move: 'grab',
+    of: (g) => g.n, hear: (s, name, e) => (name === 'land' && e.off === 'cliff' && s.did ? s.at + 1 : undefined),
   },
   gap: {
-    text: () => 'Clear the crevasse', short: () => 'Crevasse', tip: () => 'Take the big ramp in the middle: it carries you across.', move: 'jump',
-    hear: (s, name, e, R, g, plan) => (name === 'land' && plan?.gap && s.up < plan.gap.d0 && R.d > plan.gap.d1 - 3 ? 1 : undefined),
+    text: () => 'Do a trick over the crevasse', short: () => 'Crevasse', tip: () => 'Take the big ramp in the middle: it carries you across.', move: 'jump',
+    hear: (s, name, e, R, g, plan) => (name === 'land' && s.did && plan?.gap && s.up < plan.gap.d0 && R.d > plan.gap.d1 - 3 ? 1 : undefined),
   },
   // For the pipe: a hit is an air over the lip and back down the same wall. A stop or a fall ends the row (wallride.js counts it).
   over: {
@@ -77,12 +85,13 @@ const KINDS = {
     of: (g) => g.m, hear: (s, name, e) => (name === 'hit' ? Math.max(s.at, e.over) : undefined),
   },
   hits: {
-    text: (g) => `${cap(COUNT[g.n] || String(g.n))} hits in a row`, short: () => 'Hits in a row', tip: () => 'From wall to wall, over the lip each time, without a fall.', move: 'pipe',
-    of: (g) => g.n, hear: (s, name, e) => (name === 'hit' ? e.n : ['crash', 'respawn'].includes(name) ? 0 : undefined),
+    text: (g) => `${cap(COUNT[g.n] || String(g.n))} hits in a row`, short: () => 'Hits in a row', tip: () => 'Steer from wall to wall, over the lip each time, without a fall.', move: 'pipe',
+    of: (g) => g.n, look(s, R) { if (!(R.idle > 0)) s.yours = true; },
+    hear(s, name, e) { if (name === 'hit') { const n = (e.n > 1 ? s.at : 0) + (s.yours ? 1 : 0); s.yours = false; return n; } return fell(name, e) || name === 'respawn' ? 0 : undefined; },
   },
   jumps: {
-    text: (g) => `Land all ${COUNT[g.n]} jumps`, short: () => 'Jumps', tip: () => 'Go over the ramps, not round them. A fall and you start again.', move: 'jump',
-    of: (g) => g.n, hear: (s, name, e) => (name === 'land' && (e.off === 'kicker' || e.off === 'mega') ? s.at + 1 : name === 'crash' ? 0 : undefined),
+    text: (g) => `Land a trick off all ${COUNT[g.n]} jumps`, short: () => 'Jumps', tip: () => 'Not round the ramps. A fall and you start again.', move: 'jump',
+    of: (g) => g.n, hear: (s, name, e) => (name === 'land' && s.did && (e.off === 'kicker' || e.off === 'mega') ? s.at + 1 : fell(name, e) ? 0 : undefined),
   },
   aloft: {
     text: (g) => `Fly for ${COUNT[g.s] || g.s} seconds`, short: (g) => `${g.s} s air`, tip: () => 'Tuck down the run-in. Let go of everything right at the edge.', move: 'jump',
@@ -121,14 +130,14 @@ export class Goals {
     this.list = goals.map((goal, i) => ({ goal, kind: KINDS[goal.kind], ...describeGoal(goal), i, done: !!done[i], fresh: false, s: null }));
     for (const g of this.list) this.clear(g);
   }
-  clear(g) { g.s = { at: 0, best: 0, seen: new Set(), lost: false, fault: '', used: 0, up: Infinity }; g.fresh = false; g.shown = 0; g.over = false; g.reached = false; }
+  clear(g) { g.s = { at: 0, best: 0, seen: new Set(), lost: false, fault: '', used: 0, up: Infinity, did: false, yours: false }; g.fresh = false; g.shown = 0; g.over = false; g.reached = false; }
   // A new run: counts go back to nothing, ticks stay.
   start(R) { this.R = R; this.on = true; for (const g of this.list) { g.done ||= g.fresh; this.clear(g); } }
   stop() { this.on = false; }
 
   hear(name, e) {
     for (const g of this.list) {
-      if (name === 'takeoff') g.s.up = this.R.d;
+      if (name === 'takeoff') { g.s.up = this.R.d; g.s.did = false; } else if (name === 'trick') g.s.did ||= did(e);
       if (g.kind.hear) this.count(g, g.kind.hear(g.s, name, e, this.R, g.goal, this.plan));
     }
   }

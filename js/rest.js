@@ -18,6 +18,7 @@ export const REST = {
   push: 0.9, hopPush: 2.4,         // m/s down the hill you start with, rolling and hopping
   spring: { stand: 0.8, sit: 0.5, kneel: 0.6 }, // share of a full jump you get out of each
   way: 0.5, hopWay: 0.8,           // radians off the fall line you set out at for a full stick
+  step: 0.25, scoot: 1.9,            // where the snow behind you is so much off the slope there is a step, and how fast you move away from it, m/s
   half: 0.12, sunk: 0.02,          // metres from the middle of the board to its edge, and how much of that edge the snow swallows
 };
 const T = REST, HALF = Math.PI / 2;
@@ -32,7 +33,7 @@ export class Rest {
     const R = this.ph.state;
     if (R.rest) { R.restWas = R.rest; R.rest = null; R.restT = 0; this.tell(null); }
     this.held = 0; this.fresh = false; this.going = null; this.fallen = true; // brake held since; let go of since; a way asked for while still down; plop sent
-    this.tip = this.lift = 0; this.dig = null;
+    this.tip = this.lift = 0; this.dig = this.to = null;
   }
   tell(how) { this.ph.bus.emit('rest', { how, was: this.ph.state.restWas }); }
 
@@ -53,16 +54,54 @@ export class Rest {
   }
   // Dead still, right here.
   stop() {
-    const { ph } = this, R = ph.state, { p, N, v } = ph;
-    ph.press = 0; ph.pushing = 0; ph.queued = null;
-    ph.snowNormal(p[0], p[2], 0, 0.85, N);
-    v.fill(0);
-    this.slope = Math.acos(Math.min(1, N[1]));
-    const { lineX } = ph.world, run = Math.atan((lineX(14 - p[2]) - lineX(-p[2])) / 14); // where it is nearly flat, down is down the run
-    this.fall = clamp(lerp(run, Math.atan2(N[0], -N[2]), smooth(0.05, 0.2, this.slope)), -1.4, 1.4);
+    const { ph } = this, R = ph.state;
+    ph.press = 0; ph.pushing = 0; ph.queued = null; this.to = null;
+    ph.v.fill(0);
+    this.feel();
     if (R.rest) return;
     this.held = 0; this.fresh = false; this.going = null; this.fallen = true; this.dig = null; this.tip = this.lift = 0;
     this.turn('stand');
+  }
+  // What the snow is like, right here.
+  feel() {
+    const { ph } = this, { p, N } = ph;
+    ph.snowNormal(p[0], p[2], 0, 0.85, N);
+    this.slope = Math.acos(Math.min(1, N[1])); this.fall = this.downhill(p[2], N);
+  }
+  downhill(z, N) {
+    const { lineX } = this.ph.world, run = Math.atan((lineX(14 - z) - lineX(-z)) / 14); // where it is nearly flat, down is down the run
+    return clamp(lerp(run, Math.atan2(N[0], -N[2]), smooth(0.05, 0.2, Math.acos(Math.min(1, N[1])))), -1.4, 1.4);
+  }
+  // Whoever goes down leans back up the hill. Right under a lip or at the foot of a rock there is no room for that, and at the edge of
+  // a deck nothing to sit on. So look for the nearest spot that has some. Null where we are fine, which is nearly everywhere.
+  room() {
+    const { ph } = this, { p, world } = ph, h = (x, z) => world.heightAt(x, z), M = [0, 1, 0];
+    const off = (x, z) => { // how far the snow behind somebody down at x, z is from where the slope would have it, above or below
+      ph.snowNormal(x, z, 0, 0.85, M);
+      const y = h(x, z), fall = this.downhill(z, M), dx = Math.sin(fall), dz = -Math.cos(fall); let most = 0;
+      for (const back of [0, 0.5, 0.9, 1.3, 1.7]) for (const side of [-0.6, 0, 0.6]) {
+        const a = side * dz - back * dx, b = -side * dx - back * dz; most = Math.max(most, Math.abs(h(x + a, z + b) - y + (M[0] * a + M[2] * b) / M[1]));
+      }
+      return most;
+    };
+    const clear = (a, b) => { // no edge on the way there
+      const n = Math.ceil(Math.hypot(a, b) / 0.1);
+      for (let i = 1, y = p[1]; i <= n; i++) { const to = h(p[0] + a * i / n, p[2] + b * i / n); if (Math.abs(to - y) > 0.25) return false; y = to; }
+      return true;
+    };
+    const here = off(p[0], p[2]); if (here < T.step) return null;
+    const dx = Math.sin(this.fall), dz = -Math.cos(this.fall); let best = null, least = 4 + 9 * here;
+    for (let on = -1.5; on < 2.2; on += 0.3) for (const side of [0, -0.4, 0.4, -0.8, 0.8, -1.3, 1.3]) {
+      const a = on * dx - side * dz, b = on * dz + side * dx, o = off(p[0] + a, p[2] + b), cost = Math.hypot(on, side) + (o < T.step ? 0 : 4 + 9 * o);
+      if (cost < least && clear(a, b)) { least = cost; best = [p[0] + a, p[2] + b]; }
+    }
+    return best;
+  }
+  // Over to it, while going down.
+  scoot(h) {
+    const { p, world } = this.ph, dx = this.to[0] - p[0], dz = this.to[1] - p[2], l = Math.hypot(dx, dz), k = l > T.scoot * h ? T.scoot * h / l : 1;
+    p[0] += dx * k; p[2] += dz * k; p[1] = world.heightAt(p[0], p[2]);
+    if (k === 1) { this.to = null; this.feel(); }
   }
   turn(how) { const R = this.ph.state; R.restWas = R.rest; R.rest = how; R.restT = 0; this.from = this.ph.slide; this.tipped = this.tip; this.tell(how); }
   facing() { const { ph } = this; return ph.side * (ph.state.isSwitch ? -1 : 1); } // -1 down the hill, on your heels, 1 up it, on your toes
@@ -70,6 +109,7 @@ export class Rest {
     const { ph } = this;
     if (FACE[how] !== this.facing()) ph.side = -ph.side;
     this.fallen = false; this.fresh = false; this.held = 0;
+    this.to = this.room();
     this.turn(how);
   }
 
@@ -93,6 +133,7 @@ export class Rest {
     } else if (back < T.release) { this.held = 0; this.fresh = true; }
     if (!this.fallen && R.restT > (R.restWas === 'stand' ? T.drop : T.roll * 0.86)) { this.fallen = true; ph.bus.emit('plop', { how: R.rest, over: R.restWas !== 'stand' }); }
 
+    if (this.to) this.scoot(h);
     this.settle(h);
     const { p, v } = ph, x = p[0], z = p[2];
     if (ph.obstacles(h)) return true; // somebody ran us over
@@ -161,6 +202,7 @@ export class Rest {
     this.stop();
     if (FACE[how] && how !== R.rest) this.down(how);
     this.fallen = true; R.restWas = 'stand'; R.restT = 30; // long since
+    if (this.to) this.scoot(9);
     ph.yaw = this.fall; ph.slide = ph.side * HALF; ph.up[0] = ph.N[0]; ph.up[1] = ph.N[1]; ph.up[2] = ph.N[2];
     this.tip = TIP[R.rest](this.slope); this.lift = 0; ph.off.t = 9;
     ph.publish(0);

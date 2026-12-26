@@ -7,6 +7,7 @@
 // packLook writes a look as a short string and readLook reads one, or anything else, and always gives back something that can be worn.
 // The string holds places in the rows, one sign each: new entries go to the END of a row, and none is ever taken out.
 import { OUTFITS } from './rider.js';
+import { DRIFTING } from './goals.js';
 import { rng } from './math.js';
 
 const [ALP, TREE, SIG, EIGHTY] = OUTFITS;
@@ -209,7 +210,7 @@ export const PRIZES = [
   { row: 'joy', id: 'bow', how: 'Finish three runs', of: 3, hear: count((n) => n === 'finish') },
   { row: 'head', id: 'beanie', how: 'Finish a run without a crash', hear: count((n, e, now) => n === 'finish' && now.clean) },
   { row: 'joy', id: 'angel', how: 'Fall over ten times', of: 10, hear: count((n) => n === 'crash') },
-  { row: 'cut', id: 'check', how: 'Skim past 60 trees or rocks', of: 60, hear: count((n, e) => n === 'near' && (e.what === 'tree' || e.what === 'rock')) },
+  { row: 'cut', id: 'check', how: 'Skim past 60 trees or rocks', of: 60, hear: count((n, e, now) => n === 'near' && (e.what === 'tree' || e.what === 'rock') && !(now.R?.idle > DRIFTING)) }, // steered past, as the goal has it
   { row: 'joy', id: 'flip', how: 'Land ten flips', of: 10, hear: (n, e) => (n === 'trick' && e.flips ? Math.abs(e.flips) : 0) },
   { row: 'deck', id: 'timber', how: 'Slide twelve rails or logs', of: 12, hear: count((n, e) => n === 'trick' && e.kind === 'grind') },
   { row: 'head', id: 'bobble', how: 'Sit in the snow for ten seconds at sunrise', ...seated('dawn') },
@@ -225,7 +226,7 @@ export const PRIZES = [
   { row: 'trail', id: 'gold', how: 'Win a gold medal', most: true, hear: (n, e, now) => medals(now, 3) },
   { row: 'cut', id: 'glow', how: 'Win silver on Night Shift', of: 2, most: true, hear: (n, e, now) => (now.record['night-shift']?.done || []).filter(Boolean).length },
   { row: 'deck', id: 'lights', how: 'Win gold on Night Shift', of: 3, most: true, hear: (n, e, now) => (now.record['night-shift']?.done || []).filter(Boolean).length },
-  { row: 'trail', id: 'ice', how: 'Clear the crevasse on Top to Bottom', most: true, hear: (n, e, now) => (now.record['top-to-bottom']?.done?.[0] ? 1 : 0) },
+  { row: 'trail', id: 'ice', how: 'Do a trick over the crevasse on Top to Bottom', most: true, hear: (n, e, now) => (now.record['top-to-bottom']?.done?.[0] ? 1 : 0) },
   { row: 'trail', id: 'rainbow', how: 'Win gold on five levels', of: 5, most: true, hear: (n, e, now) => medals(now, 3) },
 ].map((p) => ({ of: 1, unit: 'count', ...p, key: p.row + '.' + p.id, name: entry(p.row, p.id).name }));
 // Which prize opens an entry, or null if it is everybody's. The bear's hood comes with the suit.
