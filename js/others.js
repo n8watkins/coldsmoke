@@ -17,12 +17,29 @@ import { sphereInFrustum, sat, clamp, smooth } from './math.js';
 const FAR = 420;                                                             // nobody is drawn beyond this
 const NEAR = { low: 0, medium: 7, high: 10 }, MID = { low: 45, medium: 60, high: 80 }; // metres to which the whole body and the lighter one are worth it
 const TAG_VS = FRAME_GLSL + `
-uniform vec4 uAt; uniform vec2 uSize; out vec2 vUV; out float vZ;
+uniform vec4 uAt; uniform vec3 uSize; out vec2 vUV; out float vZ;
 void main(){ vec2 q=vec2(gl_VertexID&1,gl_VertexID>>1); vUV=vec2(q.x,1.0-q.y); vec4 p=uView*vec4(uAt.xyz,1.0); vZ=-p.z; vec4 c=uViewProj*vec4(uAt.xyz,1.0);
-  c.xy+=(q-vec2(0.5,0.0))*uSize*c.w; gl_Position=vec4(c.xy,0.0,c.w); }`;
+  c.xy+=((q-vec2(0.5,0.0))*uSize.xy+vec2(0.0,uSize.z))*c.w; gl_Position=vec4(c.xy,0.0,c.w); }`;
 const TAG_FS = FRAME_GLSL + DEPTH_GLSL + `
 in vec2 vUV; in float vZ; out vec4 o; uniform sampler2D uTag,uDepth; uniform vec4 uAt;
 void main(){ float a=uAt.w*smoothstep(-0.6,0.2,linZ(texelFetch(uDepth,ivec2(gl_FragCoord.xy),0).r)-vZ); vec4 t=texture(uTag,vUV); a*=t.a; if(a<0.004) discard; o=vec4(t.rgb*a*1.5,a); }`;
+
+// Names that would lie on top of each other go up until each can be read. tags: { x, y, w, h, lift }, the middle of the lower edge and the size on
+// the screen, -1..1 both ways; sets `want`, how far up each has to go. The first in the list stays where it is, whoever is nearer: an order that
+// changed with the distance would have two who ride side by side swap places all the time. One that is up comes down only when there is some room.
+export function stack(tags) {
+  for (let i = 0; i < tags.length; i++) {
+    const t = tags[i], gap = t.lift > 0.004 ? 0.03 : 0.006; t.want = 0;
+    for (let k = 0, moved = true; moved && k <= i; k++) {
+      moved = false;
+      for (let j = 0; j < i; j++) {
+        const o = tags[j], y = t.y + t.want, floor = o.y + o.want; if (Math.abs(t.x - o.x) >= (t.w + o.w) / 2 + gap) continue;
+        if (y < floor + o.h - 1e-6 && y + t.h > floor + 1e-6) { t.want = floor + o.h - t.y; moved = true; }
+      }
+    }
+  }
+  return tags;
+}
 
 export class Others {
   // Make it next to the other modules that draw, before the shaders are compiled. body: the player's Rider, whose body and shaders are used again.
@@ -30,7 +47,7 @@ export class Others {
   constructor({ body, trails = null, particles = null, quality = 'high', hidden = () => false } = {}) {
     Object.assign(this, { body, trails, particles, quality, hidden }); this.list = []; this.paths = []; this.world = null; this.view = null; this.beat = 0;
     this.tag = new Program('name-tag', TAG_VS, TAG_FS); this.quad = new Mesh({ attrs: [], count: 4, mode: gl.TRIANGLE_STRIP });
-    this.at = new Float32Array(4); this.size = [0, 0]; this.u = { uAt: this.at, uSize: this.size, uTag: null, uDepth: null, uProj: null };
+    this.at = new Float32Array(4); this.size = [0, 0, 0]; this.tags = []; this.lapse = 0; this.u = { uAt: this.at, uSize: this.size, uTag: null, uDepth: null, uProj: null };
     this.sound = { gain: 0, pan: 0, speed: 0, soft: 0 }; // the nearest of them on the snow, for audio.js
   }
   // Anybody may come on skis, and nobody should have to wait for that in the middle of a ride: those bodies are made now.
@@ -44,7 +61,8 @@ export class Others {
     const rider = new Rider({ like: this.body, shrink: 2 }); rider.setOutfit(outfit);
     const p = { id, R, rider, name: '', colour, solid, faint: 0, shown: true, dress: (o) => rider.setOutfit(o), call: (n) => this.call(p, n),
       mover: { kind: 'rider', x: 0, y: -1e4, z: 0, r: 0.45, tall: 1.8, vx: 0, vz: 0, throws, hit },
-      path: this.trails?.path(), snow: this.particles?.thrower(), far: 0, seen: false, posed: false, owed: 0, level: 2, at: [0, 0, 0], label: null, wide: 1 };
+      path: this.trails?.path(), snow: this.particles?.thrower(), far: 0, seen: false, posed: false, owed: 0, level: 2, at: [0, 0, 0], label: null, wide: 1, tag: { p: null, x: 0, y: 0, w: 0, h: 0, lift: 0, want: 0, spot: [0, 0, 0, 0], beat: -9 } };
+    p.tag.p = p;
     this.list.push(p); if (p.path) this.paths.push(p.path); if (this.world) this.enlist(p); if (name) this.call(p, name);
     return p;
   }
@@ -74,7 +92,7 @@ export class Others {
 
   // Once a frame, after whoever steers them has moved them. R: the player's state, only read.
   step(dt, R, game) {
-    const { sound: S, view, trails, particles } = this, away = this.hidden(); this.trial = null; S.gain = 0; let near = 45; this.beat++;
+    const { sound: S, view, trails, particles } = this, away = this.hidden(); this.trial = null; S.gain = 0; let near = 45; this.beat++; this.lapse = dt;
     for (let i = 0; i < this.list.length; i++) {
       const p = this.list[i], { R: Q, mover: m } = p, P = Q.pos, there = p.shown && !away;
       m.y = there ? P[1] : -1e4; // off the hill, and out of everybody's reach
@@ -119,13 +137,20 @@ export class Others {
     }
   }
   names(post) {
-    let on = false; const { u, at, size } = this;
+    const { u, at, size, tags } = this, V = this.view.vp; tags.length = 0;
     for (const p of this.list) {
-      const label = p.label || (p === this.trial && this.sample); if (!p.on || !p.seen || !label) continue;
-      if (!on) { on = true; gl.enable(gl.BLEND); gl.blendEquation(gl.FUNC_ADD); gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE); gl.disable(gl.CULL_FACE); gl.disable(gl.DEPTH_TEST); u.uDepth = post.scene.depth; u.uProj = post.proj; }
-      const h = p.rider.points.head, P = p.R.pos, tall = clamp(1.5 / p.far, 0.032, 0.075) * Math.min(1, 1.25 * post.w / post.h); at[0] = h ? h[0] : P[0]; at[1] = (h ? h[1] : P[1] + 1.7) + 0.38; at[2] = h ? h[2] : P[2]; at[3] = sat((p.far - 1.5) / 2) * sat((260 - p.far) / 60) * (1 - p.gone);
-      size[1] = tall * 2; size[0] = tall * 2 * p.wide * post.h / post.w; u.uTag = label; this.tag.use().set(u); this.quad.draw();
+      if (!p.on || !p.seen || !(p.label || p === this.trial)) continue;
+      const t = p.tag, A = t.spot, h = p.rider.points.head, P = p.R.pos, tall = clamp(1.5 / p.far, 0.032, 0.075) * Math.min(1, 1.25 * post.w / post.h);
+      A[0] = h ? h[0] : P[0]; A[1] = (h ? h[1] : P[1] + 1.7) + 0.38; A[2] = h ? h[2] : P[2]; A[3] = sat((p.far - 1.5) / 2) * sat((260 - p.far) / 60) * (1 - p.gone);
+      const w = V[3] * A[0] + V[7] * A[1] + V[11] * A[2] + V[15]; if (A[3] < 0.004 && p !== this.trial || w < 0.01) continue;
+      t.x = (V[0] * A[0] + V[4] * A[1] + V[8] * A[2] + V[12]) / w; t.y = (V[1] * A[0] + V[5] * A[1] + V[9] * A[2] + V[13]) / w; t.h = tall * 2; t.w = tall * 2 * p.wide * post.h / post.w; tags.push(t);
     }
-    if (on) gl.disable(gl.BLEND);
+    if (!tags.length) return;
+    stack(tags); gl.enable(gl.BLEND); gl.blendEquation(gl.FUNC_ADD); gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE); gl.disable(gl.CULL_FACE); gl.disable(gl.DEPTH_TEST); u.uDepth = post.scene.depth; u.uProj = post.proj;
+    for (const t of tags) {
+      t.lift = this.beat - t.beat > 1 ? t.want : t.lift + (t.want - t.lift) * (1 - Math.exp(-14 * this.lapse)); t.beat = this.beat; // it slides there, unless it has only just come up
+      for (let i = 0; i < 4; i++) at[i] = t.spot[i]; size[0] = t.w; size[1] = t.h; size[2] = t.lift; u.uTag = t.p.label || this.sample; this.tag.use().set(u); this.quad.draw();
+    }
+    gl.disable(gl.BLEND);
   }
 }
