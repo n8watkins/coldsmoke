@@ -105,13 +105,13 @@ The rooms for riding together need a server, which is in `worker/`. To try them 
 npx wrangler dev
 ```
 
-Then open http://localhost:8787 in two windows. The website is this repository, page, rooms and all, and this puts it online:
+Then open http://localhost:8787 in two windows.
+
+The website is this repository, page, rooms and all: Cloudflare puts every push to `main` online by itself. This does the same by hand:
 
 ```bash
 npx wrangler deploy
 ```
-
-Cloudflare does that by itself after every push to `main` once this repository is connected to the Worker `coldsmoke`, under Settings, Builds.
 
 ## How it works
 
