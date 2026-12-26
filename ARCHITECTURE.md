@@ -372,6 +372,7 @@ Whoever has a `Physics` of their own can be told to wait beside the run: `physic
   speed, q, n, height, edge, carve, slip, crouch, absorb, tuck, brake, isSwitch, surface, powder, air, grind, crash`; `wave`, `cheer` and `look` if they have manners.
 - `who.shown = false` takes them off the hill: not drawn, in nobody's way, and no track from where they were to where they turn up next.
 - `who.dress(outfit)` and `who.call(name)` change clothes and the name over the head (12 letters, plain text; without one there is none).
+  Names that would lie on top of each other are stacked (`stack`), always in the order of the list.
 - `remove(id)` sends them home. They stay when the level changes, so whoever steers them has to put them on the new hill.
 
 It poses them (rarely, when far off or out of the picture), keeps their entry in `world.movers`, and passes their tracks to `trails.note` and `trails.others`,
