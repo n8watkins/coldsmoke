@@ -72,18 +72,25 @@ export class Program {
     const d = Object.entries(defines).filter(([, v]) => v !== false && v != null).map(([k, v]) => `#define ${k} ${v === true ? 1 : v}\n`).join('');
     this.vsrc = HEAD + d + vs;
     this.fsrc = HEAD + d + fs;
+    this.p = null; this.ready = false;
+    pending.push(this);
+  }
+  // Off to the driver. Not before somebody wants it: a driver that takes one after the other answers no question until it is through with
+  // all it has been given, and the loading picture would stand still for as long.
+  start() {
+    if (this.p) return this;
     this.p = gl.createProgram();
     this.vs = shader(gl.VERTEX_SHADER, this.vsrc);
     this.fs = shader(gl.FRAGMENT_SHADER, this.fsrc);
     gl.attachShader(this.p, this.vs);
     gl.attachShader(this.p, this.fs);
     gl.linkProgram(this.p);
-    this.ready = false;
-    pending.push(this);
+    return this;
   }
-  compiled() { return !caps.parallel || gl.getProgramParameter(this.p, caps.parallel.COMPLETION_STATUS_KHR); }
+  compiled() { this.start(); return !caps.parallel || gl.getProgramParameter(this.p, caps.parallel.COMPLETION_STATUS_KHR); }
   finish() {
     if (this.ready) return this;
+    this.start();
     if (!gl.getProgramParameter(this.p, gl.LINK_STATUS)) {
       const vl = gl.getShaderInfoLog(this.vs) || '', fl = gl.getShaderInfoLog(this.fs) || '';
       throw new Error(`Shader "${this.name}" failed\n${vl ? 'VS ' + annotate(this.vsrc, vl) : ''}\n${fl ? 'FS ' + annotate(this.fsrc, fl) : ''}\n${gl.getProgramInfoLog(this.p) || ''}`);
