@@ -85,12 +85,13 @@ export function makePipe(plan, { d0, end, d1, fall, bowls = [] }) {
     },
     // Dig the hole for it, and lay the deck dead flat before it runs out into the hill. The map keeps well below the walls: seen from
     // afar it is made of big triangles.
-    dig(H, W, X0, D0) {
-      for (let d = Math.ceil(top - 24); d <= d1; d++) for (let x = Math.ceil(x0 - 62); x < x0 + 62; x++) {
+    *dig(H, W, X0, D0) {
+      const row = (d) => { for (let x = Math.ceil(x0 - 62); x < x0 + 62; x++) {
         const i = (d - D0) * W + x - X0, deck = at(P, d), hi = highAt(d), k = smooth(0.1, 2.5, hi), over = out(x, d, scratch) - wallS(hi);
         const y = over < 0 ? floorAt(d) + wallH(over + wallS(hi)) - lerp(0.04, 3, k) : deck - k * (over < 1.2 ? 2.5 : 0.5 * (1 - smooth(2, 4, over)));
         H[i] = lerp(y, H[i], smooth(11, 22, over));
-      }
+      } };
+      for (let d = Math.ceil(top - 24); d <= d1; d++) { row(d); if ((d & 7) === 7) yield 0.975; }
     },
   };
 }

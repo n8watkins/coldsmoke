@@ -5,6 +5,7 @@ import { gl, caps, Program, Tex, Target, DynBuffer, FRAME_GLSL, fmtLDR, fmtDepth
 import { SHADE_GLSL, shared } from './shading.js';
 import { rng, clamp, lerp, sat, smooth, TAU, DEG } from './math.js';
 import { Noise } from './noise.js';
+import { atOnce, twin, take } from './slices.js';
 
 const LN = new Noise(99);
 const { sin, cos, sqrt, abs, min, max, pow, hypot, round, floor, PI } = Math;
@@ -826,6 +827,8 @@ function blueNoise(n) {
   return new Tex({ w: n, h: n, ifmt: gl.R8, fmt: gl.RED, type: gl.UNSIGNED_BYTE, filter: gl.NEAREST, wrap: gl.REPEAT, data: Uint8Array.from(v, (x) => x * 255.99) });
 }
 
+const atRest = () => Array.from({ length: 8 }, () => ({ i: -1, x: 0, v: 0, to: 1, t: 0 })); // trees that somebody has brushed past
+
 export class Forest {
   constructor({ quality = 'high' } = {}) {
     this.quality = quality; const low = this.low = quality === 'low', d = { SHADOW_FAST: low }, far = { SHADOW_FAST: true }; // the wide shadow filter is only worth its nine taps close up
@@ -848,7 +851,7 @@ export class Forest {
     this.seen = new Int32Array(MAXI); this.seenD = new Float32Array(MAXI); this.order = new Int32Array(MAXI); this.count = new Int32Array(65);
     this.first = new Int32Array(BINS * MESHES + 1); this.fill = new Int32Array(BINS * MESHES + 1);
     this.runs = new Int32Array(NZ * 2); this.nRuns = 0; this.shadowRuns = new Int32Array(NZ * 2);
-    this.shaken = Array.from({ length: 8 }, () => ({ i: -1, x: 0, v: 0, to: 1, t: 0 }));
+    this.shaken = atRest();
     this.pix = 0.001; this.lodV = new Float32Array(4); this.zoneV = new Float32Array(4); this.eye = new Float32Array(3); this.n = 0; this.light = null;
     this.was = [NaN, 0, 0]; this.fit = 1; // where the camera stood, and how far the levels were pulled in
     this.stats = { level: [0, 0, 0], far: 0, tris: 0, draws: 0, shadowTris: 0, shadowDraws: 0, fit: 1, ms: 0 };
@@ -940,23 +943,27 @@ export class Forest {
   }
 
   // ---- per mountain -----------------------------------------------------------------------------------------
-  setWorld(world) {
+  setWorld(world) { atOnce(this.raising(world)); }
+  *raising(world) { // in slices: see slices.js
     const { n, data } = world.trees; this.n = n; this.world = world; this.data = data; this.light = null;
     this.load = new Float32Array(n).fill(1); this.slope = new Float32Array(n * 2).fill(NaN); this.spring = new Uint8Array(n); this.sun = new Float32Array(n * 2).fill(-100);
     for (const s of this.shaken) s.i = -1;
     this.id = new Uint8Array(n);
-    for (let i = 0; i < n; i++) { const v = data[i * 8 + 5]; this.id[i] = FIRST[v] + floor(((data[i * 8 + 6] * 97.31) % 1) * KINDS[v].seeds); }
+    for (let i = 0; i < n; i++) { const v = data[i * 8 + 5]; this.id[i] = FIRST[v] + floor(((data[i * 8 + 6] * 97.31) % 1) * KINDS[v].seeds); if ((i & 4095) === 4095) yield; }
     // Sort into cells. A row of cells is one run of memory, so what the camera sees of it is one draw.
     const cell = new Uint16Array(n), start = (this.start = new Int32Array(NX * NZ + 1)), lo = (this.cellLo = new Float32Array(NX * NZ).fill(1e9)), hi = (this.cellHi = new Float32Array(NX * NZ).fill(-1e9));
     for (let i = 0; i < n; i++) {
       const o = i * 8, c = cell[i] = clamp(floor((CZ - data[o + 2]) / CELL), 0, NZ - 1) * NX + clamp(floor((data[o] - CX) / CELL), 0, NX - 1);
       start[c + 1]++; lo[c] = min(lo[c], data[o + 1]); hi[c] = max(hi[c], data[o + 1] + data[o + 3] + 1);
+      if ((i & 4095) === 4095) yield;
     }
     for (let c = 0; c < NX * NZ; c++) start[c + 1] += start[c];
     const next = start.slice(), sorted = (this.sorted = new Int32Array(n));
     for (let i = 0; i < n; i++) sorted[next[cell[i]]++] = i;
+    yield;
     const f = new Float32Array(n * 8);
     for (let k = 0; k < n; k++) {
+      if ((k & 2047) === 2047) yield;
       const i = sorted[k], o = i * 8, q = k * 8;
       f[q] = data[o]; f[q + 1] = data[o + 1]; f[q + 2] = data[o + 2]; f[q + 3] = data[o + 3];
       f[q + 4] = data[o + 4]; f[q + 5] = this.id[i]; f[q + 6] = this.tint(i); f[q + 7] = data[o + 7];
@@ -966,16 +973,20 @@ export class Forest {
     for (let l = 0; l < 3; l++) { gl.enableVertexAttribArray(l); gl.vertexAttribDivisor(l, 1); }
     gl.bindVertexArray(null);
   }
+  free() { if (this.farVao) { gl.deleteVertexArray(this.farVao); gl.deleteBuffer(this.farB); gl.deleteBuffer(this.sunB); } this.farVao = this.farB = this.sunB = null; }
+  twin() { return twin(this, { farVao: null, farB: null, sunB: null, shaken: atRest() }); }
+  take(second) { take(this, second); }
   tint(i) { const t = this.data[i * 8 + 6]; return ((t * 31.7) % 1 < 0.5 ? -1 : 1) * (0.001 + t); }
 
   // How far up each tree direct sun begins, for the parts of the mountain no shadow cascade reaches.
-  sunlit(sun) {
+  sunlit(sun) { atOnce(this.lighting(sun)); }
+  *lighting(sun) {
     const { data, n, world, sun: out } = this, flat = hypot(sun[0], sun[2]), sx = sun[0] / flat, sz = sun[2] / flat, tan = sun[1] / flat, R = world.region;
     if (R) { // the mountains: carry the height of their shadow edge across the map, row by row from the sunward side
       const { H, w, h, cell, x0, z0 } = R, hz = max(-sun[2], 0.05), dx = sun[0] / hz, rise = (sun[1] / hz) * cell, last = floor((z0 - 124) / cell);
       const j1 = min(h - 1, floor((z0 + 4070) / cell) + 1), N = j1 - last + 1, edge = new Float32Array(N * w);
       let prev = new Float32Array(w).fill(-1e9), cur = new Float32Array(w);
-      for (let j = h - 2; j >= last; j--) {
+      const row = (j) => {
         const q = (j + 1) * w;
         for (let i = 0; i < w; i++) {
           const x = clamp(i + dx, 0, w - 1.001), a = x | 0, f = x - a, hh = H[q + a] + (H[q + a + 1] - H[q + a]) * f, ss = prev[a] + (prev[a + 1] - prev[a]) * f;
@@ -983,8 +994,10 @@ export class Forest {
         }
         if (j <= j1) edge.set(cur, (j - last) * w);
         const t = prev; prev = cur; cur = t;
-      }
+      };
+      for (let j = h - 2; j >= last; j--) { row(j); if (!(j & 31)) yield; }
       for (let i = 0; i < n; i++) {
+        if ((i & 4095) === 4095) yield;
         const gx = clamp((data[i * 8] - x0) / cell, 0, w - 2), gz = clamp((z0 - data[i * 8 + 2]) / cell - last, 0, N - 2), a = gx | 0, b = gz | 0, o = b * w + a, u = gx - a;
         out[i * 2] = clamp(lerp(lerp(edge[o], edge[o + 1], u), lerp(edge[o + w], edge[o + w + 1], u), gz - b) - data[i * 8 + 1], -100, 100);
       }
@@ -994,8 +1007,8 @@ export class Forest {
     for (let i = 0; i < n; i++) start[(at[i] = clamp(((Z - data[i * 8 + 2]) / S) | 0, 0, h - 1) * w + clamp(((data[i * 8] - X) / S) | 0, 0, w - 1)) + 1]++;
     for (let c = 0; c < w * h; c++) start[c + 1] += start[c];
     const next = start.slice(); for (let i = 0; i < n; i++) list[next[at[i]]++] = i;
-    const reach = min(90, 18 / tan);
-    for (let i = 0; i < n; i++) {
+    yield;
+    const reach = min(90, 18 / tan), tree = (i) => {
       const x = data[i * 8], y = data[i * 8 + 1], z = data[i * 8 + 2]; let top = -100;
       for (let s = 6; s < reach; s += S * 0.8) {
         const cx = (x + sx * s - X) / S - 0.5, cz = (Z - z - sz * s) / S - 0.5, a0 = clamp(floor(cx), 0, w - 2), b0 = clamp(floor(cz), 0, h - 2);
@@ -1006,7 +1019,8 @@ export class Forest {
         }
       }
       out[i * 2 + 1] = top;
-    }
+    };
+    for (let i = 0; i < n; i++) { tree(i); if ((i & 255) === 255) yield; }
     const c = new Float32Array(n * 2), { sorted } = this;
     for (let k = 0; k < n; k++) { c[k * 2] = out[sorted[k] * 2]; c[k * 2 + 1] = out[sorted[k] * 2 + 1]; }
     gl.bindBuffer(gl.ARRAY_BUFFER, this.sunB); gl.bufferData(gl.ARRAY_BUFFER, c, gl.STATIC_DRAW);

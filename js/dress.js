@@ -5,10 +5,11 @@ import { wallS, DECK } from './superpipe.js';
 
 const { atan2, PI, min, abs } = Math;
 
-export function dressFinals(kit, world, Q, crowd) {
+export function* dressFinals(kit, world, Q, crowd) {
   const { plan } = world, T = world.terrainAt; kit.G.ground = T;
   if (plan.superpipe) deck(kit, world, T, Q, crowd);
-  if (plan.jumps) line(kit, world, T, Q, crowd);
+  yield;
+  if (plan.jumps) yield* line(kit, world, T, Q, crowd);
   kit.G.ground = 0;
 }
 
@@ -42,9 +43,9 @@ function deck(kit, world, T, Q, crowd) {
 }
 
 // --- The line of jumps ----------------------------------------------------------------------------------
-function line(kit, world, T, Q, crowd) {
+function* line(kit, world, T, Q, crowd) {
   const { plan, kickers } = world, { netting, G } = kit, r = rng(plan.seed * 17 + 3), cx = (d) => plan.at(plan.cx, d), last = plan.jumps.length - 1;
-  plan.jumps.forEach((j, i) => {
+  for (const [i, j] of plan.jumps.entries()) {
     const off = j.w / 2 + 2, k = kickers.reduce((a, b) => (abs(-b.z - j.d) < abs(-a.z - j.d) ? b : a)), out = (e) => plan.at(plan.W, e);
     for (const s of [-1, 1]) {
       if (!k.mega) for (const back of i < 2 ? [1.5] : [1.5, 10]) flag(kit, T, cx(j.d - back) + s * off, -(j.d - back), 4.4 + i * 0.6, i + (s > 0), 0.12);
@@ -55,8 +56,10 @@ function line(kit, world, T, Q, crowd) {
         netting(G, T, pts, 1.1, 0xf0501f);
         const n = Math.round((Q.low ? 3 : 7) + i * (Q.low ? 1 : 3)); for (let m = 0; m < n; m++) { const e = near + 4 + r() * (18 + i * 5), x = cx(e) + s * (out(e) - 4.4 + r() * 2.2); stand(crowd, r, T, x, -e, cx(j.d), -(j.d + 6), i === last ? 0.9 : 0.6); }
       }
+      yield;
     }
-  });
+  }
+  if (plan.cloud?.below) return; // no finish down there: the run goes on (chain.js)
   // More of them round the finish than anywhere else on the mountain.
   const f = plan.marks.finish, n = Q.low ? 20 : 60;
   for (let i = 0; i < n; i++) { const s = i % 2 ? 1 : -1, o = r.range(-34, 26), x = cx(f + o) + s * (17.4 + r() ** 1.4 * 6 + (o < -10 ? 1.6 : 0) + (o > 10 ? 1.4 : 0)); stand(crowd, r, T, x, -(f + o), cx(f), -(f - 30), 0.85); }

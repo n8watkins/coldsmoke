@@ -10,6 +10,7 @@ import { SHADE_GLSL, SHADOW_FS, shared } from './shading.js';
 import { DEPTH_GLSL } from './post.js';
 import { ZONES } from './levels.js';
 import { moveOf } from './moves.js';
+import { atOnce, twin, take } from './slices.js';
 import { MAP_W, MAP_H, X0, D0 } from './course.js';
 import { clamp, lerp, smooth, damp, sub, dot, norm, cross, sphereInFrustum, TAU } from './math.js';
 
@@ -1158,9 +1159,10 @@ export class Signs {
     asked ||= typeface().catch(() => {});
   }
 
-  setWorld(world) {
+  setWorld(world) { atOnce(this.raising(world)); }
+  *raising(world) { // in slices: see slices.js
     this.free(); this.world = world;
-    const T = world.terrainAt, signs = [...(world.signs || [])].sort((a, b) => b.z - a.z), pics = this.paint(signs), G = new Geo(T);
+    const T = world.terrainAt, signs = [...(world.signs || [])].sort((a, b) => b.z - a.z), pics = yield* this.paint(signs), G = new Geo(T);
     for (const s of signs) {
       if (s.kind === 'flag') continue;
       G.o = [s.x, s.y, s.z]; G.yaw = s.yaw || 0;
@@ -1168,14 +1170,15 @@ export class Signs {
         const first = G.n, lamps = this.build(G, s, pics);
         if (lamps) G.shine(lamps, first, G.n);
       });
+      yield;
     }
-    this.solid = G.n ? G.mesh() : null; this.pools = poolMesh(G.pools);
+    this.solid = G.n ? G.mesh() : null; this.pools = poolMesh(G.pools); yield;
     this.plant(world.gates || [], signs.filter((s) => s.kind === 'flag'), T);
     this.reset();
   }
 
   // The names on arches and forks differ from mountain to mountain. Returns all pictures by their names.
-  paint(signs) {
+  *paint(signs) {
     const pics = { ...this.pics }, extra = [], down = this.deep;
     const add = (key, picture) => { if (!pics[key]) extra.push(pics[key] = picture); };
     for (const s of signs) {
@@ -1185,7 +1188,7 @@ export class Signs {
     this.high = min(ceil((down + shelve(extra)) / 256) * 256, 4096);
     for (const p of extra) p.y += down;
     this.sheet[1] = 1 / this.high; this.all = Object.values(pics);
-    this.letter();
+    yield* this.lettering();
     return pics;
   }
   // The figure on the lesson boards rides what the player rides. Only mountains that have such boards need new pictures for that.
@@ -1193,12 +1196,13 @@ export class Signs {
     if (gear === this.gear) return; this.gear = gear;
     if (this.world?.signs?.some((s) => s.kind === 'lesson')) this.letter();
   }
-  letter() {
+  letter() { return atOnce(this.lettering()); }
+  *lettering() {
     if (!this.world) return null;
     const k = this.low ? 0.5 : 1, w = WIDE * k, h = this.high * k, canvas = Object.assign(document.createElement('canvas'), { width: w, height: h });
     const g = canvas.getContext('2d'), a = new Art(g); a.gear = this.gear;
     g.fillStyle = '#000'; g.fillRect(0, 0, w, h);
-    for (const p of this.all) a.at(p.x * k, p.y * k, k, () => p.draw(a, p.w, p.h));
+    for (const p of this.all) { a.at(p.x * k, p.y * k, k, () => p.draw(a, p.w, p.h)); yield; }
     this.atlas?.free();
     this.atlas = new Tex({ w, h, ifmt: gl.RGBA8, fmt: gl.RGBA, type: gl.UNSIGNED_BYTE, data: canvas, mips: true, aniso: true });
     return canvas; // to look at in dev/signs.html
@@ -1390,4 +1394,6 @@ export class Signs {
     freeMesh(this.solid); freeMesh(this.pools); this.atlas?.free();
     this.solid = this.pools = this.atlas = this.world = null; this.count = 0;
   }
+  twin() { return twin(this, { solid: null, pools: null, atlas: null, world: null, sheet: [...this.sheet] }); }
+  take(second) { take(this, second); }
 }

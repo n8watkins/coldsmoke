@@ -7,7 +7,8 @@
 import { rng, smooth, lerp, clamp, sat, sign, DEG, TAU } from './math.js';
 import { Noise } from './noise.js';
 import { CLOUDS } from './chain.js';
-import { WOODS, plantWood } from './thicket.js';
+import { WOODS, woodland } from './thicket.js';
+import { atOnce, withBreaks } from './slices.js';
 import { PIPES } from './superpipe.js';
 import { FINALS } from './finals.js';
 
@@ -608,13 +609,15 @@ const PARTS = {
   },
 };
 
-export function planCourse(seed, level) {
+export const planCourse = (seed, level) => atOnce(planning(seed, level));
+export function* planning(seed, level) { // in slices: see slices.js
   const c = new Builder(seed), { plan, r } = c;
   for (const item of level?.course || FULL) {
     const { part, zone, teach, ...options } = typeof item === 'string' ? { part: item } : item, from = c.d;
     if (zone) c.zone(zone, { arch: 34, from: from - (teach ? 62 : 0) }); // room for the sign of the lesson
     PARTS[part](c, options);
     if (teach) c.lesson(teach, from);
+    yield;
   }
   for (let i = MARKS.length - 1; i >= 0; i--) plan.marks[MARKS[i]] ??= plan.marks[MARKS[i + 1]]; // no such part: both its ends in one place
   if (level) { plan.level = level.id; plan.help = level.help ?? 1; } // see instinct() in physics.js
@@ -624,20 +627,21 @@ export function planCourse(seed, level) {
   for (let i = 0; i < MAP_H; i++) {
     let s = 0, w = 0;
     for (let k = -7; k <= 7; k++) { const q = Math.exp(-k * k / 18); s += tan(c.angles[clamp(i + k, 0, MAP_H - 1)]) * q; w += q; }
-    slope[i] = s / w;
+    slope[i] = s / w; if ((i & 511) === 511) yield;
   }
   P[-D0] = c.top;
   for (let i = -D0 + 1; i < MAP_H; i++) P[i] = P[i - 1] - (slope[i] + slope[i - 1]) * 0.5;
   for (let i = -D0 - 1; i >= 0; i--) P[i] = P[i + 1] + (slope[i] + slope[i + 1]) * 0.5;
 
   const ground = {};
-  for (const k in c.frames) ground[k] = everyMetre((d) => valueAt(c.frames[k], d));
+  for (const k in c.frames) { ground[k] = everyMetre((d) => valueAt(c.frames[k], d)); yield; }
   const still = everyMetre((d) => {
     let s = 0;
     for (const [a, b] of plan.calm) s = Math.max(s, smooth(a - 50, a, d) * (1 - smooth(b, b + 50, d)));
     for (const l of plan.lips) if (l.flow) s = Math.max(s, 0.75 * smooth(l.d - 36, l.d - 16, d) * (1 - smooth(l.d + 34, l.d + 60, d)));
     return s;
   });
+  yield;
 
   // --- The centreline, and the easy line down it -----------------------------------------------------
   const wave = [0, 0, 0, 0].map(() => r.range(0, 6.28)), cx = new Float32Array(MAP_H), flow = new Float32Array(MAP_H);
@@ -650,16 +654,18 @@ export function planCourse(seed, level) {
   for (let pass = 0; pass < 3; pass++) { // so that its bends can be ridden
     const src = flow.slice();
     for (let i = 0; i < MAP_H; i++) { let s = 0; for (let k = -9; k <= 9; k++) s += src[clamp(i + k, 0, MAP_H - 1)]; flow[i] = s / 19; }
+    yield;
   }
   const easy = pendulum(c.easy), bottom = pendulum(c.bottom);
   for (let i = 0; i < MAP_H; i++) flow[i] += easy[i];
   for (const l of plan.lips) if (l.flow) l.u = at(flow, l.d);
+  yield;
 
   Object.assign(plan, { P, slope, cx, flow, still, bottom, ...ground });
   for (const k of plan.cliffs) if (k.hold) k.h = ledge(plan, k, k.d);
-  for (const fn of c.later) fn(plan);
+  for (const fn of c.later) { fn(plan); yield; }
   plan.gates.sort((a, b) => a.d - b.d);
-  if (plan.wood) plantWood(plan);
+  if (plan.wood) yield* woodland(plan);
   return plan;
 }
 
@@ -757,11 +763,12 @@ const RIM = 70; // columns along each edge of the map, more than those in which 
 // Fill the 1 m course map from the plan, blending into the regional mountain at its edges.
 // Everything here is worked out with shoulder() in place of the region, which is laid in at the very end. field.bare(x, z) is the ground
 // from before that: ask it where something stands, or it stands elsewhere on another graphics setting.
-export async function sculpt(plan, region, tick) {
+export const sculpt = (plan, region, tick) => withBreaks(sculpting(plan, region), tick);
+export function* sculpting(plan, region) {
   const { P, cx, W, wallH, wallW, rough, still, groom, rocky, trough, pipe, bottom } = plan;
   const N = new Noise(plan.seed * 31 + 5);
   const H = new Float32Array(MAP_W * MAP_H);
-  for (let row = 0; row < MAP_H; row++) {
+  const shape = (row) => {
     const d = row + D0, z = -d, p = P[row], c = cx[row], w = W[row], wh = wallH[row], ww = wallW[row], deep = trough[row], rock = rocky[row];
     const calm = 1 - still[row] * 0.86, ro = rough[row], gr = groom[row];
     for (let col = 0; col < MAP_W; col++) {
@@ -793,10 +800,10 @@ export async function sculpt(plan, region, tick) {
       if (k > 0) { const g = shoulder(plan, x, d); y = k < 1 ? lerp(y, g, k) : g; }
       H[row * MAP_W + col] = y;
     }
-    if ((row & 511) === 511) await tick(row / MAP_H);
-  }
+  };
+  for (let row = 0; row < MAP_H; row++) { shape(row); if ((row & 3) === 3) yield row / MAP_H; }
 
-  const edit = (d0, d1, u0, u1, fn) => {
+  const edit = function* (d0, d1, u0, u1, fn) {
     for (let q = Math.floor(d0); q <= Math.ceil(d1); q++) {
       const row = q - D0; if (row < 0 || row >= MAP_H) continue;
       const c = cx[row];
@@ -804,13 +811,14 @@ export async function sculpt(plan, region, tick) {
         const o = row * MAP_W + col;
         H[o] += fn(q, col + X0 - c);
       }
+      if ((q & 3) === 3) yield 0.97;
     }
   };
   // Cliffs: the snow holds up while the hill drops away under it, then breaks off along a ragged edge. Straight ahead the edge is
   // where the plan says it is.
   for (const k of plan.cliffs) {
     const { hold } = k, len = hold ? 0 : k.h * 9.5, reach = hold ? 12 : 8; // the higher, the longer it takes to rise: never a ramp
-    edit(k.d - len - reach - 30 * !!hold, k.d + reach, k.u - k.w - 14, k.u + k.w + 14, (d, u) => {
+    yield* edit(k.d - len - reach - 30 * !!hold, k.d + reach, k.u - k.w - 14, k.u + k.w + 14, (d, u) => {
       const v = Math.abs(u - k.u), lat = 1 - smooth(k.w - 5, k.w + 7, v + N.n2(d / 9, u / 9) * 5);
       if (lat <= 0) return 0;
       const ragged = smooth(2, 10, v), edge = k.d + ragged * (N.n2(u / 8, k.d) * 5 + N.n2(u / 2.7, k.d + 9) * 1.4) + (hold ? 3.5 * smooth(5, 13, v) : 0);
@@ -820,19 +828,19 @@ export async function sculpt(plan, region, tick) {
   }
   // Wind lips: a long smooth ramp with an abrupt lee side.
   for (const l of plan.lips) {
-    edit(l.d - l.len - 2, l.d + 3, l.u - l.w - 5, l.u + l.w + 5, (d, u) => {
+    yield* edit(l.d - l.len - 2, l.d + 3, l.u - l.w - 5, l.u + l.w + 5, (d, u) => {
       const v = Math.abs(u - l.u), edge = l.d - v * v * 0.018, s = (d - edge + l.len) / l.len;
       return s <= 0 ? 0 : l.h * (s < 1 ? s * s : Math.max(0, 1 - (d - edge) / 1.3)) * (1 - smooth(l.w * 0.55, l.w, v));
     });
   }
   for (const b of plan.rollers) {
-    edit(b.d - b.len / 2, b.d + b.len / 2, b.u - b.w - 9, b.u + b.w + 9, (d, u) => {
+    yield* edit(b.d - b.len / 2, b.d + b.len / 2, b.u - b.w - 9, b.u + b.w + 9, (d, u) => {
       const s = (d - b.d) / b.len;
       return Math.abs(s) > 0.5 ? 0 : b.h * (0.5 + 0.5 * Math.cos(s * TAU)) * (1 - smooth(b.w - 6, b.w + 8, Math.abs(u - b.u)));
     });
   }
   for (const b of plan.pillows) {
-    edit(b.d - b.r * 1.6, b.d + b.r * 1.6, b.u - b.r * 1.4, b.u + b.r * 1.4, (d, u) => {
+    yield* edit(b.d - b.r * 1.6, b.d + b.r * 1.6, b.u - b.r * 1.4, b.u + b.r * 1.4, (d, u) => {
       const s = (d - b.d) / b.r, t = (u - b.u) / b.r;
       return b.h * (1 - smooth(0.15, 1.05, Math.hypot(s > 0 ? s * 1.25 : s * 0.75, t)));
     });
@@ -847,16 +855,19 @@ export async function sculpt(plan, region, tick) {
     }
   }
 
-  plan.superpipe?.dig(H, MAP_W, X0, D0);
-  const field = new Heightfield(H, MAP_W, MAP_H, X0, -D0, 1), rims = [0, MAP_W - RIM].map((col) => {
-    const S = new Float32Array(RIM * MAP_H);
-    for (let row = 0; row < MAP_H; row++) for (let i = 0; i < RIM; i++) {
-      const o = row * MAP_W + col + i, x = col + i + X0, k = smooth(196, 250, Math.abs(x));
-      S[row * RIM + i] = H[o];
-      if (k > 0) H[o] += (region.at(x, -row - D0) - shoulder(plan, x, row + D0)) * k;
-    }
-    return new Heightfield(S, RIM, MAP_H, X0 + col, -D0, 1);
-  });
+  if (plan.superpipe) yield* plan.superpipe.dig(H, MAP_W, X0, D0);
+  const field = new Heightfield(H, MAP_W, MAP_H, X0, -D0, 1), rims = [];
+  for (const col of [0, MAP_W - RIM]) {
+    const S = new Float32Array(RIM * MAP_H), blend = (row) => {
+      for (let i = 0; i < RIM; i++) {
+        const o = row * MAP_W + col + i, x = col + i + X0, k = smooth(196, 250, Math.abs(x));
+        S[row * RIM + i] = H[o];
+        if (k > 0) H[o] += (region.at(x, -row - D0) - shoulder(plan, x, row + D0)) * k;
+      }
+    };
+    for (let row = 0; row < MAP_H; row++) { blend(row); if ((row & 15) === 15) yield 0.98; }
+    rims.push(new Heightfield(S, RIM, MAP_H, X0 + col, -D0, 1));
+  }
   field.bare = (x, z) => !field.inside(x, z) ? shoulder(plan, x, -z) : Math.abs(x) < 192 ? field.at(x, z) : rims[x < 0 ? 0 : 1].at(x, z);
   return field;
 }

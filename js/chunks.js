@@ -81,6 +81,7 @@ export class Chunks {
     this.mesh = [plate(), lump(), shard()].map(([P, N], i) => new Mesh({ attrs: [{ loc: 0, size: 3, data: new Float32Array(P) }, { loc: 1, size: 3, data: new Float32Array(N) }, ...[2, 3, 4].map((loc, k) => ({ loc, size: 4, buffer: this.buf[i].b, stride: IN * 4, offset: k * 16, div: 1 }))], count: P.length / 3 }));
   }
   reset() { this.n = 0; }
+  shift({ x, y, z }) { for (let i = 0; i < this.n; i++) { this.x[i] += x; this.y[i] += y; this.z[i] += z; } }
   kill(i) { const j = --this.n; if (i !== j) for (let k = 0; k < this.all.length; k++) this.all[k][i] = this.all[k][j]; }
   add(kind, x, y, z, vx, vy, vz, w, h, l, life, wait = 0, wet = 0) {
     let i = this.n; if (i < this.cap) this.n++; else { i = 0; for (let k = 1; k < this.cap; k++) if (this.age[k] / this.life[k] > this.age[i] / this.life[i]) i = k; }

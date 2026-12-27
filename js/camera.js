@@ -37,6 +37,8 @@ export class Chase {
     this.fresh = true; this.pipe = new PipeCam(); this.dip = 0; this.sag = 0; this.sagV = 0; this.lift = this.low = this.fete = this.round = this.roundV = this.idle = this.way = 0;
   }
   setWorld(world) { this.world = world; this.fresh = true; }
+  // Rider and lens are x, y, z metres from where they were, on another mountain perhaps, and nobody is to see it: chain.js.
+  shift(world, { x, y, z }) { const { pos } = this.cam; this.world = world; this.y += y; pos[0] += x; pos[1] += y; pos[2] += z; }
   cycle() { this.mode = (this.mode + 1) % MODES.length; }
   reset() { this.fresh = true; this.trauma = 0; }
 

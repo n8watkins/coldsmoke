@@ -5,7 +5,8 @@
 //   Man-made things are modelled once as prototypes, get baked ambient occlusion, and are merged into one static mesh.
 //   Rocks, chairs and people are instanced.
 import { dressFinals } from './dress.js';
-import { gl, caps, Program, Tex, Mesh, DynBuffer, FRAME_GLSL } from './gl.js';
+import { gl, caps, Program, Tex, Mesh, DynBuffer, FRAME_GLSL, bufferSlowly } from './gl.js';
+import { atOnce, twin, take } from './slices.js';
 import { SHADE_GLSL, SHADOW_FS, shared } from './shading.js';
 import { DEPTH_GLSL } from './post.js';
 import { rng, clamp, lerp, sat, smooth, sign, add, sub, mul, mad, mix3, dot, dist, norm, cross, TAU, DEG } from './math.js';
@@ -500,11 +501,12 @@ class Buf {
   }
   // Sort the objects into chunks of 64 m down the hill, each cut in up to three from side to side. The cuts snake down the hill, so
   // chunks that are drawn together mostly lie together. Returns one index buffer and, for each index list, its chunks.
-  chunks() {
+  *chunks() {
     const index = new Uint32Array(this.ni + this.fn), rows = new Map(); let n = 0;
     for (const o of this.objs) { if (!rows.has(o.key)) rows.set(o.key, []); rows.get(o.key).push(o); }
     const order = [...rows.keys()].sort((p, q) => p - q).map((k, i) => rows.get(k).sort((p, q) => (i & 1 ? -1 : 1) * (p.lo[0] + p.hi[0] - q.lo[0] - q.hi[0])));
-    const lists = [this.idx, this.fi].map((src, k) => {
+    yield;
+    const lists = []; for (const [k, src] of [this.idx, this.fi].entries()) {
       const list = [];
       for (const row of order) {
         const size = (o) => (k ? o.b1 - o.b : o.a1 - o.a), total = row.reduce((t, o) => t + size(o), 0), part = total / clamp(round(total / 4500), 1, 3); let c = null;
@@ -513,10 +515,11 @@ class Buf {
           if (!c || c.count > part * 0.9) list.push((c = { first: n, count: 0, lo: [1e9, 1e9, 1e9], hi: [-1e9, -1e9, -1e9] }));
           index.set(src.subarray(from, from + m), n); n += m; c.count += m; for (let i = 0; i < 3; i++) { c.lo[i] = min(c.lo[i], o.lo[i]); c.hi[i] = max(c.hi[i], o.hi[i]); }
         }
+        yield;
       }
       for (const q of list) { q.x = (q.lo[0] + q.hi[0]) / 2; q.y = (q.lo[1] + q.hi[1]) / 2; q.z = (q.lo[2] + q.hi[2]) / 2; q.r = dist(q.lo, q.hi) / 2 + 0.3; }
-      return list;
-    });
+      lists.push(list);
+    }
     return { index, core: lists[0], fine: lists[1] };
   }
   // Join a grid of vertex indices, nu by nv, stored row after row.
@@ -541,15 +544,16 @@ class SnowBuf extends Buf {
     this.u[q + 32] = kind; this.u[q + 33] = tone; this.u[q + 34] = k2; this.u[q + 35] = k3;
     return i;
   }
-  mesh() {
-    const buffer = gl.createBuffer(), S = 36, c = this.objs.length ? this.chunks() : { index: this.idx.slice(0, this.ni) };
-    gl.bindBuffer(gl.ARRAY_BUFFER, buffer); gl.bufferData(gl.ARRAY_BUFFER, this.f.subarray(0, this.n * 9), gl.STATIC_DRAW);
+  mesh() { return atOnce(this.meshing()); }
+  *meshing() {
+    const S = 36, c = this.objs.length ? yield* this.chunks() : { index: this.idx.slice(0, this.ni) };
+    const buffer = yield* bufferSlowly(gl.ARRAY_BUFFER, this.f.subarray(0, this.n * 9)), ib = yield* bufferSlowly(gl.ELEMENT_ARRAY_BUFFER, c.index);
     const m = new Mesh({
       attrs: [
         { loc: 0, size: 3, buffer, stride: S }, { loc: 1, size: 4, type: gl.BYTE, norm: true, buffer, stride: S, offset: 12 },
         { loc: 2, size: 4, buffer, stride: S, offset: 16 }, { loc: 3, size: 4, type: gl.UNSIGNED_BYTE, buffer, stride: S, offset: 32 },
       ],
-      index: c.index,
+      index: c.index, ib,
     });
     m.buffers.push(buffer); m.ranges = c.core; m.fine = c.fine; m.bytes = this.n * 36 + c.index.byteLength;
     return m;
@@ -710,10 +714,11 @@ class Geo extends Buf {
       { loc: 3, size: 4, type: U, buffer, stride: S, offset: 20 }, { loc: 4, size: 2, buffer, stride: S, offset: 24 }];
   }
   // extra: per-instance attributes.
-  mesh(extra = []) {
-    const buffer = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buffer); gl.bufferData(gl.ARRAY_BUFFER, this.f.subarray(0, this.n * 8), gl.STATIC_DRAW);
-    let c; if (this.objs.length) c = this.chunks(); else { const index = new Uint32Array(this.ni + this.fn); index.set(this.idx.subarray(0, this.ni)); index.set(this.fi.subarray(0, this.fn), this.ni); c = { index }; }
-    const m = new Mesh({ attrs: [...this.attrs(buffer), ...extra], index: c.index }); m.buffers.push(buffer);
+  mesh(extra = []) { return atOnce(this.meshing(extra)); }
+  *meshing(extra = []) {
+    const buffer = yield* bufferSlowly(gl.ARRAY_BUFFER, this.f.subarray(0, this.n * 8));
+    let c; if (this.objs.length) c = yield* this.chunks(); else { const index = new Uint32Array(this.ni + this.fn); index.set(this.idx.subarray(0, this.ni)); index.set(this.fi.subarray(0, this.fn), this.ni); c = { index }; }
+    const ib = yield* bufferSlowly(gl.ELEMENT_ARRAY_BUFFER, c.index), m = new Mesh({ attrs: [...this.attrs(buffer), ...extra], index: c.index, ib }); m.buffers.push(buffer);
     m.core = c.core; m.fine = c.fine; m.nCore = this.ni; m.nAll = this.ni + this.fn; m.bytes = this.n * 32 + c.index.byteLength;
     return m;
   }
@@ -799,10 +804,11 @@ function paintAtlas(low) {
 }
 
 // ==== kickers ========================================================================================
-function buildKickers(world, Q, G) {
+function* buildKickers(world, Q, G) {
   const N = new Noise(world.plan.seed * 17 + 3);
   for (const [i, k] of world.kickers.entries()) {
     G.obj(() => { kicker(G, k, world, N, Q, (i * 37 + 11) % 250); speedMarks(G, k, world); });
+    yield;
   }
 }
 
@@ -906,7 +912,7 @@ function dyeLine(G, T, cx, x0, z0, fx, fz, a0, b0, b1, wide, tone) {
 // ==== the crevasse ===================================================================================
 // One trench mesh: snow apron, overhanging lip, ice wall, floor, and the same back up the other side. It runs just
 // above the snow from 4.6 m out, because the height map underneath starts to tip over before the lip does.
-function buildCrevasse(world, Q) {
+function* buildCrevasse(world, Q) {
   const { gap, seed } = world.plan, G = new SnowBuf(32768), N = new Noise(seed * 71 + 9), T = world.terrainAt;
   const dx = Q.low ? 1.1 : Q.mid ? 0.75 : 0.56, nx = round((gap.u1 - gap.u0 + 0.6) / dx) + 1, walls = Q.low ? 16 : Q.mid ? 24 : 32;
   // Lip profile: metres outside the edge line, metres below the snow. Outside is positive.
@@ -916,6 +922,7 @@ function buildCrevasse(world, Q) {
   const tips = []; // where icicles hang
 
   for (let i = 0; i < nx; i++) {
+    if ((i & 3) === 3) yield;
     const x = gap.x + gap.u0 - 0.3 + (i / (nx - 1)) * (gap.u1 - gap.u0 + 0.6), e = gap.edge(x), depth = e[2], half = (e[1] - e[0]) / 2;
     const open = smooth(0, 3.2, half), live = smooth(0.0, 2.2, depth), D = depth * 0.93;
     for (let side = 0; side < 2; side++) {
@@ -981,7 +988,7 @@ function buildCrevasse(world, Q) {
       list.push({ first, count: G.ni - first, x: P[(i0 + i1 >> 1) * 3], y: yMid, z: zMid, r: hypot(16, 20, (P[i1 * 3] - P[i0 * 3]) / 2) + 2 });
     }
   };
-  span(ranges, 1, id);
+  yield; span(ranges, 1, id); yield;
 
   // Icicles, in clusters along the underside of the lip.
   const rnd = rng(seed * 5 + 77), sides = Q.low ? 3 : 4, ice0 = G.ni;
@@ -1001,8 +1008,8 @@ function buildCrevasse(world, Q) {
   ranges.push({ first: ice0, count: G.ni - ice0, x: gap.x, y: yMid, z: zMid, r: 48 });
   // The coarse copy sits behind the real surface, a metre back in the hollowed walls, or it would shade it in patches.
   const back = id.map((v, i) => { const o = i * 3, q = v * 36 + 12, B = G.b, k = lerp(1, Q.low ? 0.4 : 0.3, abs(B[q + 1]) / 127) / 127, dx = B[q] * k, dy = B[q + 1] * k, dz = B[q + 2] * k; return ((i / nx) | 0) % 2 && ((i / nx) | 0) !== rows - 1 || (i % nx) % 2 && i % nx !== nx - 1 ? -1 : G.v(P[o] - dx, P[o + 1] - dy, P[o + 2] - dz, dx, dy, dz, A[i], U[i * 4], U[i * 4 + 1], U[i * 4 + 2], U[i * 4 + 3], floor(i / nx) === mid ? 2 : 0, floor(i / nx) > mid ? 1 : 0, 0, phase); });
-  span(shadow, 2, back);
-  const m = G.mesh();
+  yield; span(shadow, 2, back); yield;
+  const m = yield* G.meshing();
   m.ranges = ranges; m.shadow = shadow;
   return m;
 }
@@ -1078,12 +1085,13 @@ function bank(S, T, x, z, rad, high, wide, n = 10) {
 }
 
 // ==== rails and logs =================================================================================
-function buildRails(G, S, world, Q) {
+function* buildRails(G, S, world, Q) {
   const T = world.terrainAt, tint = [C.yellow, C.red, C.blue, C.orange]; G.ground = T;
-  world.rails.forEach((R, i) => {
+  for (const [i, R] of world.rails.entries()) {
     const n = R.pts.length / 3, P = Array.from({ length: n }, (_, k) => [R.pts[k * 3], R.pts[k * 3 + 1], R.pts[k * 3 + 2]]);
     S.obj(() => G.obj(() => (R.kind === 'log' ? fallen(G, S, R, P, T, rng(i * 71 + 5), Q) : jib(G, S, R, P, T, tint[i % 4], Q))));
-  });
+    yield;
+  }
   G.ground = 0;
 }
 
@@ -1175,7 +1183,7 @@ function netting(G, T, pts, h, hex) {
     G.pen(M.NET, hex); G.sheet(5, 2, p, { two: true, uv: (u, v) => [u * L, v * h] }); G.pen(M.PAINT, hex, 0.6).thin(0.007); for (const v of [0, 1]) G.tube([0, 0.25, 0.5, 0.75, 1].map((u) => p(u, v)), 0.007, 3, 0);
   });
 }
-function buildPiste(G, S, world, Q) {
+function* buildPiste(G, S, world, Q) {
   const { plan, terrainAt: T, kickers } = world, { marks: m, at, lift, gap } = plan, cx = (d) => at(plan.cx, d), r = rng(plan.seed * 91 + 4), HI = C.orange;
   this_.signs = [];
   // Marker poles down both edges of the groomed run.
@@ -1187,15 +1195,16 @@ function buildPiste(G, S, world, Q) {
       if (i % 4 === 1) { const k = [0, 1, 2, 3][(i >> 2) % 4], R = [PRINT.disc[0] + (k % 2) * 128 + 8, PRINT.disc[1] + (k >> 1) * 128 + 8, 112, 112]; for (const f of [0, 1]) G.at([0, 1.86, 0], f * PI, () => { G.pen(M.PRINT, 0xffffff, 0.4); G.at([0, 0, 0.026], 0, () => { const id = Array.from({ length: 16 }, (_, j) => { const a = (j / 16) * TAU; return G.v(cos(a) * 0.21, sin(a) * 0.21, 0, 0, 0, 1, ...at01(R, 0.5 + cos(a) * 0.5, 0.5 - sin(a) * 0.5)); }); for (let j = 1; j < 15; j++) G.tri(id[0], id[j], id[j + 1]); }); }); }
     }));
   }
+  yield;
   // The big one gets banners.
   const K = kickers.find((k) => k.mega); if (K) for (const s of [-1, 1]) [-1.5, -10.5, -19.5].forEach((a, k) => {
     const b = s * (K.w / 2 + 2.1), x = K.x + K.fx * a - K.fz * b, z = K.z + K.fz * a + K.fx * b, y = T(x, z); S.obj(() => bank(S, T, x, z, () => 0.05, () => 0.2, 0.5, 9)); G.obj(() => feather(G, [PRINT.flagA, PRINT.flagC, PRINT.flagB][k], 7.6 - k * 0.5, 1.5, 0.12, [x, y, z]));
   });
   // Floodlights: where the level asks for them, each looking at `to` or else across the run, or first on one side and then on the other.
-  if (plan.lamps) for (const { d, u, to = { d: d + 3, u: 0 }, h = 11, power = 3.4, hue } of plan.lamps) { const x = cx(d) + u; mast(G, S, T, x, -d, Math.atan2(cx(to.d) + to.u - x, d - to.d), h, 72, power, Q, hue); } // close by, so less bright
+  if (plan.lamps) for (const { d, u, to = { d: d + 3, u: 0 }, h = 11, power = 3.4, hue } of plan.lamps) { const x = cx(d) + u; mast(G, S, T, x, -d, Math.atan2(cx(to.d) + to.u - x, d - to.d), h, 72, power, Q, hue); yield; } // close by, so less bright
   else for (let d = m.park - 8, k = 0; d < m.finish - 90; d += Q.low ? 120 : 82, k++) for (let t = 0; t < 8; t++) {
     const s = k & 1 ? 1 : -1, e = d + t * 4, x = cx(e) + s * (at(plan.W, e) + 1.2), z = -e; if (abs(x - lift.at(e)) < 5 || (gap && e > gap.d0 - 8 && e < gap.d1 + 8)) continue; let ok = true; world.treesNear(x, z, 2.5, () => { ok = false; }); if (!ok) continue;
-    mast(G, S, T, x, z, Math.atan2(-s, -0.12), 11, 72, 5.5, Q); break;
+    mast(G, S, T, x, z, Math.atan2(-s, -0.12), 11, 72, 5.5, Q); yield; break;
   }
   // Signs, wherever the trees leave room for one.
   const free = (x, z) => { let ok = true; world.treesNear(x, z, 3.2, () => { ok = false; }); world.rocksNear(x, z, 4.5, () => { ok = false; }); return ok; };
@@ -1283,14 +1292,14 @@ const LIGHT_FS = FRAME_GLSL + SHADE_GLSL + `
 in vec3 vC; out vec4 oC;
 void main(){ vec2 q=gl_PointCoord-0.5; if (dot(q,q)>0.25) discard; oC=finish(vC*26.0*max(uMood.x*0.5,uMood.y*0.26),1.0); }`;
 // Towns, hamlets and the road between them on the valley floor, as points of light. They belong where someone at the gate can see them.
-function valleyLights(world, G, Q) {
+function* valleyLights(world, G, Q) {
   const { plan, region } = world, f = plan.marks.finish, r = rng(plan.seed * 7 + 3), n = Q.low ? 200 : 480, D = new Float32Array(n * 5), U = new Uint8Array(D.buffer); let k = 0;
   const low = (x, z) => region.at(x, z), flat = (x, z) => hypot(low(x + 40, z) - low(x - 40, z), low(x, z + 40) - low(x, z - 40)) / 80;
   const eyes = [[0, 2], [f * 0.56, 1], [f * 0.84, 1]].map(([d, w]) => { const x = plan.at(plan.cx, d); return [x, world.terrainAt(x, -d) + 2.4, -d, w]; });
   const ground = (x, z) => (z > -f - 300 && abs(x) < 300 ? world.terrainAt(x, z) : low(x, z));
   const seen = (x, z) => { const y = low(x, z) + 9; let s = 0; for (const e of eyes) { let ok = e[3]; for (let i = 1; i < 44 && ok; i++) { const t = (i / 44) ** 1.5; if (ground(lerp(e[0], x, t), lerp(e[2], z, t)) > lerp(e[1], y, t) + 1) ok = 0; } s += ok; } return s; };
-  let c = []; for (let i = 0; i < 800; i++) { const o = r.range(650, 7600), x = r.range(-0.42, 0.42) * (o + f * 0.6), z = -f - o; c.push([low(x, z) + flat(x, z) * 700 + abs(x) * 0.02, x, z]); }
-  c.sort((a, b) => a[0] - b[0]); c.length = 220; for (const q of c) q[0] -= seen(q[1], q[2]) * 70; c.sort((a, b) => a[0] - b[0]);
+  let c = []; for (let i = 0; i < 800; i++) { if ((i & 127) === 127) yield; const o = r.range(650, 7600), x = r.range(-0.42, 0.42) * (o + f * 0.6), z = -f - o; c.push([low(x, z) + flat(x, z) * 700 + abs(x) * 0.02, x, z]); }
+  c.sort((a, b) => a[0] - b[0]); c.length = 220; for (const q of c) { q[0] -= seen(q[1], q[2]) * 70; if (c.indexOf(q) % 8 === 7) yield; } c.sort((a, b) => a[0] - b[0]);
   const homes = []; for (const q of c) { if (homes.length > (Q.low ? 8 : 11)) break; if (homes.every((h) => hypot(h[1] - q[1], h[2] - q[2]) > (homes.length < 4 ? 900 : 480))) homes.push(q); }
   const put = (x, z, s, warm) => { if (k >= n) return; const o = k * 5; D[o] = x; D[o + 1] = low(x, z) + 7; D[o + 2] = z; D[o + 3] = s; const q = o * 4 + 16; U[q] = 255; U[q + 1] = warm ? r.range(168, 205) : 238; U[q + 2] = warm ? r.range(86, 128) : 222; U[q + 3] = r() * 255; k++; };
   homes.forEach((h, i) => {
@@ -1544,7 +1553,7 @@ function rockMesh(B, near, seed) {
   return G;
 }
 // Loose snow drifted against every rock, deepest downwind.
-function rockBanks(S, world, kinds, Q) {
+function* rockBanks(S, world, kinds, Q) {
   const { data, n } = world.rocks, T = world.terrainAt, lee = Math.atan2(0.515, 0.857);
   for (let i = 0; i < n; i++) {
     const [x, y, z, R, yaw, v, sq, snow] = data.subarray(i * 8, i * 8 + 8), B = kinds[v], c = cos(yaw), s = sin(yaw), k = Q.low ? 8 : R > 1.2 ? 18 : R > 0.6 ? 13 : 9; if (Q.low && R < 0.5) continue;
@@ -1552,6 +1561,7 @@ function rockBanks(S, world, kinds, Q) {
     // A drift bridges the notches in the outline.
     const wide = edge.map((_, j) => max(edge[j], (edge[(j + 1) % k] + edge[(j + k - 1) % k]) / 2 - 0.05)), at = (a) => wide[round((a / TAU) * k) % k];
     S.obj(() => S.close(() => bank(S, T, x, z, at, (a) => (0.05 + 0.15 * R) * (0.45 + 0.75 * snow) * (1 + 0.75 * cos(a - lee) + 0.25 * sin(a * 3 + i)), 0.18 + R * 0.28 * (1 + 0.5 * snow), k)));
+    yield;
   }
 }
 
@@ -1582,7 +1592,7 @@ const seen = (planes, x, y, z, r) => { for (let i = 0; i < 6; i++) { const q = p
 const LIFT = { gauge: 2.6, speed: 5, hub: 4.1, sag: 0.012 }; // rope to centreline, m/s, rope height at the stations, sag per metre of span
 
 // Every tower is only as tall as the ground under its spans asks for.
-function liftLine(world) {
+function* liftLine(world) {
   const { lift: L } = world.plan, T = world.terrainAt, g = (d) => T(L.at(d), -d), D = [L.d0 + 5, ...L.towers, L.d1 - 5], G0 = D.map(g), last = D.length - 1;
   const dx = L.at(L.d1) - L.at(L.d0), dz = -(L.d1 - L.d0), l = hypot(dx, dz), dir = [dx / l, 0, dz / l], side = [-dir[2], 0, dir[0]]; // side: right of downhill
   // A station stands on snow packed level, high enough for the chairs to clear the slope on either side.
@@ -1594,6 +1604,7 @@ function liftLine(world) {
     let v = 0, wi = 0, wt = 0;
     for (let i = 0; i < last; i++) for (let k = 1; k < 24; k++) { const t = k / 24, end = min(i + t, last - i - t), q = low[i][k - 1] + (end < 1 ? lerp(3.4, 6.4, end) : 6.4) - span(i, t); if (q > v) { v = q; wi = i; wt = t; } }
     if (v < 0.04) break;
+    if ((it & 7) === 7) yield;
     if (wi > 0) H[wi] += v * 0.5 * (1 - wt) + 0.02; if (wi + 1 < last) H[wi + 1] += v * 0.5 * wt + 0.02;
   }
   const y = (d) => { let i = 0; while (i < last - 1 && d > D[i + 1]) i++; return span(i, clamp((d - D[i]) / (D[i + 1] - D[i]), 0, 1)); };
@@ -1625,7 +1636,7 @@ function chair(near) {
   return G;
 }
 
-function buildLift(G, S, world, line, Q, crowd) {
+function* buildLift(G, S, world, line, Q, crowd) {
   const { lift: L, seed } = world.plan, T = world.terrainAt, g = LIFT.gauge, r = rng(seed * 57 + 1), last = line.D.length - 1; G.ground = T;
   for (let i = 1; i < last; i++) {
     const d = line.D[i], x = L.at(d), z = -d, y = T(x, z), H = line.H[i], slope = Math.atan((line.y(d - 3) - line.y(d + 3)) / 6), n = Q.low ? 8 : 14;
@@ -1657,13 +1668,14 @@ function buildLift(G, S, world, line, Q, crowd) {
       });
       const num = String(i).padStart(2, '0'); for (const s of [0, 1]) G.at([0, 3.15, 0], s * PI, () => G.at([0, 0, -0.44], PI, () => { G.pen(M.PAINT, C.snow, 0.5); G.box(0, 0, 0.0, 0.66, 0.46, 0.03, 0.006); G.pen(M.PRINT, 0xffffff, 0.5); for (let k = 0; k < 2; k++) { const c = +num[k], R0 = [PRINT.digits[0] + (c % 5) * 48, PRINT.digits[1] + (c > 4 ? 64 : 0), 48, 64]; G.sheet(2, 2, (u, v) => [-0.30 + (k + u) * 0.30, (0.5 - v) * 0.40, 0.018], { uv: (u, v) => at01(R0, u, v), flip: -1 }); } }));
     }));
+    yield;
   }
   // The rope, up one side and down the other.
-  for (let i = 0; i < last; i++) for (const s of [-1, 1]) G.obj(() => {
+  for (let i = 0; i < last; i++) for (const s of [-1, 1]) yield G.obj(() => {
     const a = i ? line.D[i] : L.d0 + 1.4, b = i < last - 1 ? line.D[i + 1] : L.d1 - 1.4, k = Q.low ? 6 : 10; G.pen(M.STEEL, 0x565b60, 0.5).thin(0.022);
     G.tube(Array.from({ length: k + 1 }, (_, j) => line.at(lerp(a, b, j / k), s * g, 0)), 0.022, Q.low ? 3 : 5, 0);
   });
-  station(G, S, world, line, L.d0 + 1.4, 1, Q); const ground = station(G, S, world, line, L.d1 - 1.4, -1, Q);
+  station(G, S, world, line, L.d0 + 1.4, 1, Q); yield; const ground = station(G, S, world, line, L.d1 - 1.4, -1, Q);
   // People queueing for the lift.
   const q = line.at(L.d1 - 1.4); for (let k = 0; k < 11; k++) { const s = 1.5 + r.range(-1.3, 1.5), a = 3.4 + k * 0.85 + r.range(-0.3, 0.3), x = q[0] + line.side[0] * s + line.dir[0] * a, z = q[2] + line.side[2] * s + line.dir[2] * a; crowd.push([x, ground(x, z), z, line.yaw + r.range(-0.5, 0.5), r(), r.range(0.9, 1.05), r.range(0, 0.12), 0]); }
   G.ground = 0;
@@ -1898,21 +1910,24 @@ export class Props {
     this.homeF = new Flock(64, 15); this.homeF.meshes = [0, 1, 2].flatMap((lod) => CHALETS.map((o, i) => inst(this.homeF, chalet(o, i + 1, max(lod, this.Q.low ? 1 : 0)))));
   }
 
-  setWorld(world) {
+  setWorld(world) { atOnce(this.raising(world)); }
+  *raising(world) { // in slices: see slices.js
     this.free();
     this.world = world;
-    const { Q } = this, S = new SnowBuf(32768), G = new Geo(131072), crowd = [], line = liftLine(world);
-    buildKickers(world, Q, S);
-    buildRails(G, S, world, Q);
-    buildPiste(G, S, world, Q);
-    buildStart(G, S, world, Q, crowd);
-    buildLift(G, S, world, line, Q, crowd);
-    buildFinish(G, S, world, Q, crowd);
-    if (world.plan.superpipe || world.plan.jumps) dressFinals({ G, S, M, C, PRINT, feather, netting, bank, tent }, world, Q, crowd);
-    this.homes = buildVillage(G, S, world, Q);
-    lampPosts(G, S, world, Q);
-    rockBanks(S, world, this.kinds, Q);
-    this.snow = S.mesh(); this.solid = G.mesh(); this.crevasse = world.plan.gap ? buildCrevasse(world, Q) : null; this.lights = valleyLights(world, G, Q); this.lamps = lampMesh(G.lamps);
+    const { Q } = this, S = new SnowBuf(32768), G = new Geo(131072), crowd = [], line = yield* liftLine(world), { cloud } = world.plan;
+    yield* buildKickers(world, Q, S);
+    yield* buildRails(G, S, world, Q);
+    yield* buildPiste(G, S, world, Q);
+    if (!cloud?.above) buildStart(G, S, world, Q, crowd); // a mountain in the middle of an endless run begins and ends in the cloud (chain.js)
+    yield;
+    yield* buildLift(G, S, world, line, Q, crowd);
+    if (!cloud?.below) buildFinish(G, S, world, Q, crowd);
+    yield;
+    if (world.plan.superpipe || world.plan.jumps) yield* dressFinals({ G, S, M, C, PRINT, feather, netting, bank, tent }, world, Q, crowd);
+    this.homes = buildVillage(G, S, world, Q); yield;
+    if (!cloud?.below) lampPosts(G, S, world, Q);
+    yield* rockBanks(S, world, this.kinds, Q);
+    this.snow = yield* S.meshing(); this.solid = yield* G.meshing(); this.crevasse = world.plan.gap ? yield* buildCrevasse(world, Q) : null; this.lights = yield* valleyLights(world, G, Q); this.lamps = lampMesh(G.lamps);
     world.lights = G.lamps; // the snow in the air wants to know where they hang
     const { gap } = world.plan, half = gap ? (gap.u1 - gap.u0) / 2 + 2 : 1; // no crevasse on this run: put it where no lamp shines
     this.glow = gap ? { uGap: [gap.x, half, -gap.d0, -gap.d1], uRimA: lipHeight(world, 0, half), uRimB: lipHeight(world, 1, half) } : { uGap: [1e6, 1, 0, -1], uRimA: [0, 0, 0], uRimB: [0, 0, 0] };
@@ -1931,10 +1946,12 @@ export class Props {
     if (this.view !== view && !view.clouds.includes(this)) view.clouds.unshift(this); // for the light of the lamps, which goes under the spray
     this.view = view; this.tex = view.tex; this.stats.calls = 0; this.stats.tris = 0;
     if (!this.world) return;
-    const t = view.terrain;
-    if (t.courseH && this.softened !== t.courseH) { if (this.world.plan.gap) softenShoulder(t, this.world); this.softened = t.courseH; }
+    this.soften(view.terrain);
     this.ride(view.time);
   }
+
+  // The map of the snow must know of the crevasse.
+  soften(t) { if (t.courseH && this.softened !== t.courseH) { if (this.world.plan.gap) softenShoulder(t, this.world); this.softened = t.courseH; } }
 
   // Move the chairs along, and whoever sits on them.
   ride(time) {
@@ -2017,4 +2034,6 @@ export class Props {
   }
 
   free() { for (const k of ['snow', 'solid', 'crevasse', 'lights', 'lamps']) { freeMesh(this[k]); this[k] = null; } }
+  twin() { return twin(this, { snow: null, solid: null, crevasse: null, lights: null, lamps: null }); }
+  take(second) { take(this, second); }
 }

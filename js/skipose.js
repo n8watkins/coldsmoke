@@ -160,6 +160,7 @@ export class SkiPose extends Pose {
     super.snap(R); this.plant.t = 9; this.turned = 0; this.w.over = 0;
     for (const f of this.feel) f.fill(0); for (const p of this.poles) p.now = null; this.left = null;
   }
+  shift(by) { super.shift(by); this.left = null; } // whoever goes that far takes both poles along
   balance(R, dt) {
     const a = this.w.air, still = R.mode === 'ready' || R.mode === 'finish', n = R.n || Y;
     this.level = damp(this.level, R.mode === 'grind' ? 1 : still ? 0.85 : R.rest ? 0.92 : 0.38, 7, dt);

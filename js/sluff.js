@@ -10,6 +10,7 @@ export class Sluff {
     this.all = Object.values(this).filter((a) => a instanceof Float32Array); this.saved = 0; this.load = 0; this.pan = 0; this.nn = [0, 1, 0]; this.pick = 0; // load: how much is on the move near the rider, 0 to 1, for the ears
   }
   reset() { this.n = 0; this.saved = 0; this.load = 0; }
+  shift({ x, y, z }) { for (let i = 0; i < this.n; i++) { this.x[i] += x; this.y[i] += y; this.z[i] += z; } }
   kill(i) { const j = --this.n; if (i !== j) for (let k = 0; k < this.all.length; k++) this.all[k][i] = this.all[k][j]; }
   // Snow cut loose at a place, pushed off toward (ox, oz). It gathers until there is enough for a parcel to break away.
   cut(x, y, z, vx, vz, ox, oz, amount) {

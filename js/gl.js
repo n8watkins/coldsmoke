@@ -181,6 +181,16 @@ export class Tex {
     gl.bindTexture(T, null);
   }
   mipmap() { gl.bindTexture(this.target, this.t); gl.generateMipmap(this.target); gl.bindTexture(this.target, null); }
+  // The same picture, handed over a few rows at a time, for work in slices (slices.js).
+  static *slowly({ data, mips, ...o }, rows = 128) {
+    const tex = new Tex(o), T = tex.target, n = data.length / (o.w * o.h);
+    for (let y = 0; y < o.h; y += rows) {
+      gl.bindTexture(T, tex.t); gl.texSubImage2D(T, 0, 0, y, o.w, Math.min(rows, o.h - y), o.fmt, o.type, data, y * o.w * n); gl.bindTexture(T, null);
+      yield;
+    }
+    if (mips) { tex.mipmap(); tex.o.mips = true; gl.bindTexture(T, tex.t); gl.texParameteri(T, gl.TEXTURE_MIN_FILTER, tex.o.filter === gl.LINEAR ? gl.LINEAR_MIPMAP_LINEAR : gl.NEAREST_MIPMAP_NEAREST); gl.bindTexture(T, null); yield; }
+    return tex;
+  }
   free() { if (this.t) gl.deleteTexture(this.t); this.t = null; }
 }
 export const fmtHDR = () => (caps.hdr ? { ifmt: gl.RGBA16F, fmt: gl.RGBA, type: gl.HALF_FLOAT } : { ifmt: gl.RGBA8, fmt: gl.RGBA, type: gl.UNSIGNED_BYTE });
@@ -244,8 +254,18 @@ export class MSTarget {
 
 // ---- geometry -----------------------------------------------------------------
 // attrs: [{ loc, size, type?, norm?, int?, stride?, offset?, div?, data | buffer }]
+// A buffer filled a megabyte at a time, for work in slices (slices.js).
+export function* bufferSlowly(target, data) {
+  const b = gl.createBuffer(), one = data.BYTES_PER_ELEMENT, step = (1 << 20) / one;
+  for (let i = 0; i === 0 || i < data.length; i += step) {
+    gl.bindVertexArray(null); gl.bindBuffer(target, b); if (!i) gl.bufferData(target, data.byteLength, gl.STATIC_DRAW); // an index buffer belongs to whichever array object is bound
+    gl.bufferSubData(target, i * one, data, i, Math.min(step, data.length - i));
+    yield;
+  }
+  return b;
+}
 export class Mesh {
-  constructor({ attrs, index = null, count = 0, mode = null }) {
+  constructor({ attrs, index = null, count = 0, mode = null, ib = null }) { // ib: the index, if a buffer has it already
     this.vao = gl.createVertexArray();
     gl.bindVertexArray(this.vao);
     this.buffers = [];
@@ -265,9 +285,9 @@ export class Mesh {
     this.mode = mode ?? gl.TRIANGLES;
     this.count = count;
     if (index) {
-      this.ib = gl.createBuffer();
+      this.ib = ib || gl.createBuffer();
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.ib);
-      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, index, gl.STATIC_DRAW);
+      if (!ib) gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, index, gl.STATIC_DRAW);
       this.count = index.length;
       this.itype = index instanceof Uint32Array ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT;
     }
@@ -303,11 +323,9 @@ export function fullscreen() {
   gl.drawArrays(gl.TRIANGLES, 0, 3);
 }
 // The same in eight strips, so that a slow GPU never works on one draw for long enough to trip its watchdog.
-export function inStrips(rt) {
-  gl.enable(gl.SCISSOR_TEST);
-  for (let i = 0; i < 8; i++) { gl.scissor(0, (rt.h / 8) * i, rt.w, rt.h / 8); fullscreen(); gl.flush(); }
-  gl.disable(gl.SCISSOR_TEST);
-}
+export function inStrips(rt) { for (let i = 0; i < 8; i++) { strip(rt, i, 8); gl.flush(); } }
+// One of them, of n.
+export function strip(rt, i, n) { gl.enable(gl.SCISSOR_TEST); gl.scissor(0, (rt.h / n) * i, rt.w, rt.h / n); fullscreen(); gl.disable(gl.SCISSOR_TEST); }
 
 // ---- per-frame uniform block ------------------------------------------------------
 export const FRAME_GLSL = `

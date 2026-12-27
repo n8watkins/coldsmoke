@@ -219,6 +219,14 @@ export class Pose {
     this.pp = R.pos.slice();
   }
 
+  // The rider is x, y, z metres from where they were, see chain.js, and none of it was motion.
+  shift({ x, y, z }) {
+    const by = (p) => { if (p) { p[0] += x; p[1] += y; p[2] += z; } };
+    by(this.pp); this.doll?.p.forEach(by);
+    for (const was of new Set([this.last, this.before])) if (was) { was.p.forEach(by); by(was.board); by(was.at); }
+    for (const k in this.points) by(this.points[k].pos || this.points[k]);
+  }
+
   // Forget all motion: first frame, respawn, teleport.
   snap(R) {
     this.fresh = false; this.str = null; this.pq = R.q.slice(); this.pv = R.vel.slice(); this.pp = R.pos.slice();

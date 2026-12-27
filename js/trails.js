@@ -122,6 +122,17 @@ export class Trails {
     this.flush();
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
+  // Rider and snow are x, y, z metres from where they were, see chain.js, and the tracks come along. In whole texels: nobody sees the rest.
+  shift({ x, z }) {
+    const { lo, texel, rt } = this, mx = Math.round(x / texel), mz = Math.round(z / texel), wrap = (m) => ((m % N) + N) % N, i = wrap(mx), k = wrap(mz);
+    for (const s of [this.a, this.b]) { s[0] += x; s[1] += z; }
+    lo[0] += mx; lo[1] += mz; if (!i && !k) return; // the picture repeats, so this is where it was
+    const to = this.spare ||= new Target(N, N, { color: [{ ...fmtLDR(), wrap: gl.REPEAT }] });
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, rt.fb); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, to.fb);
+    for (const [a0, a1, a] of [[0, N - i, i], [N - i, N, i - N]]) for (const [b0, b1, b] of [[0, N - k, k], [N - k, N, k - N]]) if (a1 > a0 && b1 > b0) gl.blitFramebuffer(a0, b0, a1, b1, a0 + a, b0 + b, a1 + a, b1 + b, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
+    this.rt = to; this.spare = rt; this.out.tex = to.tex;
+  }
   // Somebody else's track, who: what is remembered of it (see `path`). Snow is only kept for the window round the player, so what they cut
   // further down the hill waits in a queue until the window comes to it.
   path() { return { q: new Float32Array(QUEUE * 16), at: 0, n: 0, x: 1e9, z: 0, s: 0, air: 0, v: [0, 0, 0], last: new Float64Array(13), open: false }; }

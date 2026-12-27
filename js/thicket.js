@@ -1,10 +1,11 @@
 // Woods in which the trees are the game: no gates, no lane, every trunk where it was meant to stand.
 //
 // A part says how far apart the trees are (`stand`, metres) and puts down the ones that matter: rows that ask for left and right,
-// two giants to aim between, an alley, trunks a storm has laid down. grow() fills in the rest, never closer together than it was
+// two giants to aim between, an alley, trunks a storm has laid down. growing() fills in the rest, never closer together than it was
 // told, and wayThrough() finds a line down that touches nothing. That line is the easy one of the run: who falls gets up on it.
-// Everybody else finds their own.
+// Everybody else finds their own. Both are done in slices, see slices.js.
 import { rng, lerp, smooth, clamp, sat, TAU } from './math.js';
+import { atOnce } from './slices.js';
 
 const HAND = 2.5;   // a `stand` under this is none: there the old grid plants (world.js)
 export const KIND = { TALL: 0, LADEN: 1, FIR: 2, SAPLING: 3, SNAG: 4 }; // as TREE in world.js
@@ -162,7 +163,7 @@ function hash(cell) {
 }
 
 // Fills plan.wood.trees: what the parts put down, then others wherever there is room for one, then small ones to brush through.
-export function grow(plan) {
+function* growing(plan) {
   const { wood, stand, W, at, lips, rails, signs, boulders } = plan, r = rng(plan.seed * 613 + 17), near = hash(6), { trees, bare } = wood;
   const [d0, d1] = span(plan);
   const taken = (d, u, more = 0) => bare.some((b) => ((d - b.d) / (b.along + more)) ** 2 + ((u - b.u) / (b.across + more)) ** 2 < 1)
@@ -174,6 +175,7 @@ export function grow(plan) {
 
   const most = W.reduce((m, w, i) => (stand[i] > HAND ? Math.max(m, w) : m), 0), wide = most + 7, tries = Math.round((d1 - d0) * wide * 2 * 0.5);
   for (let i = 0; i < tries; i++) {
+    if ((i & 255) === 255) yield;
     const d = r.range(d0, d1), u = r.range(-wide, wide), gap = at(stand, d);
     if (gap < HAND || Math.abs(u) > at(W, d) + 7 || taken(d, u) || near.some(d, u, gap, (o) => Math.hypot(o.d - d, o.u - u) < gap)) continue;
     // Old ones for the most part, their bare trunks easy to see between. Where they stand further apart they are bigger.
@@ -184,8 +186,9 @@ export function grow(plan) {
   }
   // Nobody gets killed by what they could not see: whatever has another trunk close below it is tall and bare at the foot.
   const hides = (t, more = 0) => near.some(t.d, t.u, 17, (o) => o.d > t.d + 2 && o.d < t.d + 17 && Math.abs(o.u - t.u) < 2.2 + more && o.v !== KIND.SAPLING);
-  for (const t of trees) if ((t.v === KIND.LADEN || t.v === KIND.FIR) && hides(t)) { t.v = KIND.TALL; t.h = r.range(14, 19); }
+  for (let i = 0; i < trees.length; i++) { const t = trees[i]; if ((t.v === KIND.LADEN || t.v === KIND.FIR) && hides(t)) { t.v = KIND.TALL; t.h = r.range(14, 19); } if ((i & 127) === 127) yield; }
   for (let i = 0, n = (d1 - d0) * wide * 2 / 90; i < n; i++) {
+    if ((i & 63) === 63) yield;
     const d = r.range(d0, d1), u = r.range(-wide, wide), h = r.range(2, 3.6);
     if (at(stand, d) < HAND || taken(d, u, -1.5) || near.some(d, u, 2, (o) => Math.hypot(o.d - d, o.u - u) < 1.5) || hides({ d, u }, -0.8)) continue;
     trees.push({ d, u, v: KIND.SAPLING, h });
@@ -205,7 +208,8 @@ function span({ stand }) {
 const STEP = 3, CELL = 0.4, MOST = 5, KS = MOST * 2 + 1, WISH = 3.4;
 
 // The line with the most room beside it, as metres right of the middle for every metre of the run. Another seed likes other trees.
-export function wayThrough(plan, { seed = 0, via = plan.wood.via } = {}) {
+export const wayThrough = (plan, options) => atOnce(finding(plan, options));
+function* finding(plan, { seed = 0, via = plan.wood.via } = {}) {
   const { wood: { trees, d0, d1, W: most }, boulders, signs, W, at } = plan, from = Math.min(d0, 0), rows = Math.ceil((d1 + 20 - from) / STEP) + 1;
   const wide = Math.ceil((most + 2) / CELL), cols = wide * 2 + 1;
   const toll = new Float32Array(rows * cols), r = rng(seed * 97 + 3);
@@ -221,7 +225,7 @@ export function wayThrough(plan, { seed = 0, via = plan.wood.via } = {}) {
       }
     }
   };
-  for (const t of trees) if (t.v !== KIND.SAPLING && t.d > from - 5) pass(t.d, t.u, 0.35 + 0.018 * t.h);
+  for (let i = 0; i < trees.length; i++) { const t = trees[i]; if (t.v !== KIND.SAPLING && t.d > from - 5) pass(t.d, t.u, 0.35 + 0.018 * t.h); if ((i & 63) === 63) yield; }
   for (const b of boulders) if (b.d > from && b.d < d1 + 25) pass(b.d, b.u, b.r + 0.4);
   for (const s of signs) if (s.w || s.kind === 'fork') for (const m of [-0.5, 0.5]) pass(s.d, s.u + m * (s.w || 0), 0.8);
   // Everybody has their own taste.
@@ -229,6 +233,7 @@ export function wayThrough(plan, { seed = 0, via = plan.wood.via } = {}) {
   for (let i = 0; i < rows; i++) {
     const w = at(W, from + i * STEP) - 5;
     for (let j = 0; j < cols; j++) { const u = Math.abs(j - wide) * CELL; toll[i * cols + j] += 0.004 * u + (u > w ? (u - w) ** 2 * 0.5 : 0); }
+    if ((i & 63) === 63) yield;
   }
   for (const [d, u] of via) { const i = Math.round((d - from) / STEP); if (i > 0 && i < rows) for (let j = 0; j < cols; j++) toll[i * cols + j] += Math.min(((j - wide) * CELL - u) ** 2 * 3, 400); }
 
@@ -236,7 +241,7 @@ export function wayThrough(plan, { seed = 0, via = plan.wood.via } = {}) {
   let was = new Float32Array(cols * KS).fill(1e9), now = new Float32Array(cols * KS);
   const back = new Int8Array(rows * cols * KS);
   was[wide * KS + MOST] = 0;
-  for (let i = 1; i < rows; i++) {
+  const row = (i) => {
     now.fill(1e9);
     for (let j = 0; j < cols; j++) for (let k = 0; k < KS; k++) {
       const q = was[j * KS + k];
@@ -249,7 +254,8 @@ export function wayThrough(plan, { seed = 0, via = plan.wood.via } = {}) {
       }
     }
     [was, now] = [now, was];
-  }
+  };
+  for (let i = 1; i < rows; i++) { row(i); if ((i & 7) === 7) yield; }
   let best = 0;
   for (let o = 0; o < was.length; o++) if (was[o] < was[best]) best = o;
   const u = new Float32Array(rows), m = new Float32Array(rows);
@@ -266,9 +272,9 @@ export function wayThrough(plan, { seed = 0, via = plan.wood.via } = {}) {
 }
 
 // Grow the wood and lead the easy line through it.
-export function plantWood(plan) {
-  grow(plan);
-  const way = wayThrough(plan), { flow } = plan;
+export function* woodland(plan) {
+  yield* growing(plan);
+  const way = yield* finding(plan), { flow } = plan;
   for (let i = 0; i < flow.length; i++) {
     const d = i - 128;
     if (d < way.from || d > way.to + 60) continue;

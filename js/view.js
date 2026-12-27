@@ -41,6 +41,8 @@ export class View {
     this.terrain.setWorld(plan, field, region);
     this.terrain.setSun(this.light.sun, trees);
   }
+  // Lens and world are x, y, z metres from where they were, see chain.js: as if the last picture had been taken here, or this one would be a blur.
+  shift({ x, y, z }) { const m = this.vp; for (let i = 0; i < 4; i++) m[12 + i] -= m[i] * x + m[4 + i] * y + m[8 + i] * z; }
   resize(outW, outH, scale) { this.outW = outW; this.outH = outH; this.post.resize(outW * scale, outH * scale); }
 
   // cam: { pos, target | dir, up, fov (vertical, radians) }

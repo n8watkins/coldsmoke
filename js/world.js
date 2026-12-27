@@ -9,6 +9,7 @@
 //   groomer                 { x, y, z, yaw } or null
 //   movers                  who else is out here, see ARCHITECTURE.md: { kind, x, y, z, r, tall, vx, vz, throws, hit? }, kept up to date by whoever moves them
 import { planted } from './thicket.js';
+import { withBreaks } from './slices.js';
 import { rng, clamp, lerp, sat, smooth, DEG, TAU } from './math.js';
 import { Noise } from './noise.js';
 import { D0, MAP_H } from './course.js';
@@ -22,7 +23,8 @@ const MAP_EDGE = 253;       // the 1 m map ends here, the regional mountain carr
 const TREES_MIN = 31500, TREES_MAX = 41500;
 
 // coarse is the region at the one resolution every graphics setting has, for the forest beyond the map to be planted by.
-export async function buildWorld(plan, field, region, tick = async () => {}, coarse = region) {
+export const buildWorld = (plan, field, region, tick = async () => {}, coarse = region) => withBreaks(building(plan, field, region, coarse), tick);
+export function* building(plan, field, region, coarse = region) { // in slices: see slices.js
   const at = plan.at;
   const lineX = (d) => at(plan.cx, d) + at(plan.flow, d); // the flow line, in world x
 
@@ -36,7 +38,7 @@ export async function buildWorld(plan, field, region, tick = async () => {}, coa
   };
 
   // --- Kickers ----------------------------------------------------------------------------------
-  const kickers = plan.kickers.map((k) => makeKicker(k, plan, terrainAt));
+  const kickers = []; for (const k of plan.kickers) { kickers.push(makeKicker(k, plan, terrainAt)); yield 0.02; }
   const deckRow = new Uint8Array(MAP_H); // rows any deck touches, so most height queries skip the test
   for (const k of kickers) {
     for (let d = Math.floor(-k.z - k.len - 3); d <= -k.z + 3; d++) if (d - D0 >= 0 && d - D0 < MAP_H) deckRow[d - D0] = 1;
@@ -74,10 +76,11 @@ export async function buildWorld(plan, field, region, tick = async () => {}, coa
   }
 
   // --- Rails and logs ---------------------------------------------------------------------------
-  const rails = plan.rails.map((r, i) => makeRail(r, plan, terrainAt, rng(plan.seed * 131 + i * 17 + 7)));
-  const gates = standGates(plan, terrainAt, lineX), signs = standSigns(plan, terrainAt);
+  const rails = []; for (const [i, r] of plan.rails.entries()) { rails.push(makeRail(r, plan, terrainAt, rng(plan.seed * 131 + i * 17 + 7))); yield 0.05; }
+  const gates = standGates(plan, terrainAt, lineX); yield 0.07;
+  const signs = standSigns(plan, terrainAt); yield 0.09;
   const groomer = parkGroomer(plan, terrainAt, [[kickers, 24], [gates, 12], [signs.filter((s) => s.kind !== 'flag'), 26]]);
-  await tick(0.1);
+  yield 0.1;
 
   // --- Keep-clear map ---------------------------------------------------------------------------
   // For every metre of the run, how far either side of a centre must stay open.
@@ -120,8 +123,8 @@ export async function buildWorld(plan, field, region, tick = async () => {}, coa
   const bare = (x, z) => (Math.abs(x) >= 192 && field.bare ? field.bare(x, z) : terrainAt(x, z)), steepOf = (h) => (x, z, e) => Math.hypot(h(x + e, z) - h(x - e, z), h(x, z + e) - h(x, z - e)) / (2 * e);
   const steepness = steepOf(bare);
 
-  const trees = await plantTrees({ plan, terrainAt, bare, far: coarse, steepOf, steepness, blocked, reserved, lineX, tick });
-  const rocks = scatterRocks({ plan, terrainAt, steepness, blocked, lineX });
+  const trees = yield* planting({ plan, terrainAt, bare, far: coarse, steepOf, steepness, blocked, reserved, lineX });
+  const rocks = yield* scatterRocks({ plan, terrainAt, steepness, blocked, lineX });
   const posts = new Float32Array([
     ...lift.towers.flatMap((d) => [lift.at(d), terrainAt(lift.at(d), -d), -d, 0.55]),
     ...village.flatMap((v) => [v.x, terrainAt(v.x, -v.d), -v.d, 0.55 * Math.max(v.w, v.l)]),
@@ -129,13 +132,14 @@ export async function buildWorld(plan, field, region, tick = async () => {}, coa
     ...lamps.flatMap((l) => { const x = at(plan.cx, l.d) + l.u; return [x, terrainAt(x, -l.d), -l.d, 0.2]; }), // padded: they shove, they do not kill
     ...(groomer ? [-2.3, 0, 2.3].flatMap((k) => [groomer.x + Math.sin(groomer.yaw) * k, groomer.y, groomer.z + Math.cos(groomer.yaw) * k, 2.1]) : []),
   ]);
-  await tick(1);
+  yield 0.96;
+  const treesNear = yield* near(trees), rocksNear = yield* near(rocks);
 
   return {
     plan, field, region,
     heightAt, terrainAt, normalAt, deckAt, lineX,
     kickers, rails, gates, signs, groomer, trees, rocks, posts, movers: [],
-    treesNear: near(trees), rocksNear: near(rocks),
+    treesNear, rocksNear,
   };
 }
 
@@ -288,7 +292,7 @@ function makeRail(r, plan, terrainAt, rand) {
 
 // --- Trees ---------------------------------------------------------------------------------------
 // x, y, z, height, yaw, variant, tint 0..1, lean (radians off vertical, toward yaw)
-async function plantTrees({ plan, terrainAt, bare, far, steepOf, steepness, blocked, reserved, lineX, tick }) {
+function* planting({ plan, terrainAt, bare, far, steepOf, steepness, blocked, reserved, lineX }) {
   const { at, treeline } = plan; // nothing grows much above that
   const N = new Noise(plan.seed * 53 + 29);
   let r = rng(plan.seed * 101 + 3);
@@ -323,8 +327,10 @@ async function plantTrees({ plan, terrainAt, bare, far, steepOf, steepness, bloc
   const giants = plan.giants.map(({ d, u, h }) => ({ x: at(plan.cx, d) + u, d, h })).filter((g) => !blocked(g.x, g.d, 0.6));
   for (const { x, d, h } of giants) put(x, terrainAt(x, -d), -d, h, TREE.TALL, Math.min(steepness(x, -d, 1.5), 1));
   // Where the trees are the game every one of them stands where it was put (thicket.js), and the wild ones begin at the edge of the run.
-  const hand = (plan.wood?.trees || []).map(({ d, u, h, v }) => ({ x: at(plan.cx, d) + u, d, h, v })).filter((t) => !blocked(t.x, t.d, 0.6)), rowsOf = new Map();
-  for (const t of hand) {
+  const rowsOf = new Map();
+  for (const [i, w] of (plan.wood?.trees || []).entries()) {
+    if ((i & 31) === 31) yield 0.1;
+    const t = { ...w, x: at(plan.cx, w.d) + w.u }; if (blocked(t.x, t.d, 0.6)) continue;
     const s = Math.min(steepness(t.x, -t.d, 1.5), 1);
     put(t.x, terrainAt(t.x, -t.d), -t.d, t.h, t.v, s);
     for (let i = Math.floor((t.d - 3.4) / 8); i <= Math.floor((t.d + 3.4) / 8); i++) if (t.v !== TREE.SAPLING) rowsOf.has(i) ? rowsOf.get(i).push(t) : rowsOf.set(i, [t]);
@@ -357,7 +363,7 @@ async function plantTrees({ plan, terrainAt, bare, far, steepOf, steepness, bloc
       if (s > 1.15) continue;
       plant(x, z, bare(x, z), open, Math.min(s, 1), old);
     }
-    if ((++rows & 127) === 0) await tick(0.1 + 0.6 * d / 3955);
+    if ((++rows & 1) === 0) yield 0.1 + 0.6 * d / 3955;
   }
 
   // The flanks, sampled from the regional mountain. Spacing adapts to how much of it is below the treeline,
@@ -373,27 +379,27 @@ async function plantTrees({ plan, terrainAt, bare, far, steepOf, steepness, bloc
   const probe = 30;
   for (let z = 120; z > -4000; z -= probe) {
     for (let x = MAP_EDGE + probe / 2; x < SPAN_X; x += probe) area += (flankDensity(x, z) + flankDensity(-x, z)) * probe * probe;
+    yield 0.72;
   }
-  await tick(0.75);
   const want = clamp(37000 - n, TREES_MIN - n + 1200, TREES_MAX - n - 600);
   // Two graphics cards do not agree on the last digits of the region. So the spacing comes in steps and every place throws its own dice:
   // where they differ over one tree, all the others stay where they are.
   const cell = Math.max(9, Math.ceil(Math.sqrt(area * 0.86 / Math.max(want, 1)) * 5) / 5);
-  for (let z = 120; z > -4000; z -= cell) for (let gx = MAP_EDGE + cell / 2; gx < SPAN_X; gx += cell) for (let sd = -1; sd <= 1; sd += 2) {
+  const row = (z) => { for (let gx = MAP_EDGE + cell / 2; gx < SPAN_X; gx += cell) for (let sd = -1; sd <= 1; sd += 2) {
     r = rng(Math.imul(Math.round(gx * 10), 73856093) ^ Math.imul(Math.round(z * 10), 19349663) ^ (plan.seed * 101 + sd));
     const x = sd * gx + r.range(-0.42, 0.42) * cell, zz = z + r.range(-0.42, 0.42) * cell;
     if (Math.abs(x) < MAP_EDGE) continue;
     const p = flankDensity(x, zz);
     if (p <= 0 || r() > p * sat(0.86 + N.fbm(x / 60, zz / 60, 2) * 1.1) || reserved(x, -zz)) continue;
     plant(x, zz, farAt(x, zz), 0, 0.5);
-  }
-  await tick(0.9);
+  } };
+  for (let z = 120, i = 0; z > -4000; z -= cell) { row(z); if ((++i & 1) === 0) yield 0.75 + 0.15 * (120 - z) / 4120; }
   return { n, data: data.slice(0, n * 8) };
 }
 
 // --- Rocks ---------------------------------------------------------------------------------------
 // x, y (centre), z, radius, yaw, variant 0..3, squash (height over width), snow 0..1
-function scatterRocks({ plan, terrainAt, steepness, blocked, lineX }) {
+function* scatterRocks({ plan, terrainAt, steepness, blocked, lineX }) {
   const { at } = plan, r = rng(plan.seed * 211 + 9), list = [];
   const put = (x, d, rad, squash = r.range(0.55, 0.95)) => {
     list.push(x, terrainAt(x, -d) + rad * squash * r.range(0.1, 0.35), -d, rad, r() * TAU, r.int(0, 3), squash, sat(r.range(0.15, 1.05)));
@@ -409,6 +415,7 @@ function scatterRocks({ plan, terrainAt, steepness, blocked, lineX }) {
     return true;
   };
   for (const s of plan.scree) for (let i = 0; i < s.n; i++) {
+    if ((i & 15) === 15) yield 0.93;
     // One big one, with smaller ones broken off around it.
     const d = r.range(s.d0, s.d1), side = r.sign(), big = r.range(...s.big);
     const x = at(plan.cx, d) + side * (r.range(s.u0, s.u1) + (s.wall ? at(plan.W, d) : 0));
@@ -423,15 +430,16 @@ function scatterRocks({ plan, terrainAt, steepness, blocked, lineX }) {
 
 // --- Spatial hash --------------------------------------------------------------------------------
 // Re-orders set.data by 8 m cell so a query walks a couple of short runs of memory, then answers without allocating.
-function near(set) {
+function* near(set) {
   const S = 8, x0 = -SPAN_X - 40, z0 = 160, W = Math.ceil((SPAN_X + 40) * 2 / S), H = Math.ceil((z0 + 4060) / S);
   const { n, data } = set;
   const start = new Int32Array(W * H + 1), cell = new Int32Array(n);
   const cx = (x) => clamp(Math.floor((x - x0) / S), 0, W - 1), cz = (z) => clamp(Math.floor((z0 - z) / S), 0, H - 1);
-  for (let i = 0; i < n; i++) { cell[i] = cz(data[i * 8 + 2]) * W + cx(data[i * 8]); start[cell[i] + 1]++; }
+  for (let i = 0; i < n; i++) { cell[i] = cz(data[i * 8 + 2]) * W + cx(data[i * 8]); start[cell[i] + 1]++; if ((i & 8191) === 8191) yield 0.97; }
   for (let i = 0; i < W * H; i++) start[i + 1] += start[i];
+  yield 0.98;
   const fill = start.slice(0, W * H), sorted = new Float32Array(n * 8);
-  for (let i = 0; i < n; i++) { const o = fill[cell[i]]++ * 8; for (let k = 0; k < 8; k++) sorted[o + k] = data[i * 8 + k]; }
+  for (let i = 0; i < n; i++) { const o = fill[cell[i]]++ * 8; for (let k = 0; k < 8; k++) sorted[o + k] = data[i * 8 + k]; if ((i & 8191) === 8191) yield 0.99; }
   data.set(sorted);
   return (x, z, r, cb) => {
     const a0 = cx(x - r), a1 = cx(x + r), b0 = cz(z + r), b1 = cz(z - r), rr = r * r;

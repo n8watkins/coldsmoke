@@ -45,6 +45,7 @@ for (const k in AIRS) AIRS[k] = { ...CALM, ...AIRS[k] };
 // Zone: what lies there untouched, what the groomer has been over, what is in the air.
 export const WHERE = {
   'Bunny slope': ['smoke', 'piste', 'open'],
+  'The cloud': ['smoke', 'piste', 'open'],
   'Summit bowl': ['slab', 'crust', 'driven'],
   'The gully': ['smoke', 'crust', 'gusty'],
   'Boulder field': ['crust', 'crust', 'gusty'],

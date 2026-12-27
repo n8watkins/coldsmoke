@@ -8,6 +8,7 @@ import { sat, clamp, smooth } from './math.js';
 import { Ground, Snow, falling, glitter } from './snows.js';
 import { Chunks, TINT_GLSL } from './chunks.js';
 import { Sluff } from './sluff.js';
+import { atOnce } from './slices.js';
 
 // ---- Billow atlas ---------------------------------------------------------------------------------
 // Eight little clouds are grown as 3D densities and flattened into sprites that remember how much light reaches
@@ -453,6 +454,16 @@ export class Particles {
   bake(tex) { this.tex = tex; this.billows.bake(); }
   reset() { this.chunks.reset(); this.sluff.reset(); this.K.fresh = true; this.wave = this.dazzle = 0; this.shook.fill(-1); this.P.n = this.G.n = 0; this.started = false; this.stream = this.tumble = this.plough = 0; this.evn = 0; }
 
+  // Rider and snow are x, y, z metres from where they were, on another mountain perhaps, and whatever is in the air comes along: chain.js.
+  shift(world, by) {
+    const { P, G: { g, n }, lp, lastCam } = this, { x, y, z } = by;
+    for (let i = 0; i < P.n; i++) { P.x[i] += x; P.y[i] += y; P.z[i] += z; P.gy[i] += y; }
+    for (let o = 0; o < n * 8; o += 8) { g[o] += x; g[o + 1] += y; g[o + 2] += z; }
+    for (const a of [lp, lastCam]) { a[0] += x; a[1] += y; a[2] += z; }
+    this.chunks.shift(by); this.sluff.shift(by); this.shook.fill(-1);
+    if (world !== this.of) { this.world = this.of = world; this.ground = new Ground(world.plan); }
+  }
+
   connect(bus) {
     const q = (type, f) => (e) => { if (this.evn < 8) { const o = this.evn++ * 6; this.ev[o] = type; f(e, o); } };
     const E = this.ev, off = [
@@ -771,12 +782,14 @@ export class Particles {
     }
   }
   // Where snow flies off the skyline: the great summits all round, and the crests that wall in the top of the run.
-  survey(world, view) {
-    this.mapped = world; this.flagN = 0; const B = this.flags, reg = view.terrain && view.terrain.region, keep = this.q.rate < 0.5 ? 0.5 : 1;
-    const add = (x, y, z, L, r0, r1, rise, speed, a, den, wx = ALOFT[0], wz = ALOFT[1], at = rnd()) => { if (this.flagN >= FLAGS) return; const o = this.flagN++ * FS; B[o] = x; B[o + 1] = y; B[o + 2] = z; B[o + 3] = L; B[o + 4] = r0; B[o + 5] = r1; B[o + 6] = rise; B[o + 7] = speed / L; B[o + 8] = a; B[o + 9] = at; B[o + 10] = wx; B[o + 11] = wz; B[o + 12] = den; };
+  survey(world, view) { this.hoist(atOnce(this.surveying(world, view.terrain && view.terrain.region))); }
+  hoist({ world, flags, n }) { this.mapped = world; this.flags = flags; this.flagN = n; }
+  *surveying(world, reg) {
+    let many = 0; const B = new Float32Array(FLAGS * FS), keep = this.q.rate < 0.5 ? 0.5 : 1;
+    const add = (x, y, z, L, r0, r1, rise, speed, a, den, wx = ALOFT[0], wz = ALOFT[1], at = rnd()) => { if (many >= FLAGS) return; const o = many++ * FS; B[o] = x; B[o + 1] = y; B[o + 2] = z; B[o + 3] = L; B[o + 4] = r0; B[o + 5] = r1; B[o + 6] = rise; B[o + 7] = speed / L; B[o + 8] = a; B[o + 9] = at; B[o + 10] = wx; B[o + 11] = wz; B[o + 12] = den; };
     if (reg) {
       const { H, w, h, cell } = reg, s = Math.max(1, Math.round(110 / cell)), tops = [];
-      for (let k = 2 * s; k < h - 2 * s; k += s) for (let i = 2 * s; i < w - 2 * s; i += s) {
+      for (let k = 2 * s; k < h - 2 * s; k += s, yield 0) for (let i = 2 * s; i < w - 2 * s; i += s) {
         const y = H[k * w + i]; if (y < 1300) continue;
         let top = true; for (let b = -2; b <= 2 && top; b++) for (let a = -2; a <= 2; a++) if (H[(k + b * s) * w + i + a * s] > y) { top = false; break; }
         if (!top) continue;
@@ -790,7 +803,7 @@ export class Particles {
     // Snow streaming off the skyline beside the run and behind the gate, down to where the trees begin. The slopes are rounded, so the
     // skyline is found the way a rider sees it: from points down the middle of the run, out along lines of sight.
     const { cx, at: read } = world.plan, edge = []; let all = 0;
-    for (const [a, b] of stretches(world, 'Summit bowl', 'The gully', 'Boulder field', 'Couloir')) for (let d = Math.max(0, a); d < b; d += 60) {
+    for (const [a, b] of stretches(world, 'Summit bowl', 'The gully', 'Boulder field', 'Couloir')) for (let d = Math.max(0, a); d < b; d += 60, yield 0.5) {
       const ex = read(cx, d), ey = world.heightAt(ex, -d) + 2.5;
       for (let q = -2.95; q < 3; q += 0.19) {
         if (Math.abs(q) < 0.3 || (Math.abs(q) > 2 && d > 320)) continue;
@@ -806,8 +819,9 @@ export class Particles {
         edge.push([x, z, wx / l, wz / l, Math.max(0, best * (wx * vx + wz * vz) / l), some]);
       }
     }
-    const each = Math.min(5, (FLAGS - this.flagN) / all) * keep; // veils laid over each other, low on the crest
+    const each = Math.min(5, (FLAGS - many) / all) * keep; // veils laid over each other, low on the crest
     for (const [x, z, wx, wz, up, some] of edge) for (let i = 0, n = some * each - 0.5, k = rr(0.8, 1.3); i < n; i++) { const L = rr(45, 95) * k; add(x + sr(5), world.heightAt(x, z) - 0.8, z + sr(5), L, 2.4, rr(9, 17) * k, L * (up + rr(0.01, 0.11)), rr(9, 14), rr(0.34, 0.6), 2.2, wx, wz); }
+    return { world, flags: B, n: many };
   }
   // The wind over open ground: scarves of snow running low, grains racing between them, and every so often a gust that lifts the lot. It does not wait for a rider.
   weather(R, dt, world, view) {

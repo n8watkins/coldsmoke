@@ -206,10 +206,10 @@ export class Physics {
     this.onNearTree = (i) => this.passTree(i);
     this.onNearRock = (i) => this.passRock(i);
     this.onTreeAhead = (i) => {
-      const D = world.trees.data, o = i * 8;
+      const D = this.world.trees.data, o = i * 8;
       if (D[o + 5] !== TREE.SAPLING) this.dodge(D[o], D[o + 2], trunkRadius(D[o + 3]) + 0.5);
     };
-    this.onRockAhead = (i) => { const D = world.rocks.data, o = i * 8; this.dodge(D[o], D[o + 2], D[o + 3] * 0.94 + 0.5); };
+    this.onRockAhead = (i) => { const D = this.world.rocks.data, o = i * 8; this.dodge(D[o], D[o + 2], D[o + 3] * 0.94 + 0.5); };
     this.reset();
   }
 
@@ -227,7 +227,7 @@ export class Physics {
   // seam() in chain.js. Only where nothing but even snow is in reach, both here and there.
   carry(world, { x, y, z }) {
     if (world !== this.world) this.settle(world);
-    for (const a of [this.p, this.c, this.held.p, this.was, this.state.pos]) { a[0] += x; a[1] += y; a[2] += z; }
+    for (const a of [this.p, this.c, this.held.p, this.was, this.state.pos, this.state.air.landing]) { a[0] += x; a[1] += y; a[2] += z; }
     if (this.rest.to) { this.rest.to[0] += x; this.rest.to[1] += z; }
     this.stuckD -= z; this.lineD -= z; this.stopD -= z;
     this.state.d = -this.state.pos[2]; this.state.groundY += y;

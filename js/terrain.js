@@ -5,6 +5,7 @@ import { SHADE_GLSL, shared } from './shading.js';
 import { MAP_W, MAP_H, X0, D0 } from './course.js';
 import { REG_SPAN, REG_X0, REG_Z0 } from './region.js';
 import { smooth, sat, clamp, lerp } from './math.js';
+import { atOnce, twin, take } from './slices.js';
 
 const N = 16, LEVELS = 9;
 
@@ -200,14 +201,15 @@ export class Terrain {
     });
   }
 
-  setWorld(plan, field, region) {
+  setWorld(plan, field, region) { atOnce(this.raising(plan, field, region)); }
+  *raising(plan, field, region) { // in slices: see slices.js
     this.plan = plan; this.field = field; this.region = region;
     const near = { filter: gl.NEAREST };
     this.free();
-    this.courseH = new Tex({ w: MAP_W, h: MAP_H, ifmt: gl.R32F, fmt: gl.RED, type: gl.FLOAT, data: field.H, ...near });
-    this.regionH = new Tex({ w: region.w, h: region.h, ifmt: gl.R32F, fmt: gl.RED, type: gl.FLOAT, data: region.H, ...near });
+    this.courseH = yield* Tex.slowly({ w: MAP_W, h: MAP_H, ifmt: gl.R32F, fmt: gl.RED, type: gl.FLOAT, data: field.H, ...near });
+    this.regionH = yield* Tex.slowly({ w: region.w, h: region.h, ifmt: gl.R32F, fmt: gl.RED, type: gl.FLOAT, data: region.H, ...near });
     // Smaller copies of it can only be made where the graphics can draw into numbers like these. Elsewhere it is read as it is.
-    this.courseN = new Tex({ w: MAP_W, h: MAP_H, ifmt: gl.RG16F, fmt: gl.RG, type: gl.FLOAT, data: courseNormals(field), mips: caps.hdr, aniso: caps.hdr });
+    this.courseN = yield* Tex.slowly({ w: MAP_W, h: MAP_H, ifmt: gl.RG16F, fmt: gl.RG, type: gl.FLOAT, data: yield* courseNormals(field), mips: caps.hdr, aniso: caps.hdr });
     // cx plus three tracks left by earlier riders, as x positions per metre of descent
     const ln = new Float32Array(MAP_H * 4), s = plan.seed * 1.7;
     for (let i = 0; i < MAP_H; i++) {
@@ -218,32 +220,33 @@ export class Terrain {
       ln[i * 4 + 3] = c + f + open * (Math.sin(d / 31 + s * 2.1) * wd * 0.24 - wd * 0.12);
     }
     this.line = new Tex({ w: MAP_H, h: 1, ifmt: gl.RGBA32F, fmt: gl.RGBA, type: gl.FLOAT, data: ln, ...near });
-    this.bounds();
+    yield* this.bounds();
   }
 
   // Sun-dependent maps: terrain shadow by a single sweep toward the light, and ambient occlusion.
-  setSun(sun, trees = null) {
+  setSun(sun, trees = null) { atOnce(this.lighting(sun, trees)); }
+  *lighting(sun, trees = null) {
     const { field, region, plan } = this;
-    const rv = sweep(region.H, region.w, region.h, region.cell, sun, 9);
-    const rao = occlusion(region.H, region.w, region.h, 4, 0.010);
+    const rv = yield* sweep(region.H, region.w, region.h, region.cell, sun, 9);
+    const rao = yield* occlusion(region.H, region.w, region.h, 4, 0.010);
     const n = region.w * region.h, px = new Uint8Array(n * 4), H = region.H, W = region.w, c2 = 2 * region.cell;
-    for (let j = 0; j < region.h; j++) for (let i = 0; i < W; i++) {
+    const far = (j) => { for (let i = 0; i < W; i++) {
       const o = j * W + i;
       const gx = (H[j * W + Math.min(W - 1, i + 1)] - H[j * W + Math.max(0, i - 1)]) / c2;
       const gz = (H[Math.max(0, j - 1) * W + i] - H[Math.min(region.h - 1, j + 1) * W + i]) / c2; // rows run toward -z
       const l = 1 / Math.sqrt(1 + gx * gx + gz * gz);
       px[o * 4] = (-gx * l * 0.5 + 0.5) * 255 + 0.5; px[o * 4 + 1] = (-gz * l * 0.5 + 0.5) * 255 + 0.5;
       px[o * 4 + 2] = rv[o] * 255; px[o * 4 + 3] = rao[o] * 255;
-    }
+    } };
+    for (let j = 0; j < region.h; j++) { far(j); if ((j & 31) === 31) yield; }
     if (this.regionM) this.regionM.free();
-    this.regionM = new Tex({ w: W, h: region.h, ifmt: gl.RGBA8, fmt: gl.RGBA, type: gl.UNSIGNED_BYTE, data: px, mips: true, aniso: true });
+    this.regionM = null; this.regionM = yield* Tex.slowly({ w: W, h: region.h, ifmt: gl.RGBA8, fmt: gl.RGBA, type: gl.UNSIGNED_BYTE, data: px, mips: true, aniso: true });
 
-    const cv = sweep(field.H, MAP_W, MAP_H, 1, sun, 0.8);
-    const cao = occlusion(field.H, MAP_W, MAP_H, 5, 0.10);
+    const cv = yield* sweep(field.H, MAP_W, MAP_H, 1, sun, 0.8);
+    const cao = yield* occlusion(field.H, MAP_W, MAP_H, 5, 0.10);
     const cp = new Uint8Array(MAP_W * MAP_H * 4);
-    const shade = trees ? treeShade(trees, field, sun) : null;
-    const gap = plan.gap;
-    for (let j = 0; j < MAP_H; j++) {
+    const shade = trees ? yield* treeShade(trees, field, sun) : null;
+    const gap = plan.gap, near = (j) => {
       const d = j + D0, g = plan.groom[j], hw = plan.W[j], cx = plan.cx[j];
       const rj = clamp((REG_Z0 + d) / region.cell, 0, region.h - 2), rj0 = rj | 0, fj = rj - rj0;
       for (let i = 0; i < MAP_W; i++) {
@@ -257,10 +260,11 @@ export class Terrain {
         }
         cp[o * 4] = Math.min(cv[o], big + 0.0) * 255; cp[o * 4 + 1] = cao[o] * 255; cp[o * 4 + 2] = m * 255; cp[o * 4 + 3] = shade ? shade[o] : 255;
       }
-    }
+    };
+    for (let j = 0; j < MAP_H; j++) { near(j); if ((j & 15) === 15) yield; }
     this.lit = cp;
     if (this.courseM) this.courseM.free();
-    this.courseM = new Tex({ w: MAP_W, h: MAP_H, ifmt: gl.RGBA8, fmt: gl.RGBA, type: gl.UNSIGNED_BYTE, data: cp, mips: true, aniso: true });
+    this.courseM = null; this.courseM = yield* Tex.slowly({ w: MAP_W, h: MAP_H, ifmt: gl.RGBA8, fmt: gl.RGBA, type: gl.UNSIGNED_BYTE, data: cp, mips: true, aniso: true });
   }
 
   // How much of the sun reaches the snow here, 0..1.
@@ -276,30 +280,32 @@ export class Terrain {
     return lerp(lerp(lit[o], lit[o + 4], a), lerp(lit[o + w], lit[o + w + 4], a), v - j) / 255;
   }
 
-  bounds() {
+  *bounds() {
     // Min/max height per 64 m cell, then a pyramid for culling larger nodes.
     const r = this.region, cells = REG_SPAN / 64, k = 64 / r.cell;
     let lo = new Float32Array(cells * cells).fill(1e9), hi = new Float32Array(cells * cells).fill(-1e9);
-    for (let j = 0; j < r.h; j++) for (let i = 0; i < r.w; i++) {
+    const coarse = (j) => { for (let i = 0; i < r.w; i++) {
       const o = Math.min(cells - 1, (j / k) | 0) * cells + Math.min(cells - 1, (i / k) | 0), h = r.H[j * r.w + i];
       if (h < lo[o]) lo[o] = h; if (h > hi[o]) hi[o] = h;
-    }
+    } };
+    for (let j = 0; j < r.h; j++) { coarse(j); if ((j & 63) === 63) yield; }
     // The course is finer than the region. Where it is steep, a cell reaches well past the few heights the coarse map has of it.
-    const { H } = this.field;
-    for (let j = 0; j < MAP_H; j++) {
+    const { H } = this.field, fine = (j) => {
       const row = Math.floor((REG_Z0 + D0 + j) / 64) * cells;
       for (let i = 0; i < MAP_W; i++) {
         const o = row + Math.floor((X0 + i - REG_X0) / 64), h = H[j * MAP_W + i];
         if (h < lo[o]) lo[o] = h; if (h > hi[o]) hi[o] = h;
       }
-    }
-    this.mm = [{ n: cells, lo, hi }];
-    while (this.mm[this.mm.length - 1].n > 8) {
-      const p = this.mm[this.mm.length - 1], m = p.n / 2;
+    };
+    for (let j = 0; j < MAP_H; j++) { fine(j); if ((j & 63) === 63) yield; }
+    const mm = [{ n: cells, lo, hi }];
+    while (mm[mm.length - 1].n > 8) {
+      const p = mm[mm.length - 1], m = p.n / 2;
       lo = new Float32Array(m * m).fill(1e9); hi = new Float32Array(m * m).fill(-1e9);
       for (let j = 0; j < p.n; j++) for (let i = 0; i < p.n; i++) { const a = (j >> 1) * m + (i >> 1), b = j * p.n + i; lo[a] = Math.min(lo[a], p.lo[b]); hi[a] = Math.max(hi[a], p.hi[b]); }
-      this.mm.push({ n: m, lo, hi });
+      mm.push({ n: m, lo, hi });
     }
+    this.mm = mm;
   }
 
   // Pick nodes: split while closer than the next finer level's range, drop what the camera cannot see.
@@ -346,28 +352,30 @@ export class Terrain {
     this.mesh.draw(this.count);
   }
   free() { for (const k of ['courseH', 'regionH', 'courseN', 'courseM', 'regionM', 'line']) if (this[k]) { this[k].free(); this[k] = null; } }
+  twin() { return twin(this, { courseH: null, regionH: null, courseN: null, courseM: null, regionM: null, line: null }); }
+  take(second) { take(this, second); }
 }
 
-function courseNormals(f) {
-  const { H, w, h } = f, o = new Float32Array(w * h * 2);
-  for (let j = 0; j < h; j++) {
+function* courseNormals(f) {
+  const { H, w, h } = f, o = new Float32Array(w * h * 2), row = (j) => {
     const a = Math.max(0, j - 1) * w, b = Math.min(h - 1, j + 1) * w, r = j * w;
     for (let i = 0; i < w; i++) {
       const gx = (H[r + Math.min(w - 1, i + 1)] - H[r + Math.max(0, i - 1)]) * 0.5, gz = (H[a + i] - H[b + i]) * 0.5;
       const l = 1 / Math.sqrt(1 + gx * gx + gz * gz), k = (r + i) * 2;
       o[k] = -gx * l; o[k + 1] = -gz * l;
     }
-  }
+  };
+  for (let j = 0; j < h; j++) { row(j); if ((j & 31) === 31) yield; }
   return o;
 }
 
 // One pass from the sun side: carry the height of the shadow edge across the map, row by row.
-function sweep(H, w, h, cell, sun, soft) {
+function* sweep(H, w, h, cell, sun, soft) {
   const vis = new Float32Array(w * h), hz = Math.max(-sun[2], 0.05), dx = sun[0] / hz;
   const rise = (sun[1] / hz) * cell; // height gained per row toward the sun
   let prev = new Float32Array(w).fill(-1e9), cur = new Float32Array(w);
   vis.fill(1);
-  for (let j = h - 2; j >= 0; j--) {
+  const row = (j) => {
     const r = j * w, q = (j + 1) * w;
     for (let i = 0; i < w; i++) {
       const x = clamp(i + dx, 0, w - 1.001), a = x | 0, f = x - a;
@@ -376,39 +384,42 @@ function sweep(H, w, h, cell, sun, soft) {
       vis[r + i] = sat((H[r + i] - s) / soft + 0.5);
     }
     const t = prev; prev = cur; cur = t;
-  }
+  };
+  for (let j = h - 2; j >= 0; j--) { row(j); if (!(j & 31)) yield; }
   return vis;
 }
 
-function blur(src, w, h, r) {
+function* blur(src, w, h, r) {
   const t = new Float32Array(w * h), o = new Float32Array(w * h), k = 1 / (2 * r + 1);
-  for (let j = 0; j < h; j++) {
+  const across = (j) => {
     let s = 0; const q = j * w;
     for (let i = -r; i <= r; i++) s += src[q + clamp(i, 0, w - 1)];
     for (let i = 0; i < w; i++) { t[q + i] = s * k; s += src[q + Math.min(w - 1, i + r + 1)] - src[q + Math.max(0, i - r)]; }
-  }
+  };
+  for (let j = 0; j < h; j++) { across(j); if ((j & 31) === 31) yield; }
   const s = new Float32Array(w);
   for (let i = 0; i < w; i++) { let a = 0; for (let j = -r; j <= r; j++) a += t[clamp(j, 0, h - 1) * w + i]; s[i] = a; }
-  for (let j = 0; j < h; j++) {
+  const down = (j) => {
     const q = j * w, a = Math.min(h - 1, j + r + 1) * w, b = Math.max(0, j - r) * w;
     for (let i = 0; i < w; i++) { o[q + i] = s[i] * k; s[i] += t[a + i] - t[b + i]; }
-  }
+  };
+  for (let j = 0; j < h; j++) { down(j); if ((j & 31) === 31) yield; }
   return o;
 }
-function occlusion(H, w, h, r, k) {
-  const a = blur(H, w, h, r), b = blur(H, w, h, r * 4), o = new Float32Array(w * h);
-  for (let i = 0; i < o.length; i++) o[i] = clamp(1 - Math.max(0, a[i] - H[i]) * k * 1.6 - Math.max(0, b[i] - H[i]) * k * 0.55, 0.22, 1);
+function* occlusion(H, w, h, r, k) {
+  const a = yield* blur(H, w, h, r), b = yield* blur(H, w, h, r * 4), o = new Float32Array(w * h);
+  const row = (j) => { for (let i = j * w; i < (j + 1) * w; i++) o[i] = clamp(1 - Math.max(0, a[i] - H[i]) * k * 1.6 - Math.max(0, b[i] - H[i]) * k * 0.55, 0.22, 1); };
+  for (let j = 0; j < h; j++) { row(j); if ((j & 31) === 31) yield; }
   return o;
 }
 
 // Shadows of trees painted into the 1 m map, for snow beyond the last cascade.
-function treeShade(trees, f, sun) {
+function* treeShade(trees, f, sun) {
   const o = new Uint8Array(MAP_W * MAP_H).fill(255), h = Math.hypot(sun[0], sun[2]), tanE = sun[1] / h, sx = sun[0] / h, sz = sun[2] / h;
-  const { n, data } = trees;
-  for (let t = 0; t < n; t++) {
+  const { n, data } = trees, paint = (t) => {
     const x = data[t * 8], z = data[t * 8 + 2], y = data[t * 8 + 1], th = data[t * 8 + 3], v = data[t * 8 + 5];
     const col = x - X0, row = -z - D0;
-    if (col < 4 || col > MAP_W - 5 || row < 4 || row > MAP_H - 5) continue;
+    if (col < 4 || col > MAP_W - 5 || row < 4 || row > MAP_H - 5) return;
     const spread = (v === 4 ? 0.04 : v === 3 ? 0.24 : 0.17) * th;
     for (let s = 0; s < 90; s += 0.8) {
       const px = col - sx * s, pr = row + sz * s; // away from the sun; rows grow toward -z
@@ -425,6 +436,7 @@ function treeShade(trees, f, sun) {
         if (val < o[i]) o[i] = val;
       }
     }
-  }
+  };
+  for (let t = 0; t < n; t++) { paint(t); if ((t & 63) === 63) yield; }
   return o;
 }
