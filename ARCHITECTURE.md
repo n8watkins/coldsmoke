@@ -67,7 +67,15 @@ tools can ride a run without drawing it.
 - Everything that draws or animates the rider reads only `R`. That makes a replay simple: `Replay` records `R`, keeps the biggest air, and the
   results screen feeds it back in while `Cinema` films it from a new place each time. The photo is one frame of the same thing.
 - `Governor` keeps the frame rate by changing the render resolution, from GPU timer queries where the browser has them and from frame times where it
-  has not. When even the lowest resolution is too slow it drops a quality tier, but only behind the title, never during a run.
+  has not. When even the lowest resolution is too slow it drops a quality tier, but only behind the title or before the next ride, never during a run.
+- Without a timer (Firefox, Safari) it only knows when it is called, and never how much room there is. So it tries: a step up is judged over three seconds
+  (`watch()`), a cut by what it brought, and a row of small ones by what they brought together (`first`). If that was nothing it is not the pixels, and
+  the size goes back up. Drawing at every second refresh on purpose, for an even beat on 120 Hz, was tried in a simulation of 1400 cards and screens and is
+  not worth it: near the edge of a refresh it halves the rate and stutters all the same.
+- A run is written down in `finished()`, the moment the line is crossed. `results()` comes seconds later and only shows what that brought (`banked`).
+- `Chase` moves with the rider in the air and eases over to where it should be, and before a landing it is already on its way to where it has to be then.
+  Afterwards there is no time, and the rider would swing through half the picture. While an edge between the two holds the lens up (`held`) it does not fall
+  with them, or they would be gone behind the snow. `tests/camera.test.mjs` measures the swing, and how much of the rider can be seen.
 - Quality tiers (`low`, `medium`, `high`) change shaders, meshes and texture sizes, so changing one rebuilds the picture on a fresh canvas.
 - When the browser takes the graphics away `recover()` builds the picture again, one step lighter if it was during a ride. After three losses within five
   minutes it goes to low for good; only when no picture can be had at all does `fail()` say so, and then everything is silent.
@@ -536,7 +544,7 @@ Each has a test in `tests/repairs.test.mjs` that begins with the name of the fau
 
 ## Tests and tools
 
-`node --test` checks the parts that need no graphics: the mountain, the ride, tricks and scoring, the replay, the governor.
+`node --test` checks the parts that need no graphics: the mountain, the ride, tricks and scoring, the replay, the camera, the music, the governor.
 
 The rest drive headless Chromium (Playwright). Its graphics are done in software, so they are slow, and nothing they time says much about a real GPU.
 

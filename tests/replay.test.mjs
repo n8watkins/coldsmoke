@@ -43,6 +43,17 @@ assert(names.includes('takeoff') && names.includes('land') && names.indexOf('tak
 assert(replay.flight(0.5).mode === 'air', 'the middle of the flight is in the air');
 replay.rewind(); assert.equal(replay.R.pos[0], best.frames[0].R.pos[0]);
 
+{ // Two jumps in quick succession, the second one longer: it needs some of the moments for its run-up that the first one was cut from.
+  const bus = new Bus(), two = new Replay(bus), S = { ...ride.state, pos: [0, 0, 0], vel: [0, 0, -15] };
+  const go = (seconds, mode) => { for (let i = 0; i < seconds * 60; i++) { S.pos[2] -= 0.25; S.mode = mode; two.update(S, 1 / 60); } };
+  const jump = (air) => { bus.emit('takeoff', { big: true }); go(air, 'air'); bus.emit('land', { air, quality: 'clean', impact: 5 }); };
+  go(5, 'ground'); jump(1.2); go(1.3, 'ground'); const first = two.best, kept = JSON.stringify(first.frames);
+  assert(first.frames.every((f) => two.ring.includes(f)), 'its moments are handed over: to copy them all at once is a hitch on a slow phone'); jump(2); go(4, 'ground'); const { frames, up } = two.best;
+  assert(first && two.best !== first, 'the longer one is kept'); assert(Math.abs(up - first.up) < 0.1, `a run-up of ${up.toFixed(2)} s, the first jump had ${first.up.toFixed(2)}`);
+  assert(Math.max(...frames.slice(1).map((f, i) => frames[i].R.pos[2] - f.R.pos[2])) < 1.1, 'and no hole in it');
+  const too = JSON.stringify(frames); go(25, 'ground'); assert(kept === JSON.stringify(first.frames) && too === JSON.stringify(frames), 'nothing that comes later is written over a clip');
+}
+
 // Every camera that covers the jump has to see it: no snow or trees in the way, and not pointed straight up.
 const cinema = new Cinema(), shots = []; cinema.setWorld(world);
 for (let round = 0; round < 3; round++) {

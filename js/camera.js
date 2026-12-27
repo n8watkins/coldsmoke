@@ -72,21 +72,31 @@ export class Chase {
     const snow = world.heightAt(px, pz);
     let over = snow + M.clear + (this.floor ? (R.gear === 'ski' ? 2.0 : 1.1) * fete : 0) - 0.45 * this.low - P[1];
     if (flying) over = lerp(over, CHEST + 0.75 + 0.05 * this.back, sat(R.height / 2.2));
+    // Before they touch down it goes to where it must be then, above a slope that drops away under them: afterwards there is no time.
+    const { eta, landing: L } = R.air, soon = flying && !world.plan.superpipe ? 1 - smooth(0.05, 1.3, eta) : 0;
+    if (soon) over = lerp(over, world.heightAt(L[0] - sx * this.back, L[2] - cz * this.back) + M.clear - L[1], soon);
     over = clamp(over, 0.9, 9);
-    this.over = cut ? over : damp(this.over, over, flying ? 2.2 : 5.5, dt);
+    this.over = cut ? over : damp(this.over, over, flying ? lerp(2.2, 5, soon) : 5.5, dt);
     // The rider drops or pops, the camera arrives a moment later.
     this.sagV += (-this.sag * 95 - this.sagV * 13 + this.dip * 60) * dt; this.sag += this.sagV * dt; this.dip *= Math.exp(-dt * 16);
     let y = P[1] + this.over + this.sag * 0.55;
 
     // Nothing may come between lens and rider.
+    const free = y;
     const chest = CHEST - 0.45 * this.low - (this.floor ? 0.8 * fete : 0);
     for (let i = 1; i <= 3; i++) {
       const k = i / 4, gx = lerp(px, P[0], k), gz = lerp(pz, P[2], k), need = world.heightAt(gx, gz) + 0.35;
       const line = lerp(y, P[1] + chest, k);
       if (line < need) y += (need - line) / (1 - k);
     }
+    this.held = cut ? 0 : damp(this.held, sat((y - free) / 0.5), 14, dt); // an edge between the two: stay up there and look over it, instead of falling with them
     y = Math.max(y, snow + 0.75);
     if (world.plan.superpipe) { const y0 = P[1] + this.over + this.sag * 0.55; this.lift = Math.max(y - y0, cut ? 0 : damp(this.lift, y - y0, 5, dt)); y = y0 + this.lift; } // off a lip, what held us up is gone from one picture to the next
+    // In the air it moves with the rider and only eases over to where it should be: an edge that passes between the two is no jolt.
+    this.soft = cut || world.plan.superpipe ? 0 : damp(this.soft, flying ? 1 : 0, flying ? 30 : 4, dt); // a superpipe has its own way, above
+    if (!cut && !dt) y = this.y; // paused, and nothing moves
+    else if (!cut) { const along = this.y + R.vel[1] * (R.vel[1] < 0 ? 1 - this.held : 1) * dt * this.soft, e = y - along; y = lerp(y, along + e * (1 - Math.exp(-(e > 0 ? 12 : 3) * dt)), this.soft); y = Math.max(lerp(y, -under(-y, -snow - 0.6, 1.1), this.soft), snow + 0.5); }
+    this.y = y;
     cam.pos[0] = px; cam.pos[1] = y; cam.pos[2] = pz;
 
     const fov = M.fov + 13 * smooth(9, 36, v) + (R.boosting ? 6 : 0) - (flying && R.air.big ? 5 : 0);
@@ -102,7 +112,7 @@ export class Chase {
     // the rider leaves the upper middle of it.
     if (flying && R.air.big) {
       const [lx, ly, lz] = R.air.landing, see = Math.atan2(ly - y, Math.hypot(lx - px, lz - pz)) + Math.atan(0.78 * Math.tan(half));
-      pitch = Math.min(pitch, Math.max(see, Math.atan2(dy, dist) - Math.atan(0.34 * Math.tan(half))));
+      pitch = lerp(Math.min(pitch, Math.max(see, Math.atan2(dy, dist) - Math.atan(0.34 * Math.tan(half)))), pitch, soon);
     }
     pitch = clamp(pitch, -58 * DEG, 24 * DEG);
     if (flying && !this.flew) this.ease = 1; // set off gently: the landing they are to look at comes up all at once

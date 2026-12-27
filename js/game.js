@@ -62,7 +62,7 @@ export function guessTier() {
 // Trades resolution for time so the ride stays smooth. Works from GPU timer queries where there are any,
 // otherwise from how often frames arrive.
 export class Governor {
-  constructor(floor = 0.5, timed = !!caps.timer) { Object.assign(this, { timed, floor, scale: 1, top: 1, ms: 12, hold: 1.5, stuck: 0, vain: 0, tried: null, calm: 0, patience: 10, full: 1, q: [], free: [] }); }
+  constructor(floor = 0.5, timed = !!caps.timer) { Object.assign(this, { timed, floor, scale: 1, top: 1, ms: 12, hold: 1.5, stuck: 0, vain: 0, tried: null, calm: 0, sum: 0, n: 0, first: 0, patience: 10, full: 1, q: [], free: [] }); }
   begin() {
     if (!this.timed || this.open || this.q.length > 3) return;
     const q = this.free.pop() || gl.createQuery();
@@ -83,7 +83,7 @@ export class Governor {
     else { // a steady 60 Hz reads as 14.3 ms: fine, no headroom known. One long frame is a hiccup; only a second in a row counts in full.
       const d = Math.min(dt * 860, (this.last || dt) * 1290, this.ms * 2.5); this.last = dt; this.ms += (d - this.ms) * 0.05;
       if (this.probe && this.watch(dt * 860, dt)) return true;
-      this.calm = this.ms < 14.9 ? this.calm + Math.min(dt, 0.2) : 0;
+      if (this.ms < 14.9) { this.calm += Math.min(dt, 0.2); this.sum += dt * 860; this.n++; } else this.calm = this.sum = this.n = 0;
     }
     // Seconds spent too slow with no resolution left to give.
     this.stuck = this.scale <= this.floor * 1.02 && this.ms > (this.timed ? 16.2 : 19) ? this.stuck + Math.min(dt, 0.2) : 0;
@@ -91,29 +91,34 @@ export class Governor {
     if (this.hold > 0) return false;
     const was = this.scale;
     // Without a timer, a display held at 30 Hz (a phone saving power) looks just like a slow GPU. The difference: fewer pixels do
-    // not help. After two cuts that bought nothing, put the resolution back and leave it alone unless things get worse still.
+    // not help. After two cuts that bought nothing, or many small ones that together did not, put the resolution back and leave it alone
+    // unless things get worse still.
     if (this.tried) { this.vain = this.ms > this.tried.ms * 0.93 ? this.vain + 1 : 0; this.tried = null; if (this.vain >= 2) { this.vain = 0; this.rest = this.ms; this.scale = this.top = this.full; this.hold = 2.5; return true; } }
+    const vain = this.first && was <= this.floor * 1.02 && this.ms > this.first * 0.93; if (was <= this.floor * 1.02) this.first = 0;
+    if (vain) { this.vain = 0; this.rest = this.ms; this.scale = this.top = this.full; this.hold = 2.5; return true; }
     if (this.rest && this.ms < this.rest * 1.2) { if (this.ms < this.rest * 0.8) { this.rest = 0; this.hold = 1.5; } return false; } // let the average settle first
     this.rest = 0;
     if (this.ms > 15.2) this.scale = Math.max(this.floor, this.scale * clamp(Math.sqrt(13 / this.ms), 0.72, 0.95));
-    else if (this.ms < (this.timed ? 10.5 : 13.2) && this.scale < this.top) this.scale = Math.min(this.top, this.scale * 1.08);
+    else if (this.ms < (this.timed ? 10.5 : 13.2) && this.scale < this.top - 0.012) this.scale = Math.min(this.top, this.scale * 1.08);
     else if (!this.timed && this.calm > this.patience && was < this.full) {
       // Smooth for a while at 60 Hz, which says nothing about headroom: try a step up and watch what happens.
-      this.scale = this.top = Math.min(this.full, was * 1.12); this.calm = 0; this.probe = { back: was, ms: this.ms, left: 3, late: 0 };
+      this.scale = this.top = Math.min(this.full, was * 1.12); this.probe = { back: was, ms: this.ms, mean: this.sum / this.n, left: 3, late: 0 }; this.calm = this.sum = this.n = 0;
     }
     if (Math.abs(this.scale - was) < 0.012) { this.scale = was; return false; }
     this.hold = this.scale < was ? 0.8 : 2.5;
     if (!this.timed && this.scale < was) {
+      if (was > this.full * 0.97) this.first = this.ms;
       if (this.scale < was * 0.9) { this.tried = { ms: this.ms }; this.hold = 1.6; } // long enough for the average to settle
       this.top = Math.max(this.scale, was * 0.97); // do not climb straight back into trouble
     }
     return true;
   }
-  // After a step up: three late frames and it is taken back, with a longer wait before the next try. None, and the next comes sooner.
+  // After a step up: three late frames and it is taken back, with a longer wait before the next try. None, and the next comes sooner. Late by
+  // half a picture or more, which is the next slower beat on a screen of 120 Hz. Added up, because one that only wobbles makes up for it with the next.
   watch(ms, dt) {
     const p = this.probe; p.left -= dt;
-    if (ms > p.ms * 1.5) p.late++;
-    if (p.late >= 3) { this.scale = this.top = p.back; this.ms = p.ms; this.hold = 1.5; this.calm = 0; this.patience = Math.min(Math.max(this.patience, 10) * 2.5, 600); this.probe = null; return true; }
+    p.late += clamp(ms / p.mean - 1, -0.5, 0.5);
+    if (p.late > 1.3) { this.scale = this.top = p.back; this.ms = p.ms; this.hold = 1.5; this.calm = this.sum = this.n = 0; this.patience = Math.min(Math.max(this.patience, 10) * 2.5, 600); this.probe = null; return true; }
     if (p.left <= 0) { this.probe = null; this.patience = Math.min(this.patience, 3); }
     return false;
   }
@@ -194,9 +199,11 @@ export class Game {
   // Free Ride goes wherever and whenever the player likes. The others have a mountain and a light of their own.
   choose(level) {
     const { query, settings } = this, shared = this.together?.at(level), light = (!shared && CONDITIONS[query.get('cond') ?? -1]) || CONDITIONS.find((c) => c.id === (shared?.light || level.light || settings.condition)) || CONDITIONS[0];
-    this.level = level; this.seed = shared?.seed || +query.get('seed') || level.seed || settings.seed;
+    this.level = level; this.seed = shared?.seed || this.seedOf(level);
     if (light !== this.condition) { this.condition = light; this.recolour = light; }
   }
+  // Its own mountain, else the one in the address, else the player's. (?level=old-growth&seed=5 tries that level elsewhere.)
+  seedOf(l) { const asked = +this.query.get('seed'); return asked && (!l.seed || l.id === this.query.get('level')) ? asked : l.seed || this.settings.seed; }
   entry(l = this.level) { return this.record[l.id] ||= { done: [false, false, false], best: 0 }; }
   // The score to beat here. On a free ride that is the best on this mountain, not on any other.
   best() { return this.level.seed ? this.entry().best : this.bests[this.seed] || 0; }
@@ -308,7 +315,7 @@ export class Game {
     try { while (!this.ready) await this.climb().catch((e) => { if (e !== ELSEWHERE) throw e; }); } catch (e) { return this.dead ? this.recover() : this.fail(e); } finally { this.raising = false; }
     this.turn = 0; this.attract();
     if (this.later) { this.later = false; if (this.wanted !== this.tier) return this.requality(); }
-    if (this.state === 'fitting') this.stand(); else if (this.state === 'brief') { this.show(); if (this.eager) this.drop(); }
+    if (this.state === 'fitting') this.stand(); else if (this.state === 'brief') { this.show(); if (this.eager) { await this.watched(); if (this.eager && this.state === 'brief' && !this.busy) this.drop(); } }
   }
   // Draw a little of everything while nobody can see it, in a tiny picture. Many drivers build a pipeline only when it is first
   // used, and would otherwise stop for that in the middle of a ride.
@@ -402,7 +409,9 @@ export class Game {
   }
   pause() { if (this.state !== 'run' || this.over) return; this.state = 'pause'; this.ui.pause(true); this.audio.setScene('pause'); this.bus.emit('pause', {}); }
   resume() { if (this.state !== 'pause') return; this.state = 'run'; this.ui.pause(false); this.audio.setScene('run'); this.bus.emit('resume', {}); }
-  finished(r) { this.result = r; this.over = 0.01; }
+  // Over the line. What it was worth is written down at once: the page may be closed before the board comes up, which waits for the cheering.
+  // Once: whoever is put back on the line after running into something may cross it again.
+  finished(r) { if (this.over) return; this.result = r; this.over = 0.01; this.banked = this.bank(); }
   // Write down what the run was worth. What the autopilot rides is worth nothing.
   bank() {
     const { result: r, level } = this, best = this.best(), isNew = r.score > best;
@@ -410,7 +419,7 @@ export class Game {
     this.keep('levels'); this.keep('bests'); return { best, isNew };
   }
   results() {
-    const { result: r, level, goals } = this, { best, isNew } = this.bank();
+    const { result: r, level, goals, banked: { best, isNew } } = this;
     this.state = 'results'; this.quiet();
     const photo = this.replay.best ? this.photograph() : null;
     this.fresh(); this.clip();
@@ -449,7 +458,13 @@ export class Game {
     if (this.busy && !this.raising && !['mute', 'volume', 'keys', 'station', 'songs', 'shuffle'].includes(name)) return; // the loading picture has no other buttons
     if (this.together.act(name, value)) return;
     if (name === 'start' && this.busy) this.eager = true; // drop in as soon as the mountain stands
-    else if (name === 'start' || name === 'restart') this.drop();
+    else if (name === 'start' || name === 'restart') {
+      if (this.heavy && !this.together.on && this.lighten()) { // takes a while: nobody sets off in a tab that nobody looks at
+        await this.requality(); await this.watched(); if (this.dead || this.busy) return;
+        this.ui.note(`Graphics turned down to ${this.tier}, to keep it smooth`, 4000);
+      }
+      this.drop();
+    }
     else if (name === 'resume') this.resume();
     else if (name === 'quit') this.title();
     else if (name === 'level' || name === 'next') {
@@ -465,7 +480,7 @@ export class Game {
       try { await this.climb(); this.title(); } catch (e) { if (this.dead) this.recover(); else this.fail(e); }
     } else if (name === 'condition') {
       const c = CONDITIONS.find((k) => k.id === value);
-      if (c && c !== this.condition) { this.condition = c; this.recolour = c; this.settings.condition = c.id; this.save(); }
+      if (c && c !== this.condition) { this.condition = c; this.recolour = c; this.settings.condition = c.id; this.query.delete('cond'); this.save(); } // what they pick counts for more than what the link said
     } else if (name === 'wardrobe') this.fitting(value);
     else if (name === 'dressed') this.leave();
     else if (name === 'look') {
@@ -505,6 +520,8 @@ export class Game {
     ui.sound('click'); ui.dial.turn(id); ui.dial.show(); audio.tune(id);
   }
 
+  // Too slow even at the lowest resolution, and allowed to do something about it.
+  get heavy() { return this.gov.stuck > 3 && this.settings.quality === 'auto'; }
   // A different tier means different shaders and meshes, so the picture is rebuilt on a fresh canvas.
   async requality() {
     if (this.raising) { this.later = true; return; }
@@ -516,10 +533,13 @@ export class Game {
     this.lost?.abort(); gl?.getExtension('WEBGL_lose_context')?.loseContext();
     old.replaceWith(fresh); this.canvas = fresh; this.sized = false;
   }
+  // It ends at the title, or in the briefing they were reading.
   async rebuild() {
-    this.together.off(); this.busy = true; this.loop++; this.quiet(); this.state = 'boot';
+    const { state } = this;
+    this.together.off(); this.busy = true; this.loop++; this.quiet(); this.state = 'boot'; this.audio.setScene('title'); // nobody is riding now, and nothing should sound as if
     this.recanvas();
-    try { await this.boot(); } catch (e) { this.fail(e); }
+    try { await this.boot(); } catch (e) { return this.fail(e); }
+    if (state === 'brief' && this.state === 'title') this.brief();
   }
   // Phones take the graphics away from pages in the background, and drivers restart. Once somebody is looking, build it all afresh
   // and go back to the menu. If it went before their eyes the picture may have been too much for it, so take a lighter one.
@@ -579,7 +599,7 @@ export class Game {
       this.gov.begin(); this.paint(cam); this.gov.end(); this.together.tell();
       this.ui.update(this.R, this.state === 'pause' ? 0 : dt);
       // Still too slow at the lowest resolution: step down a tier, but only behind the menu, never mid-run.
-      if (this.gov.stuck > 3 && (this.state === 'title' || this.state === 'brief') && this.settings.quality === 'auto' && this.lighten()) this.requality();
+      if ((this.state === 'title' || this.state === 'brief') && this.heavy && this.lighten()) this.requality();
     } catch (e) { this.fail(e); }
   }
 

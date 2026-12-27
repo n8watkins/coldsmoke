@@ -172,6 +172,37 @@ test('chimes stay in hearing, however high the score climbs', async () => {
   }
 });
 
+test('a pause in the middle of a jump holds the bells as well, and they go on with it', async () => {
+  for (const { id = 'front' } of loud) {
+    const { bus, audio, ride, R } = await onAir(id), { band, mix } = audio; let bells = 0; band.onNote = (what, midi, t, hold, vel, to) => { if (to === mix.halo) bells++; }; // the one place that no filter muffles
+    audio.setScene('run'); bus.emit('start', {}); ride(12); bus.emit('takeoff', { big: true }); R.mode = 'air'; R.air = { big: true, eta: 4 };
+    const fly = (r) => { r.air.eta -= 1 / 30; }; ride(1.5, fly); assert.ok(bells > 0, `${id}: nothing rings up there`);
+    audio.setScene('pause'); ride(0.5); bells = 0; ride(15); assert.equal(bells, 0, `${id}: ${bells} notes in a paused game`);
+    audio.setScene('run'); ride(1.5, fly); assert.ok(bells > 0, `${id}: and nothing after it`); assert.equal(audio.errors, 0);
+  }
+});
+
+test('in a pause the station on the dial can be heard for a while, also when it came in the middle of a jump', async (t) => {
+  for (const { id = 'front' } of loud) for (const flying of [true, false]) {
+    const { bus, audio, heard, ride, R } = await onAir(id === 'front' ? 'thaw' : 'front'), said = `${id}, ${flying ? 'in the air' : 'on the ground'}: `; let shut = null;
+    audio.setScene('run'); bus.emit('start', {}); ride(14); if (flying) { bus.emit('takeoff', { big: true }); R.mode = 'air'; R.air = { big: true, eta: 4 }; ride(1.2, (r) => { r.air.eta -= 1 / 30; }); }
+    audio.setScene('pause'); ride(1); t.mock.method(globalThis, 'setTimeout', (fn, ms) => { if (ms > 5000) shut = fn; else queueMicrotask(fn); }); await audio.tune(id); t.mock.restoreAll(); // only the last wait is a long one
+    heard.length = 0; ride(9); const n = heard.length; assert.ok(n > 30, `${said}${n} notes to choose by`);
+    shut(); ride(0.5); heard.length = 0; ride(8); if (flying) assert.ok(heard.length < n / 3, `${said}${heard.length} notes after it`); assert.equal(audio.errors, 0);
+  }
+});
+
+test('the chime of the button that starts a ride is heard to its end', async () => {
+  for (const { id = 'front' } of loud) {
+    const { bus, audio, ride } = await onAir(id), { band } = audio; ride(3);
+    for (let k = 0; k < 24; k++) { // at any moment of the music
+      ride(1.3 + (k * 7 % 11) / 30); const before = new Set(band.voices); bus.emit('ui', { kind: 'start' }); const chime = band.voices.filter((v) => !before.has(v));
+      assert.ok(chime.length >= 3, `${id}: ${chime.length} notes`); bus.emit('start', {}); audio.setScene('run'); assert.equal(chime.filter((v) => !v.end).length, 0, `${id}: notes torn off`);
+      ride(0.7); audio.setScene('title');
+    }
+  }
+});
+
 test('instruments that could not be made are tried again', async () => {
   const { audio } = await onAir('front'), { bank } = audio, { load } = bank;
   bank.load = async () => { throw new Error('no memory'); }; await assert.rejects(bank.own(songOf('thaw')));

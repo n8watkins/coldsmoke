@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { planCourse, sculpt } from '../js/course.js';
 import { buildWorld } from '../js/world.js';
 import { LEVELS, levelOf } from '../js/levels.js';
+import { CONDITIONS } from '../js/atmosphere.js';
 import { Physics } from '../js/physics.js';
 import { Autopilot } from '../js/autopilot.js';
 import { Bus } from '../js/bus.js';
@@ -288,4 +289,48 @@ test('screens: prizes seen in one tab leave the dots in the others', async () =>
   const { Earn } = await import('../js/earn.js'), { PRIZES } = await import('../js/looks.js'), [a, b] = PRIZES.map((p) => p.key), all = { prizes: { n: {}, won: [a, b], fresh: [a, b] } };
   const store = { get: (k, d) => all[k] ?? d, set: (k, v) => { all[k] = v; } }, e = new Earn({ bus: new Bus(), store });
   e.look((k) => k === a); assert.deepEqual(e.fresh, [b]); assert.deepEqual(new Earn({ bus: new Bus(), store }).fresh, [b]); e.look(); assert.deepEqual(all.prizes.fresh, []);
+});
+
+test('a run counts from the moment the line is crossed, not from when the board comes up', async () => {
+  const store = drawer({ bests: { 42: 30000 } }), { g, said } = await game('seed=42', store); g.drop(); g.finished({ score: 50000, tricks: [] });
+  assert.deepEqual(store.read('bests'), { 42: 50000 }, 'whoever closes the page now keeps it'); assert.equal(said.results, undefined);
+  g.results(); assert.equal(said.results[1].isNew, true, 'and the board still says that it is a record'); assert.equal(said.results[1].best, 30000);
+});
+test('a run is over once: whoever hits the rock beside the line and is put back on it crosses it again, and the board still knows the record', async () => {
+  const { g, said } = await game('seed=42', drawer({ bests: { 42: 30000 } })), r = { score: 50000, tricks: [] }; g.drop(); g.finished(r); g.over = 1; g.finished({ ...r }); assert.equal(g.over, 1, 'nor does the board come later for it');
+  g.results(); assert.deepEqual([said.results[1].isNew, said.results[1].best], [true, 30000]);
+});
+test('a link to a mountain is for free rides: levels stay where they are, except the one that the link names', async () => {
+  const { g } = await game('seed=5', drawer()), at = (id) => { g.choose(levelOf(id)); return g.seed; };
+  assert.equal(g.seed, 5); assert.equal(at('old-growth'), levelOf('old-growth').seed); assert.equal(at('free'), 5);
+  const { g: h } = await game('level=old-growth&seed=5', drawer()); assert.equal(h.seed, 5); h.choose(levelOf('the-needle')); assert.equal(h.seed, levelOf('the-needle').seed);
+});
+test('the light that a player picks counts for more than the one in the link', async () => {
+  const { g } = await game('cond=2', drawer()), other = CONDITIONS.find((c) => c !== g.condition); assert.equal(g.condition, CONDITIONS[2]);
+  await g.action('condition', other.id); g.choose(levelOf('free')); assert.equal(g.condition, other);
+});
+test('new graphics leave somebody who is reading a briefing where they were', async () => {
+  for (const from of ['brief', 'title']) {
+    const { g } = await game('', drawer()); let after = null; Object.assign(g, { recanvas() {}, boot: async () => { g.state = 'title'; g.busy = false; }, brief() { after = 'brief'; } });
+    g.state = from; await g.rebuild(); assert.equal(after, from === 'brief' ? 'brief' : null);
+  }
+});
+test('riding again and again on a machine that is too slow, the graphics are turned down as well', async () => {
+  const { g } = await game('', drawer()), done = []; Object.assign(g, { gov: { stuck: 0 }, lighten: () => { done.push('lighter'); return true; }, requality: async () => { done.push('built'); }, drop: () => { done.push('off'); } });
+  await g.action('restart'); assert.deepEqual(done.splice(0), ['off']);
+  g.gov.stuck = 10; await g.action('restart'); assert.deepEqual(done.splice(0), ['lighter', 'built', 'off']);
+  g.together.net = { on: true, room: 'x' }; await g.action('restart'); assert.deepEqual(done.splice(0), ['off'], 'not while friends wait: it would leave the room');
+  g.together.net = null; g.settings.quality = 'high'; await g.action('restart'); assert.deepEqual(done.splice(0), ['off'], 'nor if they chose it themselves');
+});
+test('nobody sets off in a tab that nobody looks at: what had to load first waits until they are back', async () => {
+  const wait = () => new Promise((r) => setTimeout(r, 3)), page = globalThis.document, { addEventListener } = page, heard = [];
+  try {
+    for (const how of ['again', 'eager', 'away']) {
+      const { g } = await game('', drawer()), done = [], hide = () => { page.hidden = true; }; page.hidden = false; heard.length = 0; page.addEventListener = (what, fn) => { if (what === 'visibilitychange') heard.push(fn); };
+      Object.assign(g, { gov: { stuck: 10 }, lighten: () => true, requality: async () => hide(), drop: () => { done.push('off'); }, attract() {}, show() {} });
+      if (how === 'again') g.action('restart'); else { hide(); Object.assign(g, { state: 'brief', eager: true }); g.raise(); }
+      await wait(); assert.deepEqual(done, [], how); if (how === 'away') g.busy = true; // the graphics went meanwhile, and are being fetched again
+      page.hidden = false; for (const fn of heard) fn(); await wait(); assert.deepEqual(done, how === 'away' ? [] : ['off'], how);
+    }
+  } finally { page.hidden = false; page.addEventListener = addEventListener; }
 });

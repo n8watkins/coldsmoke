@@ -1622,6 +1622,7 @@ class Band {
   }
   // In the air: no drums, no bass, a tick to hold on to and bells falling upward.
   drift(s, t) {
+    if (this.paused) return;
     if (s % 2 === 0) this.hit('hat', t, s % 4 ? 0.3 : 0.42, this.mix.halo);
     if (s % 3 === 0) this.play('bell', ladder(this.chord.pad, 78, 9)[Math.min(8, this.airNote++)], t, 0.4, this.mix.halo, { pan: s % 2 ? 0.6 : -0.6 });
   }
@@ -2105,7 +2106,10 @@ class Mountain {
     }
   }
   ui({ kind }) {
-    const { ui } = this.mix, t = this.ctx.currentTime, n = (m, v, dt = 0, on = 'bell') => this.band.play(on, note(m) + this.band.song.SHIFT, t + dt, v, ui, { dear: true });
+    const { ui } = this.mix, t = this.ctx.currentTime, n = (m, v, dt = 0, on = 'bell') => {
+      const x = this.band.play(on, note(m) + this.band.song.SHIFT, t + dt, v, ui, { dear: true, free: true });
+      if (x) x.t = t; // promised now: the ride that this very button starts must not cut it short
+    };
     if (kind === 'hover') this.fire('tick', 0.35, { to: ui });
     else if (kind === 'click') { n('A5', 0.5); n('D6', 0.5, 0.045); }
     else if (kind === 'back') { n('F#5', 0.5); n('B4', 0.5, 0.06); }
@@ -2264,6 +2268,7 @@ export class GameAudio {
     this.safe(() => {
       const { band, mix, ctx } = this;
       if (!band) return;
+      band.paused = name === 'pause'; // in the middle of a jump the bells wait too
       if (name === 'title') { this.airborne = false; this.said = this.passed = null; band.leave(); return; }
       if (name === 'pause') { mix.shut(360, ctx.currentTime, 0.12); this.mountain?.hush(); }
       else if (was === 'pause') mix.shut(band.lid, ctx.currentTime, 0.12);
@@ -2330,8 +2335,12 @@ export class GameAudio {
       await this.bank.own(songOf(id)); await wait(quiet ? 0 : 720); if (!here()) return;
       this.tuneNow(id);
       this.onair = 1; this.setVolume(); this.hiss?.(); this.hiss = null;
-      // On the pause everything sounds as if from next door, and nobody can choose a station like that. So the door stays open for a while.
-      if (this.scene === 'pause') { mix.shut(12000, ctx.currentTime, 0.05); setTimeout(() => { if (here() && this.scene === 'pause') mix.shut(360, ctx.currentTime, 0.5); }, 9000); }
+      // On the pause everything sounds as if from next door, and in the middle of a jump there is next to nothing to hear. Nobody can choose a
+      // station like that. So the door stays open for a while, and the bells ring.
+      if (this.scene === 'pause') {
+        const door = (open) => { this.band.paused = !open; mix.shut(open ? 12000 : 360, ctx.currentTime, open ? 0.05 : 0.5); };
+        door(true); setTimeout(() => { if (here() && this.scene === 'pause') door(false); }, 9000);
+      }
     } catch (e) { this.fail(e, 5); if (id !== 'front' && here()) { this.onLost?.(); this.tune('front'); } }
   }
   tuneNow(id) {
