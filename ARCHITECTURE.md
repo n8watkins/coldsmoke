@@ -290,6 +290,15 @@ Bind the shared samplers with `prog.set(shared())` (shading.js) before your own 
 
 Every scene module exposes `draw(pass)` with `pass` `'main'` or `{ shadow: cascadeIndex, viewProj }`; the shadow pass writes depth only.
 
+## Loading (`game.js` `load()`, `view.js` `Compiler`)
+
+Nearly all of the wait is the browser compiling shaders, and the rider's is by far the slowest. So the mountain goes up while they compile.
+- `FIRST` in `view.js` names the few shaders that the bakes and the region need. Everything else is waited for only before the first frame is drawn (`warm()`).
+  A new shader that is used in a `bake()`, `init()` or `setWorld()` belongs in `FIRST`. Without that it still works, but the loading bar stands still.
+- Browsers differ in whether they compile on the side and whether they can be asked how far they are. `Compiler` says how it deals with each.
+- The skier's shaders are not waited for when the player is on a board: `Rider.mount()` keeps somebody on a board until they are ready.
+- `index.html` asks for all the modules at once. After adding or removing a file in `js/`, run `node tools/preload.mjs`; a test fails until you do.
+
 ## The frame (`view.js`)
 
 `View` owns the frame: shadow cascades, opaque pass (4x MSAA, HDR), sky, resolve, air and cloud, transparent pass, bloom, final curve.
@@ -542,3 +551,4 @@ The rest drive headless Chromium (Playwright). Its graphics are done in software
   into one contact sheet. `dev/scene.html?views=d,u,h,yaw,pitch,fov|...` is the simplest use of it.
 - `node tools/record.mjs out.mp4 from=1900 length=8` films the autopilot frame by frame, so the clip is smooth however slowly the machine draws.
 - `node tools/serve.mjs` serves the game at http://localhost:8080.
+- `node tools/preload.mjs` writes the list of modules into `index.html`, for the browser to fetch them all at once.

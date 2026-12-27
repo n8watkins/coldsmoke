@@ -3,7 +3,7 @@ import { gl, initGL, caps } from './gl.js';
 import { planCourse, sculpt, D0 } from './course.js';
 import { makeRegionProgram, generateRegion, COARSE } from './region.js';
 import { buildWorld } from './world.js';
-import { View, compileAll } from './view.js';
+import { View, Compiler } from './view.js';
 import { Others } from './others.js';
 import { Company } from './company.js';
 import { Together } from './together.js';
@@ -259,7 +259,9 @@ export class Game {
     this.company = new Company(this.others, { quality, wears: () => dress(this.settings.look), wanted: () => !this.together.on });
     this.regionP = makeRegionProgram(+this.query.get('res') || TIERS[quality].region);
     this.coarseP = this.regionP.res === COARSE ? this.regionP : makeRegionProgram(COARSE);
-    await compileAll((p) => say(0.03 + 0.30 * p, 'Lighting the lifts'));
+    // Nobody waits for the shaders of somebody on skis, unless it is the player. Company that comes on skis stands on a board until they are there.
+    const { ski } = this.rider, shaders = new Compiler({ spare: this.settings.gear === 'ski' ? [] : [ski.main, ski.shadow] });
+    await shaders.first((p) => say(0.03 + 0.30 * p, 'Lighting the lifts'));
     await say(0.34, 'Packing the snow'); view.init(); this.recolour = null; if (this.condition !== view.cond) view.setCondition(this.condition);
     await say(0.37, 'Growing trees'); await this.forest.bake(view.tex);
     await say(0.42, 'Building the park'); await this.props.bake(view.tex); this.signs.bake();
@@ -269,7 +271,7 @@ export class Game {
     this.life.push(this.company, this.together, this.others, this.bears); this.others.join(view); // in this order: first they move, then they are drawn
     for (const off of this.taps) off(); this.taps.length = 0;
     for (const b of [this.bus, this.demoBus]) { this.particles.connect({ on: (name, fn) => this.taps.push(b.on(name, fn)) }); this.taps.push(this.signs.connect(b)); }
-    await this.climb(0.55);
+    let from; await this.climb(0.55, 0.80, () => shaders.rest((p) => say(0.80 + 0.18 * (p - (from ??= p)) / (1 - from || 1), 'Opening the gate')));
     this.loaded = true; this.together.home();
     this.last = performance.now();
     const loop = this.loop = (this.loop || 0) + 1, step = (t) => { if (loop === this.loop && !this.dead) { requestAnimationFrame(step); this.frame(t); } };
@@ -278,9 +280,9 @@ export class Game {
 
   // Is the chosen mountain the one that stands?
   get ready() { return this.on === this.level && this.world?.plan.seed === this.seed; }
-  // Raise the mountain of the chosen level.
-  async climb(from = 0) {
-    const { view, level, seed } = this, say = async (p, label) => { await this.step(from + (1 - from) * p, label); if (this.level !== level || this.seed !== seed) throw ELSEWHERE; };
+  // Raise the mountain of the chosen level. from, to: which part of the loading picture that is. drawn: what has to be awaited before anything is drawn.
+  async climb(from = 0, to = 1, drawn = null) {
+    const { view, level, seed } = this, say = async (p, label) => { await this.step(from + (to - from) * p, label); if (this.level !== level || this.seed !== seed) throw ELSEWHERE; };
     this.busy = true; this.on = null; this.canvas.style.opacity = 0;
     await say(0.02, 'Raising the mountains');
     if (this.recolour) { view.setCondition(this.recolour); this.recolour = null; await breathe(); }
@@ -295,6 +297,7 @@ export class Game {
     this.chase.setWorld(world); this.cinema.setWorld(world); this.mirror.world = null; this.trails.reset(); this.R = this.demo.state;
     for (const l of this.life) l.setWorld?.(world, level);
     this.mountain = mountainName(seed);
+    await drawn?.();
     if (!this.query.has('film')) await this.warm();
     this.on = level; this.busy = false; this.canvas.style.opacity = '';
   }
