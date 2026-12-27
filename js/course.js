@@ -133,11 +133,18 @@ class Builder {
     const all = ({ steer: gates, grind: rails }[id] || [...lips, ...kickers]).filter((s) => s.d >= from).sort((a, b) => a.d - b.d), first = all[0].d;
     const d0 = Math.max(first - this.secs(3), (lessons[lessons.length - 1]?.d1 ?? 0) + 4);
     lessons.push({ id, d0, d1: all[all.length - 1].d + 6 });
-    // You ride in under its name, before anybody has picked a lane: its legs are solid. Not so close to an arch that one hides the other.
+    // You ride in under its name, wide enough for both lanes of a jump: its legs are solid. Not so close to an arch that one hides the other.
     let d = Math.max(18, first - 48);
     for (const s of this.plan.signs) if (s.kind === 'arch' && Math.abs(s.d - d) < 45) d = s.d + 45;
-    this.sign('lesson', d, 0, { id, w: 22 });
+    this.sign('lesson', d, 0, { id, w: 30 });
   }
+}
+
+// Whether somebody who rides through one gate can see the next, or only the brow in between.
+function inView(P, from, to) {
+  const eye = from - 5.7, a = at(P, eye) + 1.5, b = at(P, to) + 1.2;
+  for (let d = from; d < to; d += 2) if (at(P, d) > lerp(a, b, (d - eye) / (to - eye)) - 0.2) return false;
+  return true;
 }
 
 // The angle a kicker has to end at to keep somebody in the air for t seconds who leaves it at v m/s and does nothing: over ground that
@@ -278,17 +285,20 @@ const PARTS = {
     c.shape({ treeIn: 0 }, 70, 70); c.shape({ weave: 0 }, 100, 60);
     c.mark('gladeEnd');
     const to = c.d, v = c.v, r = c.r, first = c.strings; c.strings += lips.length + 1;
-    c.then(({ flow, cx, rails, pillows, gates }) => {
+    c.then(({ flow, cx, P, rails, pillows, gates }) => {
       const along = (q) => at(flow, q) + at(cx, q);
       // Everything on the line comes a beat apart: gates that lead to a log, a lip, and on.
-      for (let q = enter, k = 0, run = first; q < to + 16;) {
+      for (let q = enter, k = 0, run = first, last = null, free = 0; q < to + 16;) { // last: the gate before, free: past whatever came after it
         const lip = clear.find((d) => q > d - 30 && q < d + 50);
-        if (lip) { q = lip + 52; run++; k = 0; continue; }
+        if (lip) { q = lip + 52; run++; k = 0; last = null; continue; }
         if (k % 4 === 3 && q > from && q < to - 60 && !clear.some((d) => q > d - 50 && q < d)) {
           const len = r.range(10, 15), u = at(flow, q) + r.sign() * r.range(1.5, 3.5);
           rails.push({ d: q, u, len, kind: 'log', yaw: (along(q + 12) - along(q)) / 12 });
-          q += len + v * 0.9;
-        } else { gates.push({ d: q, u: at(flow, q), w: 5.4, run }); q += v * 1.45; }
+          free = q + len + 4; q += len + v * 0.9;
+        } else {
+          while (last && q > Math.max(last + 24, free) && !inView(P, last, q)) q--; // up onto the brow that would hide it
+          gates.push({ d: q, u: at(flow, q), w: 5.4, run }); last = q; free = 0; q += v * 1.45;
+        }
         k++;
       }
       for (let q = from + 30; q < to - 30; q += r.range(17, 30)) {

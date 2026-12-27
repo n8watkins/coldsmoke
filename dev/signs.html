@@ -5,15 +5,17 @@
 <script type="module">
 // Everything signs.js builds, on the real mountain in the real light, mostly seen from where the chase camera is.
 //   ?sheet=gates all close states brush arch arch2 night names jump jump2 fork fork2 lesson lesson2 flag run art budget
-//   &level=first-tracks or &seed=7 &cond=0..2 &q=high|medium|low &cols=2 &w=960 &h=540 &only=0,3 (pick cells) &fov=62
-//   &n=1 (which arch, gate or fork) &far=100 (metres to the arches of sheet=names) &forest=1 &props=1 (with the trees, with everything else) &font=0 (as if the typeface never came)
+//   &level=first-tracks or &seed=7   &cond=0..2   &q=high|medium|low   &cols=2 &w=960 &h=540   &fov=62   &only=0,3 (some of the views)
+//   &n=1 (which arch, gate, board or fork)   &far=100 (metres to the arches of sheet=names)   &ds=20,60 (where the views of sheet=run are)
+//   &forest=1 (with the trees)   &props=1 (with everything else)   &font=0 (as if the typeface never came)
 //   &at=d,u,h,yaw,pitch,fov (one view: metres down the run, right of the middle, above the snow; degrees)
-// Prints load times, then for each view the draw calls (picture + three shadow passes) and thousands of triangles.
+// Prints load times, then for each view the draw calls (picture + shadows) and thousands of triangles.
 import { stage, query, num } from './stage.js';
 import { Signs } from '../js/signs.js';
 import { DEG, clamp } from '../js/math.js';
 
-const has = (k) => query.has(k) && query.get(k) !== '0', norm = (a) => { const l = Math.hypot(...a) || 1; return a.map((q) => q / l); };
+const has = (k) => query.has(k) && query.get(k) !== '0', list = (k, d) => (query.get(k) || d).split(',').map(Number);
+const norm = (a) => { const l = Math.hypot(...a) || 1; return a.map((q) => q / l); };
 
 // A sheet of signs this mountain happens to have none of: put some up. Only then, or the prices of a ride would be wrong.
 function fillIn(world) {
@@ -23,21 +25,24 @@ function fillIn(world) {
     if (!have.has(kind) && (query.get('sheet') || '').startsWith(kind)) world.signs.push({ kind, x, y: terrainAt(x, z), z, yaw, ...more });
   };
   ['steer', 'jump', 'spin', 'flip', 'grab', 'grind'].forEach((id, i) => put('lesson', 70 + i * 50, 0, { id }));
+  ['jump', 'cliff', 'rail', 'gap'].forEach((what, i) => put('jump', 240 + i * 60, 7, { what }));
   put('fork', 698, 0, { left: 'Big', right: 'Double' });
   for (let i = 0; i < 18; i++) put('flag', 560 + (i >> 1) * 9, i % 2 ? 4 : -4, { tone: (i / 6) | 0 });
 }
 
 try {
   const t0 = performance.now(), log = []; let signs, props, forest;
-  if (query.get('font') !== '0') await document.fonts.load('800 60px Anybody');
+  if (query.get('font') === '0') document.querySelector('link').remove(); else await document.fonts.load('800 60px Anybody');
   const other = async (key, file, name) => (has(key) ? new ((await import(file))[name])({ quality: query.get('q') || 'high' }) : null);
   const st = await stage(c, { setup: async (view) => {
     signs = new Signs({ quality: view.quality });
     props = await other('props', '../js/props.js', 'Props'); forest = await other('forest', '../js/forest.js', 'Forest');
   } });
   const { view, plan, world, yAt } = st;
-  world.gates ||= []; world.signs ||= []; fillIn(world);
-  const t1 = performance.now(); signs.bake(view.tex); const t2 = performance.now(); signs.setWorld(world); const t3 = performance.now();
+  fillIn(world);
+  const t1 = performance.now(); signs.bake(view.tex);
+  const t2 = performance.now(); signs.setWorld(world);
+  const t3 = performance.now();
   for (const o of [props, forest]) if (o) { await o.bake(view.tex); await o.setWorld(world); view.solids.push(o); view.casters.push(o); }
   view.solids.push(signs); view.casters.push(signs);
   log.push(`stage ${(t1 - t0).toFixed(0)} ms, bake ${(t2 - t1).toFixed(0)} ms, setWorld ${(t3 - t2).toFixed(0)} ms, `
@@ -53,50 +58,83 @@ try {
   };
   // At a point from an angle (0: from up the hill, 90: from the rider's right), a height angle and a distance.
   const orbit = (t, yaw, az, el, far, wide = 46) => {
-    const a = yaw + az * DEG, e = el * DEG, p = [t[0] + Math.sin(a) * Math.cos(e) * far, t[1] + Math.sin(e) * far, t[2] + Math.cos(a) * Math.cos(e) * far];
+    const a = yaw + az * DEG, e = el * DEG, flat = Math.cos(e) * far, p = [t[0] + Math.sin(a) * flat, t[1] + Math.sin(e) * far, t[2] + Math.cos(a) * flat];
     p[1] = Math.max(p[1], yAt(p[0], p[2]) + 0.4);
-    return { pos: p, target: t, fov: wide * DEG, cut: true, rider: ground(t[0], t[2] + 3), lamp: { pos: p, dir: norm(t.map((q, i) => q - p[i])), power: 5.2 } };
+    const lamp = { pos: p, dir: norm(t.map((q, i) => q - p[i])), power: 5.2 };
+    return { pos: p, target: t, fov: wide * DEG, cut: true, rider: ground(t[0], t[2] + 3), lamp };
   };
-  const all = (kind) => world.signs.filter((s) => s.kind === kind).sort((a, b) => b.z - a.z), pick = (kind, d = 0) => all(kind)[num('n', d)] || all(kind)[0];
+  const all = (kind) => world.signs.filter((s) => s.kind === kind).sort((a, b) => b.z - a.z);
+  const pick = (kind, d = 0) => all(kind)[num('n', d)] || all(kind)[0];
   // Riding m metres before a sign, aiming off metres to its side.
   const toward = (s, m, off = 0) => ride(ground(s.x + Math.sin(s.yaw) * m + off, s.z + Math.cos(s.yaw) * m), [s.x + off, s.y, s.z]);
-  const part = (s, right, up) => [s.x + Math.cos(s.yaw) * right, s.y + up, s.z - Math.sin(s.yaw) * right];
+  // Round a part of a sign, so many metres right of its middle and up.
+  const about = (s, right, up, ...angle) => orbit([s.x + Math.cos(s.yaw) * right, s.y + up, s.z - Math.sin(s.yaw) * right], s.yaw, ...angle);
 
   // ---- gates in every state ----
   const G = world.gates, gi = Math.min(num('n', 2), G.length - 1), g = G[gi], face = g ? Math.atan2(-g.nz, g.nx) : 0;
   const R = { pos: [0, 0, 0], vel: [0, 0, -25], d: 0, height: 0, speed: 25 }, hear = {};
   signs.connect({ on: (name, fn) => { hear[name] = fn; return () => {}; } });
   // The rider is about to come, d metres down the run, and nothing moves any more.
-  const wait = (d) => () => { hear.start({}); R.d = d; R.pos = [1e4, 0, 1e4]; for (let i = 0; i < 90; i++) signs.update(R, 1 / 60); };
+  const wait = (d) => () => {
+    hear.start({}); R.d = d; R.pos = [1e4, 0, 1e4];
+    for (let i = 0; i < 90; i++) signs.update(R, 1 / 60);
+  };
   // He went through the gate t seconds ago at 90 km/h. side 1: right into the pole on the right.
   const gone = (t, side = 0) => () => {
-    wait(g.d - 20)(); const off = side * g.w / 2, n = 24 + Math.round(t * 120);
+    wait(g.d - 20)();
+    const off = side * g.w / 2, n = 24 + Math.round(t * 120);
+    R.vel = [g.nz * 25, 0, -g.nx * 25];
     for (let k = 0; k < n; k++) {
-      const s = (k - 24) * 25 / 120; R.pos = [g.x + g.nx * off + g.nz * s, g.y, g.z + g.nz * off - g.nx * s]; R.vel = [g.nz * 25, 0, -g.nx * 25]; R.d = g.d + s;
-      if (k === 24) hear.gate({ run: g.run, i: g.i }); signs.update(R, 1 / 120);
+      const s = (k - 24) * 25 / 120;
+      R.pos = [g.x + g.nx * off + g.nz * s, g.y, g.z + g.nz * off - g.nx * s]; R.d = g.d + s;
+      if (k === 24) hear.gate({ run: g.run, i: g.i });
+      signs.update(R, 1 / 120);
     }
   };
   const before = (m) => ({ ...ride(ground(g.x - g.nz * m, g.z + g.nx * m), [g.x, g.y, g.z]), before: wait(g.d - m) });
-  const pole = (h) => ground(g.x + g.nx * (g.w / 2 + 0.35), g.z + g.nz * (g.w / 2 + 0.35), h), still = (v) => ({ ...v, before: wait(g.d - 15) });
+  const pole = (h) => ground(g.x + g.nx * (g.w / 2 + 0.35), g.z + g.nz * (g.w / 2 + 0.35), h);
+  const still = (...o) => ({ ...orbit(...o), before: wait(g.d - 15) });
 
   const S = {
-    all: () => { const a = pick('arch'), j = pick('jump'); return [before(40), before(15), toward(a, 60), toward(a, 22), toward(j, 40, -8), toward(j, 14, -3)]; },
-    gates: () => [before(80), before(40), before(15), before(6)],
-    close: () => [still(orbit(pole(1.4), face, 14, 4, 3.2)), still(orbit(pole(1.4), face, 160, 10, 3.2)), still(orbit(pole(0.3), face, 30, 22, 2.2)), still(orbit([g.x, g.y + 1, g.z], face, 24, 9, 9))],
+    all() {
+      const a = pick('arch'), j = pick('jump');
+      return [before(40), before(15), toward(a, 60), toward(a, 22), ...(j ? [toward(j, 40, -8), toward(j, 14, -3)] : [])]; // First Tracks has none
+    },
+    gates: () => [80, 40, 15, 6].map(before),
+    close: () => [
+      still(pole(1.4), face, 14, 4, 3.2), still(pole(1.4), face, 160, 10, 3.2), still(pole(0.3), face, 30, 22, 2.2),
+      still([g.x, g.y + 1, g.z], face, 24, 9, 9),
+    ],
     states: () => [0.02, 0.1, 0.5, 2].map((t) => ({ ...orbit([g.x, g.y + 1.1, g.z], face, 8, 7, 7.5), before: gone(t) })),
     brush: () => [0.04, 0.1, 0.25, 0.5, 0.8, 1.6].map((t) => ({ ...orbit(pole(0.9), face, 40, 9, 5), before: gone(t, 1) })),
-    arch: () => { const a = pick('arch', 1); return [toward(a, 100), toward(a, 50), toward(a, 20), orbit(part(a, 0, 5), a.yaw, 160, 2, 34, 60)]; },
-    arch2: () => { const a = pick('arch', 1), h = a.w / 2; return [orbit(part(a, h, 5), a.yaw, 20, 4, 16, 50), orbit(part(a, -h, 1.4), a.yaw, -30, 10, 5), orbit(part(a, 0, 7.5), a.yaw, 14, -8, 12, 50), orbit(part(a, h, 9), a.yaw, 25, -4, 5)]; },
-    night: () => { const a = pick('arch', 1), f = pick('fork'); return [toward(a, 45), toward(a, 16), orbit(part(a, 0, 1), a.yaw, 30, 14, 34, 60), toward(f, 25)]; },
+    arch() { const a = pick('arch', 1); return [toward(a, 100), toward(a, 50), toward(a, 20), about(a, 0, 5, 160, 2, 34, 60)]; },
+    arch2() {
+      const a = pick('arch', 1), h = a.w / 2;
+      return [about(a, h, 5, 20, 4, 16, 50), about(a, -h, 1.4, -30, 10, 5), about(a, 0, 7.5, 14, -8, 12, 50), about(a, h, 9, 25, -4, 5)];
+    },
+    night() { const a = pick('arch', 1); return [toward(a, 45), toward(a, 16), about(a, 0, 1, 30, 14, 34, 60), toward(pick('fork'), 25)]; },
     names: () => all('arch').map((a) => toward(a, num('far', 100))),
-    jump: () => [...new Map(all('jump').map((s) => [s.what, s])).values()].flatMap((s) => [toward(s, 14, s.x < cx(-s.z) ? 3 : -3)]).concat([toward(pick('jump'), 60, -10)]),
-    jump2: () => { const s = pick('jump'); return [orbit([s.x, s.y + 2.4, s.z], s.yaw, 12, 3, 5.5), orbit([s.x, s.y + 2.4, s.z], s.yaw, 160, 8, 6)]; },
-    fork: () => { const s = pick('fork'); return [80, 40, 15].map((m) => toward(s, m)); },
-    fork2: () => { const s = pick('fork'), m = [s.x, s.y + 4.5, s.z]; return [orbit(m, s.yaw, 14, 3, 13), orbit(m, s.yaw, 165, 4, 16), orbit(part(s, 0, 1.4), s.yaw, 25, 10, 5), orbit(part(s, 4, 6), s.yaw, 20, -6, 6)]; },
+    jump() { // one board of every sort, then the first from far off
+      const sorts = [...new Map(all('jump').map((s) => [s.what, s])).values()];
+      return [...sorts.map((s) => toward(s, 14, s.x < cx(-s.z) ? 3 : -3)), toward(pick('jump'), 60, -10)];
+    },
+    jump2() { const s = pick('jump'); return [about(s, 0, 2.4, 12, 3, 5.5), about(s, 0, 2.4, 160, 8, 6)]; },
+    fork() { const s = pick('fork'); return [80, 40, 15].map((m) => toward(s, m)); },
+    fork2() {
+      const s = pick('fork');
+      return [about(s, 0, 4.5, 14, 3, 13), about(s, 0, 4.5, 165, 4, 16), about(s, 0, 1.4, 25, 10, 5), about(s, 4, 6, 20, -6, 6)];
+    },
     lesson: () => all('lesson').flatMap((s) => [60, 30, 12].map((m) => toward(s, m))),
-    lesson2: () => { const s = pick('lesson', 1); return [orbit(part(s, 0, 4.5), s.yaw, 16, 4, 17), orbit(part(s, 0, 4.5), s.yaw, 163, 5, 19), orbit(part(s, -2, 6), s.yaw, 14, -6, 7), orbit(part(s, s.w / 2, 0.5), s.yaw, 20, 14, 4.5)]; },
-    flag: () => { const s = pick('flag', 4), d = -s.z; return [ride(ground(cx(d - 40), 40 - d), ground(cx(d), -d)), orbit([s.x, s.y + 1.3, s.z], s.yaw, 20, 6, 4), orbit([s.x, s.y + 1.8, s.z], s.yaw, -20, 4, 2.4), orbit([s.x, s.y + 1.3, s.z], s.yaw, 150, 6, 5)]; },
-    run: () => (query.get('ds') || '20,60,140,254,400,660,1120,1990').split(',').map(Number).map((d) => ({ ...ride(ground(cx(d), -d), ground(cx(d + 30), -d - 30)), before: wait(d) })),
+    lesson2() {
+      const s = pick('lesson', 1);
+      return [about(s, 0, 4.5, 16, 4, 17), about(s, 0, 4.5, 163, 5, 19), about(s, -2, 6, 14, -6, 7), about(s, s.w / 2, 0.5, 20, 14, 4.5)];
+    },
+    flag() {
+      const s = pick('flag', 4), d = -s.z, near = ride(ground(cx(d - 40), 40 - d), ground(cx(d), -d));
+      return [near, about(s, 0, 1.3, 20, 6, 4), about(s, 0, 1.8, -20, 4, 2.4), about(s, 0, 1.3, 150, 6, 5)];
+    },
+    run: () => list('ds', '20,60,140,254,400,660,1120,1990')
+      .map((d) => ({ ...ride(ground(cx(d), -d), ground(cx(d + 30), -d - 30)), before: wait(d) })),
   };
 
   if (query.get('sheet') === 'budget') { // the most expensive places of a whole ride, shadows included
@@ -107,26 +145,31 @@ try {
         const cam = ride(ground(cx(d) + u, -d), ground(cx(d + 30), -d - 30));
         R.d = d; signs.update(R, 0.016); view.lamp = night ? cam.lamp : null; view.rider = cam.rider; view.frame(cam, 0);
         const c = signs.stats.calls, t = signs.stats.tris; total += t; n++;
-        if (c > calls[0]) calls = [c, d]; if (t > tris[0]) tris = [t, d];
+        if (c > calls[0]) calls = [c, d];
+        if (t > tris[0]) tris = [t, d];
       }
     }
-    log.push(`most calls ${calls[0]} at ${calls[1]} m, most triangles ${(tris[0] / 1000).toFixed(1)}k at ${tris[1]} m, on average ${(total / n / 1000).toFixed(1)}k in ${n} views`);
+    log.push(`most calls ${calls[0]} at ${calls[1]} m, most triangles ${(tris[0] / 1000).toFixed(1)}k at ${tris[1]} m, `
+      + `on average ${(total / n / 1000).toFixed(1)}k in ${n} views`);
   } else if (query.get('sheet') === 'art') { // the atlas as it is painted: red is the white ink, green the yellow one, blue the dark one
     const atlas = signs.letter();
-    atlas.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;object-fit:contain;background:#444;z-index:9'; document.body.append(atlas);
+    atlas.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;object-fit:contain;background:#444;z-index:9';
+    document.body.append(atlas);
   } else {
     let views = (S[query.get('sheet')] || S.gates)();
-    if (has('at')) { const [d, u, h, yaw, pitch, wide] = query.get('at').split(',').map(Number); views = [{ d, u, h, yaw, pitch, fov: wide || 62, before: wait(d) }]; }
-    if (query.has('only')) views = query.get('only').split(',').map((i) => views[+i]);
+    if (has('at')) { const [d, u, h, yaw, pitch, wide] = list('at'); views = [{ d, u, h, yaw, pitch, fov: wide || 62, before: wait(d) }]; }
+    if (query.has('only')) views = list('only').map((i) => views[i]);
     const cost = [], frame = view.frame.bind(view), picture = signs.main.bind(signs), night = view.cond.night > 0.5; let shade = 0;
     signs.main = () => { shade = signs.stats.calls; picture(); };
     view.frame = (cam) => {
       view.lamp = night ? cam.lamp || null : null; if (cam.rider) view.rider = cam.rider;
       frame(cam, 0); cost.push(`${signs.stats.calls - shade}+${shade}/${(signs.stats.tris / 1000).toFixed(1)}k`);
     };
-    const t4 = performance.now(); await st.sheet(views, { cols: num('cols', 2), w: num('w', 960), h: num('h', 540) });
+    const t4 = performance.now();
+    await st.sheet(views, { cols: num('cols', 2), w: num('w', 960), h: num('h', 540) });
     log.push(`frames ${(performance.now() - t4).toFixed(0)} ms, calls and triangles: ${cost.join('  ')}`);
-    const t5 = performance.now(); for (let i = 0; i < 300; i++) { signs.update(R, 0.016); signs.prepare(view, 0.016); }
+    const t5 = performance.now();
+    for (let i = 0; i < 300; i++) { signs.update(R, 0.016); signs.prepare(view, 0.016); }
     log.push(`update and prepare ${((performance.now() - t5) / 300).toFixed(3)} ms`);
   }
   window.__log = log.join('\n');

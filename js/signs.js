@@ -503,7 +503,7 @@ function flag(G, near) {
 const ARCH = { tall: 2.7, under: 5.6 };
 const LESSON = { w: 22, wide: 10, tall: 3.4, under: 4.8 };
 const FORK = { long: 6.4, tall: 2.1, under: 4.7, tip: 1.25 };
-const bannerWidth = (w) => clamp(w * 0.5, 10, 18);
+const bannerWidth = (w) => clamp(w * 0.5, 14, 18); // less than 14 leaves too little room for a name beside two diamonds
 const archKey = (s) => `arch ${s.zone} ${round(s.w * 4)}`; // the same name on a wider arch is another picture
 const codeOf = (zone) => ZONES[zone]?.code || 'blue';
 

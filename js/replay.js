@@ -42,7 +42,7 @@ export class Replay {
     this.clock += dt; this.since += dt;
     if (this.since >= EVERY) {
       this.since = 0;
-      const i = this.n++ % KEEP, f = this.ring[i] || (this.ring[i] = { at: 0, R: {} });
+      const i = this.n++ % KEEP, f = this.ring[i] ||= { at: 0, R: {} };
       f.at = this.clock; copy(f.R, R);
     }
     if (this.want && this.clock >= this.want.to) this.cut(this.want.to);
@@ -53,7 +53,7 @@ export class Replay {
     this.want = null;
     for (let i = Math.max(0, this.n - KEEP); i < this.n; i++) {
       const f = this.ring[i % KEEP];
-      if (f && f.at >= from && f.at <= end) { frames.push(f); this.ring[i % KEEP] = null; } // null: already lifted for an earlier jump
+      if (f.at >= from && f.at <= end) frames.push({ at: f.at, R: copy({}, f.R) }); // a copy: the next jump may need the same moments for its run-up
     }
     if (frames.length > 20) this.best = { frames, up: up - frames[0].at, down: down - frames[0].at, length: frames[frames.length - 1].at - frames[0].at, air, events: this.events.filter((e) => e.at >= frames[0].at && e.at <= end).map((e) => ({ ...e, at: e.at - frames[0].at })) };
   }
