@@ -448,7 +448,8 @@ What there is no limit to for one address alone is messages: whoever fills all t
 day for everybody in about 40 minutes. Then nobody rides together until midnight UTC; it costs nothing more, and riding alone goes on.
 A room closes ten minutes after the last one has left and after four hours at the latest.
 
-To try it: `npx wrangler dev`, then http://localhost:8787 in two windows, or `node tools/together.mjs run`. To put it on the web: `npx wrangler deploy`, nothing else.
+To try it: `npx wrangler dev`, then http://localhost:8787 in two windows, or `node tools/together.mjs run`.
+To put it on the web: push to `main`. Cloudflare runs `node --test` and, if all of it passes, `npx wrangler deploy`. The same command does it by hand.
 
 ## Skis (`skis.js`, `skipose.js`, `gear.js`)
 
