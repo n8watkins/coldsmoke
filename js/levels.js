@@ -149,4 +149,5 @@ export const ZONES = {
   'The big one': { code: 'double', tip: 'Three seconds in the air' },
   'The gap': { code: 'double', tip: 'Take the big ramp in the middle' },
   'Home run': { code: 'green', tip: 'Finish your combo before the line' },
+  'The cloud': { code: 'green', tip: 'Ride on. There is more below' },
 };

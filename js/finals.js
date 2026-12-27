@@ -22,19 +22,23 @@ export function fly(v, up, h, near, table, steep) {
 
 export const FINALS = {
   // Down a start hill into a garden of rails: always one straight ahead, and on both sides one that is harder.
-  garden(c, { top = 1500, rows = 4, slope = 11, len = 17, run = 1.35 }) {
+  // `gate: false` where it does not begin at the top of the mountain.
+  garden(c, { top = 1500, rows = 4, slope = 11, len = 17, run = 1.35, gate = true }) {
     const { r } = c, kinds = ['box', 'rail', 'rainbow', 'kink'], i0 = r.int(0, 3);
-    c.top = top; c.lit = 0;
-    c.zone('Rail garden', { from: -40 });
-    c.shape({ W: 34, wallH: 9, wallW: 64, rough: 0.05, groom: 1, treeOut: 0.8 }, 20);
-    c.slope(121, 6); c.slope(4, 4); c.mark('park', 0);
-    c.slope(20, 27); c.lead(0, 6);
+    const begin = c.d; c.lit = 0;
+    if (gate) {
+      c.top = top;
+      c.zone('Rail garden', { from: -40 });
+      c.shape({ W: 34, wallH: 9, wallW: 64, rough: 0.05, groom: 1, treeOut: 0.8 }, 20);
+      c.slope(121, 6); c.slope(4, 4); c.mark('park', 0);
+      c.slope(20, 27); c.lead(0, 6);
+    }
     for (let k = 0; k < rows; k++) {
       c.slope(c.secs(k ? run : 0.7), slope);
       for (const i of [-1, 0, 1]) c.plan.rails.push({ d: c.d + (i ? 5 : 0), u: i * 7.5 + (k % 2 ? 2 : -2), len: len + k * 2, kind: i ? kinds[(i0 + k * 2 + i + 1) % 4] : k % 2 ? 'rail' : 'box' });
       c.slope(len + k * 2, slope);
     }
-    c.slope(16, slope); c.calm(-60);
+    c.slope(16, slope); c.calm(gate ? -60 : begin);
     c.plan.marks.parkEnd = c.d;
   },
   // airs: seconds in the air at each, for somebody who just rides on.

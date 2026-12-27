@@ -6,6 +6,7 @@
 // puts on it what belongs there. It knows nothing of the others, so they can come in any order: see PARTS.
 import { rng, smooth, lerp, clamp, sat, sign, DEG, TAU } from './math.js';
 import { Noise } from './noise.js';
+import { CLOUDS } from './chain.js';
 import { WOODS, plantWood } from './thicket.js';
 import { PIPES } from './superpipe.js';
 import { FINALS } from './finals.js';
@@ -94,6 +95,8 @@ class Builder {
   calm(from, to = this.d) { this.plan.calm.push([from, to]); }
   // What can only be placed once the run is bent into shape.
   then(fn) { this.later.push(fn); }
+  // A chairlift beside the run, from just below the finish to la metres from the top.
+  lift(la) { this.then((plan) => { plan.lift = chairlift(plan, la ?? Math.min(plan.marks.park - 46, plan.marks.finish - 360)); }); }
 
   within(name) { const { zones } = this.plan; return zones[zones.length - 1]?.name === name; }
   zone(name, { arch = 0, from = this.d } = {}) {
@@ -169,6 +172,7 @@ const PARTS = {
   ...WOODS, // levels made of trees
   ...PIPES, // and of a very big pipe
   ...FINALS, // rails, and jumps that keep growing
+  ...CLOUDS, // and what joins one mountain to the next
 
   // The gate stands on a ledge that carries on while the mountain falls away beneath it, and breaks off. Two seconds in you are in the air.
   cornice(c, { top = 1500, edge = 7.5, steep = 39, land = 46, W = 42, wallH = 0, wallW = 90, rocky = 0 }) {
@@ -600,7 +604,7 @@ const PARTS = {
     if (beyond > 5) c.slope(40, 2);
     c.slope(Math.min(Math.max(c.top - c.fallen - VALLEY, 0) / tan(beyond), END - c.d), beyond);
     c.slope(END - c.d, 0.3);
-    c.then(() => { plan.lift = chairlift(plan, lift ?? Math.min(plan.marks.park - 46, plan.marks.finish - 360)); plan.village = village(plan, chalets, reach); });
+    c.lift(lift); c.then(() => { plan.village = village(plan, chalets, reach); });
   },
 };
 

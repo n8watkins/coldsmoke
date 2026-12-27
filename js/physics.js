@@ -186,21 +186,20 @@ export class Physics {
     this.held = { q: qid(), p: [0, 0, 0], v: [0, 0, 0], turning: [0, 0, 0] }; // see hold()
     this.off = { q: [0, 0, 0], w: [0, 0, 0], p: [0, 0, 0], v: [0, 0, 0], from: qid(), t: 9, rate: 10, behind: 0, moving: false };
 
-    this.rails = world.rails.map(railLine);
     this.styles = {};
     this.turns = freshTurns();
     this.ghost = { t: 0, eta: 0, spin: 0, flip: 0, spinRate: 0, flipRate: 0, grab: null, free: false, asked: false, turns: freshTurns() }; // see foresee()
     this.impact = 0; this.doomed = false; // of the landing ahead, see predict()
     this.path = { clear: new Float32Array(200), n: 0, eta: 0 }; // and how far above the snow the way there is, every STRIDE seconds
-    this.passed = new Int32Array(24).fill(-1); this.passedAt = 0; // close calls already counted
+    this.passed = new Int32Array(24); this.passedAt = 0; // close calls already counted
     this.met = new Map(); // and when we last went close by somebody, in seconds of the run
-    Object.assign(this, findRim(world)); this.gully = { deep: 0, off: 0, way: 0 }; this.bend = this.turnIn = 0; // see inGully(), dropIn(), bankRound()
-    this.gates = world.gates || []; this.gateDone = new Uint8Array(this.gates.length); this.was = [0, 0, 0]; // see passGates()
+    this.gully = { deep: 0, off: 0, way: 0 }; this.bend = this.turnIn = 0; // see inGully(), dropIn(), bankRound()
+    this.was = [0, 0, 0]; // see passGates()
     this.hit = { kind: null, x: 0, z: 0, deep: 0, who: null };
     this.aside = 0; // metres to the right of the middle, at the gate and where they stop: with company, everybody has a place of their own
-    this.movers = world.movers || []; this.self = null; // who else is out here, and which of them we are, if we are one: nobody runs into themselves
+    this.self = null; // which of world.movers we are, if we are one: nobody runs into themselves
     this.ahead = { vh: 0, turn: 0, secs: 0, t: 0, need: 0 }; this.nudge = 0; // see instinct()
-    this.pipe = world.plan.superpipe ? new WallRide(this, T) : null; // riding a superpipe, where there is one
+    this.settle(world);
     // Bound once so the queries never allocate.
     this.onTree = (i, q) => this.touchTree(i, q);
     this.onRock = (i, q) => this.touchRock(i, q);
@@ -215,6 +214,24 @@ export class Physics {
   }
 
   // --- Lifecycle -----------------------------------------------------------------------------------
+  // Everything we know about one mountain.
+  settle(world) {
+    this.world = world; this.rails = world.rails.map(railLine);
+    this.gates = world.gates || []; this.gateDone = new Uint8Array(this.gates.length); this.nextGate = 0;
+    this.movers = world.movers || []; // who else is out here
+    Object.assign(this, findRim(world));
+    this.pipe = world.plan.superpipe ? new WallRide(this, T) : null; // riding a superpipe, where there is one
+    this.passed.fill(-1); this.passedAt = 0;
+  }
+  // Somewhere else, x, y, z metres from here, and perhaps on another mountain, with the ride going on as if nothing had happened: see
+  // seam() in chain.js. Only where nothing but even snow is in reach, both here and there.
+  carry(world, { x, y, z }) {
+    if (world !== this.world) this.settle(world);
+    for (const a of [this.p, this.c, this.held.p, this.was, this.state.pos]) { a[0] += x; a[1] += y; a[2] += z; }
+    if (this.rest.to) { this.rest.to[0] += x; this.rest.to[1] += z; }
+    this.stuckD -= z; this.lineD -= z; this.stopD -= z;
+    this.state.d = -this.state.pos[2]; this.state.groundY += y;
+  }
   reset() {
     const R = this.state, d = -6;
     this.rand = rng(this.world.plan.seed * 17 + 1);
@@ -451,7 +468,7 @@ export class Physics {
 
     if (!done && this.rest.bite(Math.hypot(v[0], v[1], v[2]), busy)) return;
     if (done || this.obstacles(h) || this.stranded(h) || this.fellInGap(p[1])) return;
-    if (!this.tryRail(p[0], p[1], p[2], false) && -p[2] > plan.marks.finish) this.finish();
+    if (!this.tryRail(p[0], p[1], p[2], false) && -p[2] > plan.marks.finish && !plan.cloud?.below) this.finish();
   }
 
   // Forward and right for a heading, laid into the plane with normal n.
