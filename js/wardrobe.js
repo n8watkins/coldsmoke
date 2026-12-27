@@ -126,7 +126,7 @@ export class Closet {
       return;
     }
     const left = earn ? PRIZES.filter((x) => !earn.has(x.key)).length : 0, d = ui.input.device;
-    tag.replaceChildren(h('span', '', ...(d === 'gamepad' ? [h('kbd', 'round', 'LB'), ' ', h('kbd', 'round', 'RB'), ' to turn around'] : d === 'touch' ? ['Drag to turn around'] : ['Drag, or press ', key('Q'), ' ', key('E'), ' to turn around'])), h('span', 'left', left ? `${PRIZES.length - left} of ${PRIZES.length} won` : 'You won everything'));
+    tag.replaceChildren(h('span', '', ...(d === 'gamepad' ? [h('kbd', 'round', 'LB'), ' ', h('kbd', 'round', 'RB'), ' to turn around'] : d === 'touch' ? ['Drag to turn around'] : ['Drag, or press ', key(ui.input.printed('Q')), ' ', key(ui.input.printed('E')), ' to turn around'])), h('span', 'left', left ? `${PRIZES.length - left} of ${PRIZES.length} won` : 'You won everything'));
   }
 
   // ---- Choosing -----------------------------------------------------------------------------------

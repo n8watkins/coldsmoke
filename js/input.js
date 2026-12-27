@@ -4,13 +4,15 @@
 // left indy, down melon, right mute, up tail (J K L I, a four-way slide on touch, X / RB / B / Y on a pad).
 import { clamp } from './math.js';
 
-// Physical key positions (`code`), so WASD is the same shape on every keyboard layout.
+// Physical key positions (`code`), so WASD is the same shape on every keyboard layout. What is printed on the keys is another matter,
+// see `printed`.
 const HOLD = {
   ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right',
   ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down',
   Space: 'jump', ShiftLeft: 'boost', ShiftRight: 'boost',
   KeyJ: 'indy', KeyK: 'melon', KeyL: 'mute', KeyI: 'tail',
   KeyZ: 'indy', KeyX: 'melon', KeyC: 'mute', KeyV: 'tail',
+  KeyY: 'indy',                  // where a German keyboard has its Z, for as long as we do not know that it is one
 };
 const TAP = { Enter: 'confirm', NumpadEnter: 'confirm', Escape: 'pause', KeyP: 'pause', KeyR: 'reset', KeyQ: 'camera', KeyT: 'radio', KeyG: 'wave', KeyH: 'moves' };
 const MENU = {
@@ -19,6 +21,11 @@ const MENU = {
 };
 const GRABS = ['indy', 'melon', 'mute', 'tail'];
 const STEER = { left: 1, right: 1, up: 1, down: 1 };
+// The letters that sit elsewhere on German and on French keyboards, and the languages that are mostly typed on those.
+const LAYOUTS = [
+  { speak: /^(de|cs|sk|sl|hr|hu|fr-CH)\b/i, keys: { KeyY: 'Z', KeyZ: 'Y' } },
+  { speak: /^(fr(?!-C[AH])|nl-BE)\b/i, keys: { KeyQ: 'A', KeyA: 'Q', KeyW: 'Z', KeyZ: 'W', KeyM: ',' } },
+];
 
 // Standard gamepad mapping.
 const PAD = { jump: 0, mute: 1, indy: 2, tail: 3, melon: 5, boost: 7, up: 12, down: 13, left: 14, right: 15 };
@@ -57,7 +64,10 @@ export class Input {
     this._menu = null;
     this._device = matchMedia('(hover: none) and (pointer: coarse)').matches ? 'touch' : 'keyboard';
     this.wasd = false;           // steering with the left hand (then grabs are J K L I) or on the arrows (then Z X C V)
-    this.onDevice = null;        // called with the new device when the player switches
+    this.onDevice = null;        // called with the new device when the player switches, and when we learn more about their keys
+    // A first guess, until the browser or the first key pressed knows better. Most browsers tell only the page that was opened, not one inside it.
+    this.letters = LAYOUTS.find((l) => l.speak.test(navigator.language))?.keys || {};
+    navigator.keyboard?.getLayoutMap?.().then((map) => { this.letters = {}; for (const [code, key] of map) this._learn(code, key); this.onDevice?.(this._device); }, () => {});
     this.onMute = null;          // called when the key for it goes down, whatever the game is busy with
 
     const on = (name, fn, opts) => addEventListener(name, fn, opts);
@@ -78,6 +88,17 @@ export class Input {
   // The last device used: 'keyboard' (or mouse), 'gamepad' or 'touch'.
   get device() { return this._device; }
   set device(d) { if (d !== this._device) { this._device = d; this.onDevice?.(d); } }
+
+  // What the player's own keyboard has where an American one has this letter. The game goes by position, so what the screens say has to go by this.
+  printed(letter) { return this.letters[`Key${letter}`] || letter; }
+  _learn(code, key, shift) {
+    const us = /^Key(.)$/.exec(code)?.[1], is = String(key).toUpperCase();
+    // Keyboards for other alphabets have the American letters on them as well. With Shift, only a letter says what the key is.
+    if (!us || !(shift ? /^\p{Script=Latin}$/u : /^[\p{Script=Latin}\p{P}\p{S}]$/u).test(is) || is === this.printed(us)) return;
+    // One key is enough to know the usual layouts by, and to know that a guess was wrong.
+    this.letters = LAYOUTS.find((l) => l.keys[code] === is)?.keys || (is === us ? {} : { ...this.letters, [code]: is });
+    this.onDevice?.(this._device);
+  }
 
   // While a menu is open it receives 'up' 'down' 'left' 'right' 'confirm' 'back' 'moves' 'start' 'turnleft' 'turnright', and poll() reports a rider doing nothing.
   // Whatever is held when it closes has to be let go first, so choosing "Drop in" with Space does not also jump.
@@ -136,6 +157,7 @@ export class Input {
     if (e.isComposing) return;
     // Leave browser shortcuts alone. Shift is a game key, so it does not count as one.
     if (e.ctrlKey || e.metaKey || e.altKey) return;
+    this._learn(e.code, e.key, e.shiftKey);
     if (document.activeElement?.type === 'text' && !/^(Enter|NumpadEnter|Escape|ArrowUp|ArrowDown)$/.test(e.code)) return; // somebody is writing their name, and there may be an M in it
     if (e.code === 'KeyM') { e.preventDefault(); if (!e.repeat) this.onMute?.(); return; }
     if (this._menu) return this._menuKey(e);

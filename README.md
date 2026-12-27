@@ -97,7 +97,7 @@ It needs a browser with WebGL 2, and any web server, because browsers do not loa
 node tools/serve.mjs
 ```
 
-Then open http://localhost:8080. Useful extras in the address: `?level=night-shift`, `?seed=42`, `?cond=2` (0 to 2), `?q=low`, `?bot` to watch it ride by itself.
+Then open http://localhost:8080. Useful extras in the address: `?level=night-shift`, `?seed=42` (the mountain of a free ride), `?cond=2` (0 to 2), `?q=low`, `?bot` to watch it ride by itself.
 
 The rooms for riding together need a server, which is in `worker/`. To try them on your own computer:
 

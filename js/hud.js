@@ -145,7 +145,7 @@ const CRASH = {
   chase: ['Caught by a bear', 'Keep riding and it gives up.'],
   shove: ['Shoved by a bear', 'When it growls, it is time to go.'],
   rider: ['Ran into another rider', 'Whoever is in front has the right of way.'],
-  gap: ['Fell in the crevasse', 'Hold {boost} on the way in, and let go of {jump} right at the edge.'],
+  gap: ['Fell in the crevasse', 'Take the big ramp in the middle. It carries you across.'],
   sideways: ['Landed sideways', 'Let go of the spin a little sooner.'],
   over: ['Flipped too far', 'Let go of the flip a little sooner.'],
   short: ['Not all the way round', 'Let go sooner, or save the flip for a bigger jump.'],
@@ -223,6 +223,8 @@ export class UI {
     this.open = null;            // the menu that has the keys, or null while riding
     this.aside = null;           // 'settings' or 'moves', while one of them covers the menu it was opened from
     this.leaving = [];           // boards on their way down
+    this.helpKeys = [];          // where a button shows the key for the list of moves
+    this.airWord = new Text();   // on glass there are no keys
     this._deaf(0);
     // What the menu leaves uncovered, a place to frame a subject: its middle, -1 to 1 right and up, and its height as a part of the page.
     this.opening = [0, 0, 1];
@@ -519,7 +521,7 @@ export class UI {
     const act = (name, value, sound = 'click') => () => { this.sound(sound); this.fn(name, value); };
     const gap = () => h('div', 'gap');
     const dressing = () => button('dress', 'Wardrobe', act('wardrobe')); this.dressing = dressing;
-    const learn = (text) => h('button', 'board small learn', { type: 'button', onclick: (e) => this._moves(null, e.currentTarget) }, h('span', '', text), key('H'));
+    const learn = (text) => h('button', 'board small learn', { type: 'button', onclick: (e) => this._moves(null, e.currentTarget) }, h('span', '', text), this.helpKeys[this.helpKeys.push(key('H')) - 1]);
 
     const together = this.lobby.sheets({ mark, button, go, learn, cut, names: CONDITIONS }), [first, second] = this.lobby.doors;
     // Title, which is also the loading screen: the wordmark goes up first and stays up.
@@ -621,7 +623,7 @@ export class UI {
     // Board or skis. All of it: whoever builds a better place for clothes can put this row there.
     this.gears = group('Board or skis', GEARS.map(({ id, name }) => { const b = choice(id, picture(riding(id)), () => set({ gear: id }, 'gear', id)); b.setAttribute('aria-label', name); return b; })); this.under = h('span');
     return [row('flat gear', ['Ride', this.under], this.gears), row('wear', ['Outfit', this.wearing], this.outfits), row('picture', 'Graphics', group('Graphics quality', this.qualities), this.warning),
-      row('loud', 'Music', this.music, h('div', '', 'Effects'), this.effects, this.dial.row), row('flat hear', 'Sound', group('Sound', this.sounds)), row('flat help', 'Keys in the air', group('Keys in the air', this.airKeys))];
+      row('loud', 'Music', this.music, h('div', '', 'Effects'), this.effects, this.dial.row), row('flat hear', 'Sound', group('Sound', this.sounds)), row('flat help', [this.airWord], group('Keys in the air', this.airKeys))];
   }
 
   _conditions(list) {
@@ -709,7 +711,8 @@ export class UI {
     if (what in PUSH && device !== 'keyboard') return stickCap(what);
     if (device === 'gamepad') { const k = key(ON_PAD[what]); k.className = 'round'; return k; }
     if (device === 'touch') { const k = key(UNDER_THUMB[what]); if (what in ON_ARROWS) k.prepend('Grab '); k.className = `thumb ${what}`; return k; }
-    return key({ jump: 'Space', boost: 'Shift' }[what] || (wasd ? LEFT_HAND : ON_ARROWS)[what] || what);
+    const letter = (wasd ? LEFT_HAND : ON_ARROWS)[what];
+    return key({ jump: 'Space', boost: 'Shift' }[what] || (letter ? this.input.printed(letter) : what));
   }
   // A line with controls in it, such as 'Hold {jump}', ready to go on a board.
   words(text) { return text.split(/\{(\w+)\}/).flatMap((part, i) => (i % 2 ? [LIGHTS[part] ? lamp(part) : this.cap(part)] : part ? [part] : [])); }
@@ -718,19 +721,20 @@ export class UI {
 
   // What the hands do, for whatever they are holding.
   _explain() {
-    const d = this.input.device, wasd = this.input.wasd, grabs = wasd ? ['J', 'K', 'L', 'I'] : ['Z', 'X', 'C', 'V'];
+    const d = this.input.device, wasd = this.input.wasd, keys = (letters) => [...letters].map((l) => this.input.printed(l));
     const rows = {
-      keyboard: [[wasd ? ['W', 'A', 'S', 'D'] : ARROWS, 'Steer. In the air, spin and flip'], [['Space'], 'Hold, then let go to jump'], [grabs, 'Grab in the air'], [['Shift'], 'Boost. In the air, stretch out']],
+      keyboard: [[wasd ? keys('WASD') : ARROWS, 'Steer. In the air, spin and flip'], [['Space'], 'Hold, then let go to jump'], [keys(wasd ? 'JKLI' : 'ZXCV'), 'Grab in the air'], [['Shift'], 'Boost. In the air, stretch out']],
       gamepad: [[['Left stick'], 'Steer. In the air, spin and flip'], [['A'], 'Hold, then let go to jump'], [['X', 'Y', 'B', 'RB'], 'Grab in the air'], [['RT'], 'Boost. In the air, stretch out']],
       touch: [[['Left thumb'], 'Steer. In the air, spin and flip'], [['Right thumb'], 'Hold Jump, then let go. Slide Grab to pick one']],
     }[d];
     const more = {
-      keyboard: [[['up', 'down'], 'Tuck for speed. Brake, stop, sit down'], [['Q'], 'Change camera'], [['G'], 'Wave'], [['R'], 'Put me back on the run'], [['T'], 'Next radio station'], [['M'], 'Sound on or off'], [['Esc'], 'Pause']],
+      keyboard: [[['up', 'down'], 'Tuck for speed. Brake, stop, sit down'], [keys('Q'), 'Change camera'], [keys('G'), 'Wave'], [keys('R'), 'Put me back on the run'], [keys('T'), 'Next radio station'], [keys('M'), 'Sound on or off'], [['Esc'], 'Pause']],
       gamepad: [[['Left stick'], 'Up to tuck. Down to brake, stop, sit down'], [['LB'], 'Change camera'], [['L3'], 'Wave'], [['Back'], 'Put me back on the run'], [['R3'], 'Next radio station'], [['Start'], 'Pause']],
       touch: [[['Left thumb'], 'Up to tuck. Down to brake, stop, sit down'], [['Top right'], 'Pause, next radio station, wave']],
     }[d];
     const fill = (el, list, foot) => el.replaceChildren(...list.flatMap(([k, text]) => [h('dt', '', ...k.map(key)), h('dd', '', text)]), foot ? h('p', '', foot) : '');
     fill(this.allControls, [...rows, ...more]);
+    for (const k of this.helpKeys) k.textContent = this.input.printed('H');
     for (const el of [this.dropKey, this.onwardKey]) el.replaceChildren(...{ keyboard: [key('Enter')], gamepad: [h('kbd', 'round', 'A')], touch: [] }[d]);
   }
 
@@ -907,6 +911,7 @@ export class UI {
     const touch = this.input.device === 'touch', riding = this.screen === 'ride';
     flag(this.root, 'touch', touch);
     this.root.dataset.device = this.input.device;
+    this.airWord.data = touch ? 'Hints in the air' : 'Keys in the air';
     if (this.thumbs) this.thumbs.show(touch && riding);
     this._explain();
     this.rideHud?.coach.reword(); this.rideHud?.lesson.reword();
@@ -1340,7 +1345,7 @@ class Coach {
     for (const [event, lesson] of [['pop', 'jump'], ['grab', 'grab'], ['boostStart', 'boost']]) ui.bus.on(event, () => { if (ui.screen === 'ride') this.learn(lesson); });
   }
 
-  reset() { this.now = null; this.held = 0; this.box.replaceChildren(); }
+  reset() { this.now = null; this.held = 0; this.box.replaceChildren(); this.ui.thumbs?.hint(null); }
 
   learn(lesson) {
     if (this.done[lesson]) return;
@@ -1412,7 +1417,7 @@ class Lesson {
   constructor(ui) {
     this.ui = ui;
     this.count = new Text(); this.name = new Text();
-    this.line = h('div', 'let'); this.more = h('p'); this.lamps = h('div', 'lamps', ...Object.keys(LIGHTS).map((k) => lamp(k)));
+    this.line = h('div', 'let'); this.more = h('p'); this.lamps = h('div', 'lamps', { 'aria-hidden': 'true' }, ...Object.keys(LIGHTS).map((k) => lamp(k)));
     this.board = h('div', 'board', h('div', 'which', h('span', '', this.count), h('b', '', this.name)), h('div', 'say', this.line, this.more), this.lamps);
     // Like the boards on a sharp bend: this way.
     this.bend = h('div', 'bend', h('i'), h('i'), h('i'));
@@ -1492,7 +1497,7 @@ class Hands {
     this.jump = snow[0]; [this.sit, this.hop] = rest;
     this.left = h('div', 'side'); this.right = h('div', 'side');
     this.go = h('span', '', 'Let go: '); this.lead = new Text('Landing'); this.word = new Text('');
-    this.light = h('div', 'light', h('div', 'lamps', ...Object.keys(LIGHTS).map((k) => lamp(k, true))), h('div', '', h('p', '', this.go, this.lead), h('div', 'let', this.word)));
+    this.light = h('div', 'light', h('div', 'lamps', { 'aria-hidden': 'true' }, ...Object.keys(LIGHTS).map((k) => lamp(k, true))), h('div', '', h('p', '', this.go, this.lead), h('div', 'let', this.word)));
     this.el = h('div', 'hands', h('div', 'aloft', this.left, this.light, this.right), row('rail', rail), row('snow', snow), row('fallen', fallen), row('rest', rest));
     this.reset();
   }
@@ -1521,21 +1526,26 @@ class Hands {
     this.left.replaceChildren(...(arrows ? grabs : turns)); this.right.replaceChildren(...(arrows ? turns : grabs));
   }
 
-  show(what) { if (this.what === what) return; this.what = what; this.el.dataset.show = what; this.ui.thumbs?.aloft(what === 'aloft'); if (what !== 'rest') { this.rest = null; this.ui.thumbs?.resting(null); } }
+  // With the keys switched off, the landing light and how to get going again stay: nobody knows those by heart.
+  show(what, bare = false) {
+    if (this.what === what && this.bare === bare) return;
+    this.what = what; this.bare = bare; this.el.dataset.show = what; flag(this.el, 'bare', bare); this.ui.thumbs?.aloft(what === 'aloft' && !bare);
+    if (what !== 'rest') { this.rest = null; this.ui.thumbs?.resting(null); }
+  }
 
   update(R, hushed, taught) {
     const { input, settings } = this.ui, k = input.out, air = R.mode === 'air' ? R.air : null;
     if (input.wasd !== this.wasd || input.device !== this.device) this.label();
+    const bare = settings.keys === false;
     let what = 'none';
-    if (settings.keys !== false && !taught) {
+    if (!taught) {
       // In the air only with time to do something. Then it stays until the board is down.
       if (air) what = this.what === 'aloft' || (air.free !== false && air.eta > 0.55) ? 'aloft' : 'none';
-      else if (R.mode === 'grind') what = 'rail';
       else if (R.mode === 'crash') what = R.crash?.t > 0.9 && !hushed ? 'fallen' : 'none';
       else if (R.rest) what = 'rest';
-      else if (R.mode === 'ground' && !hushed) what = 'snow';
+      else if (!bare) what = R.mode === 'grind' ? 'rail' : R.mode === 'ground' && !hushed ? 'snow' : 'none';
     }
-    this.show(what);
+    this.show(what, bare);
     if (what === 'rest' && (R.rest !== this.rest || k.jump !== this.held)) {
       this.rest = R.rest; this.held = k.jump; const up = R.rest === 'stand';
       this.sit.word.data = up ? 'Sit down' : 'Roll over'; this.hop.word.data = k.jump ? 'Let go' : up ? 'Hop' : 'Hop up';
@@ -1572,7 +1582,7 @@ class Book {
     const plate = (m) => h('button', 'tile', { type: 'button', role: 'tab', value: m.id, onclick: () => { ui.sound('click'); this.show(m.id); }, onfocus: () => this.show(m.id) }, picture(tile(m.id)), h('span', '', m.tag || m.name));
     this.plates = h('div', 'plates', { role: 'tablist', 'aria-label': 'Moves' }, ...MOVES.map(plate));
     this.film = picture(`<svg viewBox="${SCENE}" aria-hidden="true"></svg>`);
-    this.hint = h('div', 'hint'); this.lamps = h('div', 'lamps', ...Object.keys(LIGHTS).map((k) => lamp(k)));
+    this.hint = h('div', 'hint'); this.lamps = h('div', 'lamps', { 'aria-hidden': 'true' }, ...Object.keys(LIGHTS).map((k) => lamp(k)));
     this.code = h('span', 'code'); this.name = h('span', 'let'); this.hard = h('span', 'hard');
     this.steps = h('ul', 'steps'); this.note = h('p', 'tip'); this.worth = h('dl', 'worth');
     const film = h('div', 'film', this.film, this.lamps, this.hint);

@@ -432,6 +432,7 @@ kbd.thumb { padding-inline: .8em; border-radius: 9em; gap: .35em; }
 .light p { font-size: max(10.5px, 12.5 * var(--u)); line-height: 1.1; white-space: pre; }
 .light p::first-letter { text-transform: uppercase; }
 .hands[data-small] .light p span { display: none; }
+.hands[data-bare] .side { display: none; }
 .light .let { font-size: calc(26 * var(--u)); font-stretch: 78%; padding-top: .04em; }
 .light[data-now="none"] { display: none; }
 .light[data-now="perfect"], .light[data-now="clean"] { background: #1c8a48; }
@@ -729,8 +730,8 @@ kbd.thumb { padding-inline: .8em; border-radius: 9em; gap: .35em; }
 .cs[data-form="tall"] .side .act { flex: 1; }
 .cs[data-form="tall"] .rail { flex-wrap: wrap; justify-content: center; }
 /* There is only room for all that where the speed is, and nobody looks at the speed in the air. */
-.cs[data-form="tall"]:not([data-touch]) .aloft { margin-bottom: calc(-76 * var(--u)); }
-.cs[data-form="tall"]:not([data-touch]) .hud:has(.hands[data-show="aloft"]) .speed { opacity: 0; }
+.cs[data-form="tall"]:not([data-touch]) .hands:not([data-bare]) > .aloft { margin-bottom: calc(-76 * var(--u)); }
+.cs[data-form="tall"]:not([data-touch]) .hud:has(.hands[data-show="aloft"]:not([data-bare])) .speed { opacity: 0; }
 /* With thumbs on both corners it fits between the stick and Boost. */
 .cs[data-form="tall"][data-touch] .hands { bottom: calc(env(safe-area-inset-bottom, 0px) + 130px - var(--b)); right: 92px; justify-items: end; }
 .cs[data-form="tall"][data-touch] .aloft { width: auto; }
