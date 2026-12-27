@@ -841,7 +841,7 @@ export class Rider {
   // What they ride is up to R.gear. Until the skier's shader is through the compiler, they stay what they were.
   mount(gear, wait = false) {
     if (gear === this.gear) return true;
-    if (gear === 'ski') { const { main } = (this.like || this).skier(!this.like || !this.low); if (!wait && !main.ready && !main.compiled()) return false; }
+    if (gear === 'ski') { const { main, shadow } = (this.like || this).skier(!this.like || !this.low); if (!wait && [main, shadow].some((p) => !p.ready && !p.compiled())) return false; }
     this.gear = gear; this.pose = this.poses[gear] ||= new SkiPose(); this.points = this.pose.points; this.pose.reset();
     this.setOutfit(this.wear); return true;
   }
