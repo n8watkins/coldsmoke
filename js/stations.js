@@ -27,7 +27,9 @@ import groomer from './song-groomer.js';
 import boots from './song-boots.js';
 import cabin from './song-cabin.js';
 import summit from './song-summit.js';
+import tailgate from './song-tailgate.js';
 import gondola from './song-gondola.js';
+import machine from './song-machine.js';
 import avalanche from './song-avalanche.js';
 
 // Nothing to hear, but the gates and the goals still need a chord to stand on.
@@ -45,7 +47,9 @@ export const STATIONS = [
   { id: 'groomer', freq: '99.2', name: 'Night Groomer', about: 'Neon lights on fresh snow', write: groomer },
   { id: 'summit', freq: '101.7', name: 'High Summit', about: 'Horns, drums and a big view', write: summit },
   { id: 'boots', freq: '103.5', name: 'Warm Boots', about: 'Sunny bass, big echo', write: boots },
+  { id: 'tailgate', freq: '104.5', name: 'Tailgate', about: 'Twang and a rolling beat', write: tailgate },
   { id: 'gondola', freq: '105.5', name: 'Gondola Disco', about: 'Mirror ball on the way up', write: gondola },
+  { id: 'machine', freq: '106.9', name: 'Machine Room', about: 'Hard kick, acid till dawn', write: machine },
   { id: 'avalanche', freq: '107.9', name: 'Low Rumble', about: 'Deep bass, slow and heavy', write: avalanche },
   { id: 'none', freq: 'Off', name: 'Just the mountain', about: 'No music, only wind and snow', write: silence },
   { id: 'own', freq: 'Yours', name: 'Your own', about: 'Songs from your device', write: silence },
