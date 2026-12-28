@@ -89,7 +89,8 @@ test('rubbish gets nowhere', () => {
 test('a flood is shown out before anybody reads it, and riding never is', () => {
   const ride = new Bucket(0); for (let t = 0; t < 600e3; t += 100) assert(ride.take(t)); assert(!ride.out);
   const late = new Bucket(0); for (let k = 0; k < 40; k++) { for (let i = 0; i < 30; i++) late.take(k * 3000); } assert(!late.out, 'three seconds of riding that arrive at once are no flood');
-  const flood = new Bucket(0); let n = 0, t = 0; while (!flood.out) { if (flood.take(t)) n++; t += 2; } assert(n < 60 && t < 400, n + ' ' + t); const junk = new Bucket(0); for (let i = 0; i < 12; i++) junk.bad(); assert(junk.out);
+  const lift = new Bucket(0); for (let i = 0; i < 200; i++) lift.take(20e3); assert(!lift.out, 'nor are twenty seconds, once'); for (let i = 0; i < 40; i++) lift.take(20e3); assert(lift.out);
+  const flood = new Bucket(0); let n = 0, t = 0; while (!flood.out) { if (flood.take(t)) n++; t += 2; } assert(n < 60 && t < 500, n + ' ' + t); const junk = new Bucket(0); for (let i = 0; i < 12; i++) junk.bad(); assert(junk.out);
 });
 
 test('the day has an end, for one address and for all rooms together', () => {

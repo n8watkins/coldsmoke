@@ -3,7 +3,7 @@
 // there is no setTimeout or setInterval anywhere in here, and pings are answered without waking it.
 import { DurableObject } from 'cloudflare:workers';
 import { Party, newRoom, SHUT } from './room-logic.js';
-import { Bucket, SLICE, ink } from './limits.js';
+import { Bucket, DEAF, SLICE, ink } from './limits.js';
 import { CLOSED, LONGEST } from '../js/wire.js';
 
 const LOOK = 60e3;     // ms between two looks round: is anybody still there?
@@ -27,6 +27,9 @@ export class Room extends DurableObject {
     });
   }
   shut(ws, code) { ws.serializeAttachment({ id: 0, done: true }); this.buckets.delete(ws); try { ws.close(code, ''); } catch { /* gone already */ } }
+  // Closing does not end a line whose other end never answers: what is sent there still comes in, and is paid for. Only the end of the whole object does that. It costs everybody
+  // else in the room the line as well, and a second later they are back in their places. Nothing comes in while the last things are written down.
+  cut() { return this.ctx.blockConcurrencyWhile(async () => { if (this.dirty && this.party) await this.put(); await this.report(); this.ctx.abort('a line that does not hang up'); }); }
   // Whoever makes a room write without end finds it dry: then what has changed waits for the next look round, once a minute. `now` at that look.
   async keep(now = 0) { if (this.dirty && this.party && (ink(this.party.S, Date.now()) || now)) { this.dirty = false; await this.put(); } }
   put() { this.wrote++; return this.ctx.storage.put('room', this.party.S); }
@@ -40,15 +43,15 @@ export class Room extends DurableObject {
     if (!this.party) return new Response(null, { status: 404 });
     if (this.ctx.getWebSockets().length > 12) return new Response(null, { status: 429 });
     const { 0: theirs, 1: ours } = new WebSocketPair(); this.ctx.acceptWebSocket(ours); ours.serializeAttachment({ id: 0, at: Date.now() });
-    await this.look(Date.now() + LOOK);
+    const due = await this.ctx.storage.getAlarm(); if (!due || due > Date.now() + LOOK) await this.look(Date.now() + LOOK); // put off at every knock, it would never come where somebody knocks every minute
     return new Response(null, { status: 101, webSocket: theirs });
   }
 
   async webSocketMessage(ws, data) {
     const now = Date.now(); let b = this.buckets.get(ws); if (!b) this.buckets.set(ws, b = new Bucket(now));
     if (++this.count >= SLICE) this.ctx.waitUntil(this.report());
-    const who = ws.deserializeAttachment(); if (!who || who.done || !this.party) return;
-    if (!b.take(now)) { if (b.out) this.drop(ws, who, CLOSED.fast, now); return this.keep(); }
+    const who = ws.deserializeAttachment(); if (!who || who.done || !this.party) return ++b.after === DEAF ? this.cut() : undefined;
+    if (!b.take(now)) { if (b.out) this.drop(ws, who, CLOSED.fast, now); if (b.out || typeof data !== 'string') return this.keep(); } // words come through, up to so many a minute: one of them may be a result
     let ok = false;
     if (typeof data !== 'string') ok = !!who.id && this.party.state(who.id, data);
     else if (data.length <= LONGEST) {

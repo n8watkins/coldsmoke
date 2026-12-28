@@ -454,7 +454,7 @@ Up to four people in a room with a code of four characters. Alone none of it run
   When the graphics are lost in a room, `off()` tells the others at once that we ride no more. While the picture is built afresh (`shut`) what the room says is only written down, and
   `home()` goes by it. After `Game.fail()` the line is closed (`stop()`) without a goodbye, so that a page loaded again gets the same place back. The name is kept under `name` in the store.
 - `lobby.js` draws the door, the room, the count, the dots on the map and the table. Names are only ever set as text.
-- `worker/room-logic.js` is a room as plain logic, tested without a server; `room.js` gives it sockets that hibernate, storage and an alarm; `limits.js` counts;
+- `worker/room-logic.js` is a room as plain logic, tested without a server; `room.js` gives it sockets that hibernate, storage and an alarm (`tests/room.test.mjs` has stand-ins for those); `limits.js` counts;
   `day.js` is the account of all rooms for the day; `index.js` lets in whoever comes from the game.
 
 Browser to room, all JSON but the states: `hello {v, name, look, gear, hill, key}` (`look` as `packLook` writes it; the browser makes up its own key, so a hello said twice is one person), `me`, `ready {on}`, `hill {level, seed, light}` and `go` (the host; a second one within the count is the other half of a double click and does nothing), `print {n, p}`,
@@ -484,7 +484,8 @@ less than a cent. `limits.js` stops at 1,000,000 messages a day (50,000 requests
 a day, for everything the owner has there: a room writes a row for every change of who is there, ready or down, up to 60 at once and then ten a minute (`ink`), one to three more a minute while somebody is in,
 and all rooms together stop at 60,000. The counts are stored, not held in memory: an object that hears nothing for ten seconds forgets.
 What there is no limit to for one address alone is messages: whoever fills all the rooms they may open and sends as fast as they are let comes to 26,000 a minute (measured here) and has used up the
-day for everybody in about 40 minutes. Then nobody rides together until midnight UTC; it costs nothing more, and riding alone goes on.
+day for everybody in about 40 minutes. Then nobody rides together until midnight UTC, and riding alone goes on. It costs hardly anything more: `close()` does not end a line whose other end does not
+answer, but after 1,000 more messages (`DEAF`) the room ends itself with `ctx.abort()`, which does. Everybody else in it is back in their place a second later.
 A room closes ten minutes after the last one has left and after four hours at the latest.
 
 To try it: `npx wrangler dev`, then http://localhost:8787 in two windows, or `node tools/together.mjs run`.

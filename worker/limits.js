@@ -14,13 +14,15 @@ export const WRITES = 60_000;       // rows that all rooms together write in a d
 const INK = 60, REFILL = 6e3;       // rows that one room may write at once, and ms until it has one more. Four people who start one run after the other need nine a minute
 export const ink = (S, now) => { const k = S.ink ||= { left: INK, at: now }, more = Math.floor(Math.max(0, now - k.at) / REFILL); k.left = Math.min(INK, k.left + more); k.at = k.left === INK ? now : k.at + more * REFILL; if (k.left < 1) return false; k.left--; return true; };
 
-// One person's messages: 40 at once, then 20 a second. The game sends 10. Whoever keeps on sending more is shown out.
-const BURST = 40, RATE = 20, STRIKES = 60;
+// One person's messages: 40 at once, then 20 a second. The game sends 10. Whoever keeps on sending more is shown out, but not for a line that stood
+// still, in a lift or a tunnel: then everything that was sent meanwhile comes in at once, and twenty seconds of it are forgiven.
+const BURST = 40, RATE = 20, STRIKES = 170;
+export const DEAF = 1000; // messages after somebody has been told to go. Some are still on their way then, but nobody has that many on the way
 export class Bucket {
-  constructor(now) { this.left = BURST; this.at = now; this.strikes = 0; }
+  constructor(now) { this.left = BURST; this.at = now; this.strikes = 0; this.after = 0; }
   take(now) { this.left = Math.min(BURST, this.left + Math.max(0, now - this.at) / 1000 * RATE); this.at = now; if (this.left >= 1) { this.left--; this.strikes = Math.max(0, this.strikes - 0.05); return true; } this.strikes++; return false; }
-  // Something that makes no sense counts like five that are too many.
-  bad() { this.strikes += 5; }
+  // Something that makes no sense, twelve times, and they are out as well.
+  bad() { this.strikes += STRIKES / 12; }
   get out() { return this.strikes >= STRIKES; }
 }
 
