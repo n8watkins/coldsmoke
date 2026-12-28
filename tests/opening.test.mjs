@@ -28,7 +28,12 @@ for (const gear of ['board', 'ski']) test(`${gear}: twice down the hill, always 
 
 test('no tree stands in the way, neither of them nor of the camera', () => {
   const trees = plant(); assert(trees.length > 1000, `${trees.length} trees`);
+  for (const tall of [16 / 9, 844 / 390, 390 / 844]) for (let s = 0; s < SPAN; s += 0.5) { const { x, y } = place(s), { eye } = lens(s, tall); for (const up of [0.4, 0.9, 1.6]) assert(!hidden(eye, [x, y + up, -s], trees.filter((t) => Math.abs(t.s - s) < 14)), `something is in front of them at ${s}, ${up} m up, on a page of ${tall.toFixed(2)}`); }
   for (let s = 0; s < SPAN; s += 0.5) { const { eye } = lens(s); for (const t of trees) if (Math.abs(t.s - s) < 12) { const them = Math.hypot(t.x - line(s), t.s - s), us = Math.hypot(t.x - eye[0], t.s + eye[2]); assert(them > 1.8, `one is ${them} m from their line at ${s}`); assert(us > 0.75, `one is ${us} m from the camera at ${s}`); } }
+});
+
+test('the camera never whips round', () => {
+  for (const tall of [16 / 9, 844 / 390, 390 / 844]) for (let s = 0, was; s < SPAN; s += 14 / 60) { const { eye, look } = lens(s, tall), a = Math.atan2(look[0] - eye[0], eye[2] - look[2]), turn = was === undefined ? 0 : Math.abs(Math.atan2(Math.sin(a - was), Math.cos(a - was))) * 60 * 180 / Math.PI; was = a; assert(turn < 110, `${turn.toFixed(0)} degrees a second at ${s.toFixed(0)}, on a page of ${tall.toFixed(2)}`); }
 });
 
 // Where a point is on the page while the flip book shows picture i of a take: 0 to 1 from the left and from the top. This is what Film.roll does with `pan` and `size`.

@@ -71,6 +71,7 @@ class Way {
   }
   flying(s) { const r = round(s); return this.jumps.find((j) => r >= j.at && r < j.end) || null; }
   heading(s) { const e = 0.35, a = this.line(s - e), b = this.line(s + e); return norm([b - a, ground(b, s + e, true) - ground(a, s - e, true), -2 * e]); }
+  bend(s) { const e = 1.2, { line } = this; return (line(s + e) - 2 * line(s) + line(s - e)) / (e * e) * PACE * PACE / G; }
   // Where they are after s metres, with the turns of a trick left out: those are in One.
   place(s) {
     const j = this.flying(s), t = j ? (round(s) - j.at) / PACE : 0, x = this.line(s), low = ground(x, s);
@@ -96,18 +97,19 @@ function shot(s) {
 }
 // tall: how wide the page is for its height. On an upright one there is no room beside them, so it follows them more closely.
 export function lens(s, tall = 2) {
-  let [round0, far, high, wide] = shot(s); if (tall < 1) round0 -= 0.75 * (round0 - 62) * smooth(150, 125, round0) * smooth(40, 66, round0); // and more from the front, where the friend is behind them and not beside the page
+  let [round0, far, high, wide] = shot(s); if (tall < 1) round0 -= 0.75 * (round0 - 62) * smooth(175, 95, round0) * smooth(40, 66, round0); // and more from the front, where the friend is behind them and not beside the page
   const k = [-6, -3, 0, 3, 6].map((o) => place(s + o)), mid = (f) => (k[0][f] + 2 * k[1][f] + 3 * k[2][f] + 2 * k[3][f] + k[4][f]) / 9; // it does not go along with every turn
   const x = lerp(mid('x'), k[2].x, 0.35), y = lerp(mid('y'), k[2].y, 0.45), a = round0 * PI / 180, eye = [x + sin(a) * far, 0, -s - cos(a) * far], es = -eye[2];
   const lip = JUMPS.reduce((k, j) => k + j.high * 1.05 * smooth(-17, -7, round(s) - j.at) * smooth(5, -1, round(s) - j.at), 0); // beside a kicker as high as its lip, or it would be all one sees
   eye[1] = max(ground(eye[0], es), hill(eye[0], es) + lip) + max(high, 0.35) + 0.35 * max(0, y - mid('low')); // low over the snow, and only a part of the way up with them
-  return { eye, look: [lerp(x, k[2].x, tall < 1 ? 1 : 0.75), lerp(y, k[2].y, 0.92) + 0.95, -s - (tall < 1 ? 0.15 : 0.4)], fov: wide * PI / 180 };
+  const lean = tall < 1 && !k[2].j ? 0.55 * sin(Math.atan(OURS.bend(s))) : 0; // a narrow page has to look at the body, which is far beside the board in a turn
+  return { eye, look: [lerp(x, k[2].x, tall < 1 ? 1 : 0.75) + lean, lerp(y, k[2].y, 0.92) + 0.95, -s - (tall < 1 ? 0.15 : 0.4)], fov: wide * PI / 180 };
 }
 
-// Where the trees stand. Not where they ride or fly, not in the lens, and none that would hide them for longer than a blink.
+// Where the trees stand. Not where they ride or fly, not in the lens, and none between the two: there is always something going on that one would miss.
 export function plant(seed = 7) {
-  const r = rng(seed), trees = [], path = []; for (let s = -20; s < SPAN + 22; s++) { const p = place(s), { eye } = lens(s); path.push([p.x, s, eye[0], -eye[2], beside(s)]); }
-  const slim = path.map(([, s]) => { const { eye } = lens(s, 0.5); return [eye[0], -eye[2]]; });
+  const r = rng(seed), trees = [], path = []; for (let s = -20; s < SPAN + 22; s++) { const p = place(s), { eye } = lens(s); path.push([p.x, s, eye[0], -eye[2], beside(s), p.y, eye]); }
+  const slim = path.map(([, s]) => { const { eye } = lens(s, 0.5); return [eye[0], -eye[2], eye]; });
   const near = (x, s, wide, brief) => {
     if (abs(x - drift(s)) > 16) return false; let hides = 0;
     for (let i = floor(s) + 6; i < floor(s) + 34; i++) {
@@ -122,7 +124,10 @@ export function plant(seed = 7) {
     if (r() < thick) put(x, s, (3.2 + 6.4 * r() * r() + 4.5 * smooth(8, 30, o)) * (0.8 + 0.4 * r()));
   }
   for (let s = 6; s < SPAN; s += 2) { const e = 3, a = line(s - e), b = line(s), c = line(s + e); if ((b - a) * (c - b) < 0 && swing(s) > 0.75) { put(drift(s) - (b - drift(s)) * 0.12, s, 3 + 2.2 * r(), true); s += 8; } } // one inside every turn, to go round
-  return trees;
+  return trees.filter((t) => { // taken away afterwards, so that all the others stay where they are
+    if (abs(t.x - drift(t.s)) > 16) return true; for (let i = max(floor(t.s) + 6, 0); i < floor(t.s) + 34 && i < path.length; i++) for (const eye of [path[i][6], slim[i][2]]) for (const up of [0.3, 1, 1.7]) if (crosses(eye, [path[i][0], path[i][5] + up, -path[i][1]], t, 0.35)) return false;
+    return true;
+  });
 }
 
 export const FLAKES = 1500, STRIDE = 8; // x y z size, alpha, 0 a cloud or 1 a grain, a number of its own, the snow under it
@@ -143,10 +148,12 @@ export function aim({ eye, look, fov, exact }, tall, at, t = 0) {
 export function find(p, { vp: m, wide }, tall, any = false) {
   const [x, y, d] = [0, 1, 3].map((r) => m[r] * p[0] + m[r + 4] * (p[1] + 0.8) + m[r + 8] * p[2] + m[r + 12]), half = 2.1 / (d * Math.tan(wide / 2)); return !any && (d < 1.1 || max(abs(x / d) * tall - tall, abs(y / d) - 1) > half * 0.6) ? null : [x / d, y / d, half];
 }
+// Whether a tree does, or comes that near to it.
+const crosses = ([ex, ey, ez], [x, y, z], t, near = 0) => { const dx = x - ex, dz = z - ez, ax = t.x - ex, az = -t.s - ez, u = clamp((ax * dx + az * dz) / (dx * dx + dz * dz), 0, 1), up = (ey + (y - ey) * u - t.y) / t.h; return u < 0.98 && up < 1 && (ax - dx * u) ** 2 + (az - dz * u) ** 2 < (t.h * 0.2 * (1 - max(up, 0)) + near) ** 2; };
 // Whether anything of the slope or a tree stands between a lens and somebody.
 export function hidden([ex, ey, ez], [x, y, z], trees) {
-  const dx = x - ex, dy = y - ey, dz = z - ez, long = dx * dx + dz * dz; for (let u = 0.03; u < 0.985; u += 0.02) if (ground(ex + dx * u, -(ez + dz * u)) > ey + dy * u - 0.03) return true;
-  return trees.some((t) => { const ax = t.x - ex, az = -t.s - ez, u = (ax * dx + az * dz) / long, up = (ey + dy * u - t.y) / t.h; return u > 0.02 && u < 0.98 && up < 1 && (ax - dx * u) ** 2 + (az - dz * u) ** 2 < (t.h * 0.2 * (1 - max(up, 0))) ** 2; });
+  const dx = x - ex, dy = y - ey, dz = z - ez; for (let u = 0.03; u < 0.985; u += 0.02) if (ground(ex + dx * u, -(ez + dz * u)) > ey + dy * u - 0.03) return true;
+  return trees.some((t) => crosses([ex, ey, ez], [x, y, z], t));
 }
 // One take, worked out for a page: `spots`, where they are at each picture; `lens`, for one wide picture of everything that is seen in the take; `size`, how many pages that is, across and up; and
 // `pan`, what of it the page shows at each picture, [left, top, how much larger], in pages. The slope is painted once and moved behind them, and they are never out of it. The lens closes in while they are far away.
@@ -181,11 +188,10 @@ class One {
     this.way = way; this.s = 0; this.trail = []; this.lanes = gear === 'ski' ? [-0.15, 0.15] : [0]; this.due = [0, 0]; this.dug = 0;
   }
   at(s) { this.s = s; this.trail.length = 0; this.dug = Math.ceil((s - TAIL) / STEP) - KEEP; this.pose?.reset(); this.state(0); this.solve(1 / 60); this.mark(); }
-  bend(s) { const e = 1.2, { line } = this.way; return (line(s + e) - 2 * line(s) + line(s - e)) / (e * e) * PACE * PACE / G; }
   state(dt) {
     const { R, s, way } = this, { j, t, x, low, y } = way.place(s), at = (p) => qframe(slopeAt(way.line(p), p, 0.6, true), way.heading(p));
     const mode = j ? 'air' : 'ground'; R.t = R.mode === mode ? R.t + dt : 0; R.mode = mode; R.time += dt;
-    R.pos = [x, y, -s]; R.d = s; R.groundY = low; R.height = y - low; R.n = slopeAt(x, s, 0.6, !j); const dir = way.heading(s), bend = this.bend(s);
+    R.pos = [x, y, -s]; R.d = s; R.groundY = low; R.height = y - low; R.n = slopeAt(x, s, 0.6, !j); const dir = way.heading(s), bend = way.bend(s);
     R.vel = mul(dir, PACE / max(-dir[2], 0.3)); if (j) R.vel[1] = j.up - G * t; R.speed = Math.hypot(...R.vel);
     R.edge = R.toe = j ? 0 : clamp(Math.atan(bend) / 0.95, -1, 1); R.carve = sat(abs(bend) * 0.9); R.slip = 0.25 * abs(R.edge);
     const lip = min(...way.jumps.map((k) => { const o = k.at - round(s); return o < 0 ? 99 : o; })); R.crouch = j ? 0 : smooth(13, 3, lip); R.tuck = 0;
@@ -215,7 +221,7 @@ class One {
   // One mark in the snow: five points across for each strip, each {x y z, normal, how deep}, or null where they flew. It only depends on where they have been.
   print(s) {
     const { way, lanes } = this; if (way.flying(s)) return null;
-    const x = way.line(s), n = slopeAt(x, s, 0.5, true), a = norm(cross(way.heading(s), n)), lean = clamp(Math.atan(this.bend(s)) / 0.95, -1, 1), ski = lanes.length > 1, w = ski ? 0.075 : 0.13 + 0.10 * abs(lean), out = new Float32Array(35 * lanes.length); let k = 0;
+    const x = way.line(s), n = slopeAt(x, s, 0.5, true), a = norm(cross(way.heading(s), n)), lean = clamp(Math.atan(way.bend(s)) / 0.95, -1, 1), ski = lanes.length > 1, w = ski ? 0.075 : 0.13 + 0.10 * abs(lean), out = new Float32Array(35 * lanes.length); let k = 0;
     for (const lane of lanes) for (const [o, tilt, dip] of [[-1.5, 0, 0], [-0.8, 0.85, 0.35], [0, 0, 1], [0.8, -0.85, 0.35], [1.5, 0, 0]]) {
       const by = o * w + lane + (ski ? 0 : 0.07 * lean), px = x + a[0] * by, pz = -s + a[2] * by; out.set([px, snow(px, -pz) + 0.006, pz, n[0] + a[0] * tilt, n[1], n[2] + a[2] * tilt, dip], k); k += 7;
     }
