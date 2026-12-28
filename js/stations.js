@@ -1,5 +1,5 @@
 // The dial: which stations there are, in the order the knob goes past them. The first one's song is in audio.js, the others' in files of
-// their own, and one is only read and its instruments only made when somebody first tunes in to it.
+// their own, and one is only read and its instruments only made when somebody tunes in to it.
 //
 // A song is a function of the words it is written in (see WORDS in audio.js) and returns:
 //   BPM, LAZY, ROLL   tempo; how late the odd sixteenths come, and how late the off-beat eighths, in sixteenths

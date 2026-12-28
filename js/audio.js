@@ -1101,6 +1101,8 @@ function throat(p, { f0, a, open, rough, air }) {
 
 const seedOf = (name) => { let h = 7; for (const c of name) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h >>> 0; };
 
+const KEPT = 3; // stations whose instruments stay in memory
+
 class Bank {
   constructor(rate) { this.rate = rate; this.raw = rawNoise(rate); this.got = {}; this.turn = {}; this.since = this.gap = 0; }
 
@@ -1122,7 +1124,20 @@ class Bank {
         }
       }
       await this.load(Object.keys(all), all, true);
+      if (Object.keys(all).length) this.recent(song);
     })().catch((e) => { delete this.mine[song.id]; throw e; })); // try again next time
+  }
+  // Which stations were made or heard last, newest first.
+  recent(song) { this.kept = [song, ...(this.kept || []).filter((s) => s !== song)]; }
+  // Called with the song that has just come on. A station's instruments are tens of megabytes and the whole dial together
+  // far too much to ask of a phone, so only the last few are kept: the others are made again when somebody comes back.
+  // `wanted` is the one being waited for, when the knob has moved on since.
+  keep(song, wanted) {
+    for (const s of [wanted, song]) if (this.kept?.includes(s)) this.recent(s);
+    for (const old of this.kept?.splice(KEPT) || []) {
+      delete this.mine[old.id];
+      for (const name of Object.values(old.OWN)) delete this.got[name];
+    }
   }
   async cook(name, spec, gently) {
     const seed = seedOf(name), takes = [];
@@ -2513,7 +2528,8 @@ export class GameAudio {
     try {
       this.onair = 0; this.setVolume(); this.shelf.stop(); if (!quiet) this.hiss ||= hiss(mix);
       await wait(quiet ? 0 : 320); if (!here()) return;
-      await this.bank.own(songOf(id)); await wait(quiet ? 0 : 720); if (!here()) return;
+      await this.bank.own(songOf(id)); await wait(quiet ? 0 : 720);
+      if (!here()) { this.bank.keep(this.band.song, songOf(this.station)); return; } // made for nobody: it must not pile up
       this.tuneNow(id);
       this.onair = 1; this.setVolume(); this.hiss?.(); this.hiss = null;
       // On the pause everything sounds as if from next door, and in the middle of a jump there is next to nothing to hear. Nobody can choose a
@@ -2525,7 +2541,8 @@ export class GameAudio {
     } catch (e) { this.fail(e, 5); if (id !== 'front' && here()) { this.onLost?.(); this.tune('front'); } }
   }
   tuneNow(id) {
-    this.band.tune(songOf(id));
+    const song = songOf(id);
+    this.band.tune(song); this.bank.keep(song);
     if (id === 'own') { this.shelf.wire(this.ctx, this.mix.tape); this.shelf.play(); }
   }
   // The same without the ceremony, for the desk and the tests.

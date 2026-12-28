@@ -76,7 +76,8 @@ export default ({ note, hz, chord, tune, kit, list, NEVER, NODRUMS, NEED, shot, 
   const bass = (on, ...bars) => ({ on, chord: true, vel: 1, release: 0.03, need: 0.05, bars: strum(bars.join(' | ')) });
   const PARTS = {
     // Under the drop: long notes on the kicks, with a slide at the end of the phrase.
-    roll:   bass('long808', '9-----9---9-----', '9---------7--9--', '9-----9---9-----', '9-------9-------'),
+    // Not called like any drum: the two share their names in NEED, and the hat roll would decide when the bass comes in.
+    under:  bass('long808', '9-----9---9-----', '9---------7--9--', '9-----9---9-----', '9-------9-------'),
     glide:  bass('up808',   '................', '................', '................', '9---------------'),
     stomp:  bass('long808', '9--9------9---9-', '9------9--9--9--', '9--9------9---9-', '9------9--......'),
     plunge: bass('dive808', '................', '................', '................', '..........9-----'),
@@ -100,9 +101,9 @@ export default ({ note, hz, chord, tune, kit, list, NEVER, NODRUMS, NEED, shot, 
     dropin: { chords: list('A E'), groove: 'skitter', parts: list('drone deep'), need: { ...need, hat: 0, roll: 0 }, takes: [[toll(TOLL, { from: 64, at: -64 })]], lanes: { drum: [1000, 3500, 14000], riff: [700, 2000, 5000] }, then: 'build' },
     build: { chords: list('Fm Gs'), groove: 'half', parts: list('drone'), need: { hat: 0, kick: NEVER, roll: 0, trip: 0, snare: NEVER, clap: NEVER, rim: 0, wood: 0 }, takes: [[toll(ECHOES, { from: 16, to: 48, at: -16 })]], lanes: { drum: [2500, 7000, 18000], riff: [1200, 3000, 8000] }, gap: true, riser: 2, then: null },
 
-    fall: { chords: list('Cm Cm A Gs Cm Cm Fm Gs'), groove: 'step', parts: list('roll glide stab'), drop: true, takes: [[toll(TOLL)], [toll(TOLL), wire(WIRE, { vel: 0.35, need: 'more' })], [toll(ECHOES)], [toll(TOLL, { to: 64 }), felt(TOLL, { from: 64, down: 12 })]] },
+    fall: { chords: list('Cm Cm A Gs Cm Cm Fm Gs'), groove: 'step', parts: list('under glide stab'), drop: true, takes: [[toll(TOLL)], [toll(TOLL), wire(WIRE, { vel: 0.35, need: 'more' })], [toll(ECHOES)], [toll(TOLL, { to: 64 }), felt(TOLL, { from: 64, down: 12 })]] },
     crush: { chords: list('Cm Cm D D Cm Cm D Gs'), groove: 'heavy', parts: list('stomp plunge jab'), drop: true, dark: true, takes: [[felt(PICKS)], [felt(PICKS, { to: 64 }), toll(PICKS, { from: 64 })], []] },
-    sunrise: { chords: list('E B A Cm E B Fm Gs'), groove: 'step', parts: list('roll stab'), drop: true, takes: [[wire(WIRE)], [wire(WIRE), felt(TRUNKS, { need: 'more' })], [toll(ECHOES)]] },
+    sunrise: { chords: list('E B A Cm E B Fm Gs'), groove: 'step', parts: list('under stab'), drop: true, takes: [[wire(WIRE)], [wire(WIRE), felt(TRUNKS, { need: 'more' })], [toll(ECHOES)]] },
     chute: { chords: list('Cm Cm D D Cm Cm D Gs'), groove: 'heavy', parts: list('creep creepUp jab'), drop: true, dark: true, takes: [[toll(PICKS, { vel: 0.7 })], [felt(PICKS), wire(WIRE, { vel: 0.35, from: 64 })], [felt(PICKS, { from: 64 })]] },
     trees: { chords: list('Cm Cm A Fm Cm Cm Fm Gs'), groove: 'skitter', parts: list('creep glide stab'), drop: true, takes: [[felt(TRUNKS)], [toll(TRUNKS)], [toll(TRUNKS, { to: 64 }), felt(TRUNKS, { from: 64 })], []] },
     swing: { chords: list('Cm A Fm Gs Cm A D Gs'), groove: 'swing', parts: list('sway jab'), drop: true, takes: [[toll(TOLL)], [felt(TOLL, { down: 12 }), toll(ECHOES, { vel: 0.6 })], []] },

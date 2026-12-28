@@ -72,6 +72,16 @@ test('every chord, groove, part and instrument that is asked for exists', () => 
   for (const song of own) for (const k of Object.keys(song.RECIPES)) assert.ok(song.DESK[k], `${song.id}: ${k} has a place on the desk`);
 });
 
+test('a part joins when it says it does: no drum and no common layer of the same name decides for it', () => {
+  for (const song of own) {
+    const lanes = new Set([...Object.values(song.GROOVES), ...Object.values(song.FILLS), song.NUDGE].flatMap((g) => Object.keys(g)));
+    for (const [k, part] of Object.entries(song.PARTS)) {
+      assert.ok(!lanes.has(k), `${song.id}: ${k} is a drum and a part`);
+      assert.ok(song.NEED[k] <= (part.need ?? 0) + 0.1, `${song.id}: ${k} asks for ${part.need ?? 0} and waits for ${song.NEED[k]}`);
+    }
+  }
+});
+
 test('bars are complete', () => {
   for (const song of loud) {
     for (const [k, g] of [...Object.entries(song.GROOVES), ...Object.entries(song.FILLS)]) for (const [lane, hits] of Object.entries(g)) if (lane !== 'chop') { // which slices of the break, not when
@@ -230,6 +240,16 @@ test('instruments that could not be made are tried again', async () => {
   const { audio } = await onAir('front'), { bank } = audio, { load } = bank;
   bank.load = async () => { throw new Error('no memory'); }; await assert.rejects(bank.own(songOf('thaw')));
   bank.load = load; await bank.own(songOf('thaw')); assert.ok(bank.got['thaw.kick']);
+});
+
+test('going round the dial keeps the instruments of the last few stations only, and coming back makes them again', async () => {
+  const { audio, ride, bus } = await onAir('front'), { bank } = audio, held = () => new Set(Object.keys(bank.got).filter((k) => k.includes('.')).map((k) => k.split('.')[0]));
+  audio.setScene('run'); bus.emit('start', {});
+  for (const { id } of [...STATIONS, ...STATIONS, STATIONS[1]]) {
+    await audio.tuned(id); ride(2); assert.ok(held().size <= 3, `${id}: ${[...held()]}`);
+    for (const key of Object.values(songOf(id).OWN || {})) assert.ok(bank.got[key], `${id}: ${key}`);
+  }
+  assert.ok(held().has(STATIONS[1].id)); assert.equal(audio.errors, 0);
 });
 
 // ---- The player's own ------------------------------------------------------------------------------------------------------------------------
