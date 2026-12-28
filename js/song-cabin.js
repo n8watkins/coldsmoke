@@ -131,8 +131,8 @@ export default ({ note, hz, chord, tune, kit, list, NEVER, NODRUMS, NEED, shot, 
     HOW: { fiddle: { hold: 0.94, release: 0.035, attack: 0.02 }, banjo: { hold: 1.5, release: 0.08 }, mando: { hold: 1.4, release: 0.06 }, trem: { hold: 0.95, release: 0.04 } },
     FADER: { impact: -18, crash: -13 },
     DESK: {
-      kick: [-11, 'drums', -22, 0], snare: [-12, 'drums', -14, 0], hat: [-22, 'drums', 0, 0], spoons: [-18, 'drums', -16, 0], crash: [-14, 'drums', -14, 0],
-      banjo: [-8, 'riff', -18, -24], gtr: [-12, 'riff', -18, 0], flattop: [-12, 'riff', -20, 0], chop: [-12, 'riff', -20, 0], upright: [-13, 'bass', 0, 0],
+      kick: [-11, 'drums', -22, 0], snare: [-12, 'drums', -14, 0], hat: [-24, 'drums', 0, 0], spoons: [-18, 'drums', -16, 0], crash: [-14, 'drums', -14, 0],
+      banjo: [-10, 'riff', -18, -24], gtr: [-12, 'riff', -18, 0], flattop: [-12, 'riff', -20, 0], chop: [-12, 'riff', -20, 0], upright: [-13, 'bass', 0, 0],
       fiddle: [-9.5, 'tape', -11, -20], mando: [-8, 'tape', -13, -18], trem: [-9.5, 'tape', -11, -18], bell: [-14, 'tape', -9, -7],
     },
     RECIPES: {

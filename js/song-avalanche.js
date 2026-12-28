@@ -130,7 +130,7 @@ export default ({ note, hz, chord, tune, kit, list, NEVER, NODRUMS, NEED, shot, 
       'The big one': ['climb', 'glory'], 'The gap': ['climb', 'glory'], 'Home run': ['glory'], 'The cloud': ['open', 'sunrise'], other: ['fall', 'crush', 'sunrise', 'open', 'trees', 'chute'],
     },
     NEED: { ...NEED, reese: NEVER, arp: NEVER, brk: NEVER, comp: NEVER, hat: 0.06, kick: 0.1, snare: 0.16, clap: 0.16, roll: 0.3, trip: 0.45, buzz: 0.55, wood: 0.35, open: 0.4, more: 0.62 },
-    BARE: true, PUMP: 0.55, ECHO: 3, GAIN: 0,
+    BARE: true, PUMP: 0.55, ECHO: 3, GAIN: 1.4,
     HOW: { wail: { hold: 0.96, release: 0.12, attack: 0.05 }, felt: { hold: 1.3, release: 0.1 } },
     FADER: { impact: -10, crash: -18 },
     DESK: {
