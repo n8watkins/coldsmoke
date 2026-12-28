@@ -34,7 +34,7 @@ export class Chase {
     bus.on('pop', (e) => { this.dip = 0.35 * e.power; });
     bus.on('brush', () => { this.trauma = Math.min(1, this.trauma + 0.22); });
     bus.on('respawn', () => { this.fresh = true; });
-    this.fresh = true; this.pipe = new PipeCam(); this.dip = 0; this.sag = 0; this.sagV = 0; this.lift = this.low = this.fete = this.round = this.roundV = this.idle = this.way = 0;
+    this.fresh = true; this.pipe = new PipeCam(); this.dip = 0; this.sag = 0; this.sagV = 0; this.lift = this.low = this.fete = this.round = this.roundV = this.idle = this.way = this.shy = this.y = 0; this.back = MODES[0].back;
   }
   setWorld(world) { this.world = world; this.fresh = true; }
   // Rider and lens are x, y, z metres from where they were, on another mountain perhaps, and nobody is to see it: chain.js.
@@ -55,7 +55,10 @@ export class Chase {
     if (rest && fall > 0.03) want = Math.atan2(R.n[0], -R.n[2]); // no speed to follow, so be where they are bound to go
     if (cut) this.yaw = want;
     const turn = wrapPi(want - this.yaw);
-    this.yaw += turn * (1 - Math.exp(-(flying ? 1.9 : down ? 1.2 : rest ? 1.6 : 4.4) * dt));
+    // Do not turn to where a stone as big as a hut would hide them, or swallow us. Whoever falls is thrown about, and following that is how we got in there. But the further they ride off to the side, the less it counts.
+    const stone = cut ? 0 : sat((this.behind(P, this.yaw + clamp(turn, -0.3, 0.3)) - Math.max(this.behind(P, this.yaw), -0.8)) / 0.5) * (down ? 1 : 1 - smooth(0.5, 1, Math.abs(turn)));
+    this.shy = cut ? 0 : damp(this.shy, stone, 6, dt);
+    this.yaw += turn * (1 - Math.exp(-(flying ? 1.9 : down ? 1.2 : rest ? 1.6 : 4.4) * dt)) * (1 - this.shy);
     this.wait(R, sitting, dt, cut);
     const up = 0.4 * this.low; // whoever is down sits that far up the hill from the board
     P[0] -= Math.sin(this.yaw) * up; P[1] += fall / Math.max(R.n[1], 0.5) * up; P[2] += Math.cos(this.yaw) * up;
@@ -136,6 +139,16 @@ export class Chase {
     this.fresh = false;
     return cam;
   }
+  // How deep the line from the rider to us would run into such a stone if we stood in that direction, in metres: below 0 it passes that far beside it, or over it. least: how big it has to be to count.
+  behind(P, yaw, least = 2) {
+    const { world, back } = this, D = world.rocks?.data, sx = Math.sin(yaw), cz = -Math.cos(yaw); let most = -9;
+    world.rocksNear?.(P[0] - sx * back / 2, P[2] - cz * back / 2, back / 2 + 6, (i) => {
+      const o = i * 8, r = D[o + 3]; if (r < least) return;
+      const dx = D[o] - P[0], dz = D[o + 2] - P[2], k = clamp(-dx * sx - dz * cz, 0, back), h = (lerp(P[1] + CHEST, this.y, k / back) - D[o + 1]) / (r * D[o + 6]); // where on the line it is closest, and how high up the stone that is
+      most = Math.max(most, r * Math.sqrt(Math.max(0, 1 - Math.max(h, 0) ** 2)) - Math.hypot(dx + sx * k, dz + cz * k));
+    });
+    return most;
+  }
   // Somebody sitting in the snow: come down to them, and after a while stroll round to where both they and the valley are in the
   // picture, unless there is no room or they would rather have a still picture. Rolling over does not bother us, but the moment they
   // stir to leave go straight back, for they will be off in half a second.
@@ -149,7 +162,7 @@ export class Chase {
     } }
     this.idle = stay ? this.idle + dt : 0; // seconds we have been at it
     if (stay) {
-      const to = party ? this.front : this.way * (1.05 + 0.3 * Math.sin(this.idle * 0.13)), v = party ? clamp((to - this.round) * 1.6, -1.5, 1.5) : clamp((to - this.round) * 0.5, -0.26, 0.26) * smooth(0, 2.5, this.idle);
+      const to = party ? this.front : this.way * (1.05 + 0.3 * Math.sin(this.idle * 0.13)), v = party ? clamp((to - this.round) * 1.6, -1.5, 1.5) : this.barred(R, to) ? 0 : clamp((to - this.round) * 0.5, -0.26, 0.26) * smooth(0, 2.5, this.idle);
       this.roundV = damp(this.roundV, v, party ? 3 : 2, dt); this.round += this.roundV * dt;
     } else if (this.round || this.roundV) { // a spring without a swing
       const w = 7; let left = Math.min(dt, 0.1);
@@ -158,11 +171,13 @@ export class Chase {
     }
     if (cut) this.round = this.roundV = 0;
   }
-  // How much space there is on one side: no trees, and no wall of snow.
+  // Would the next few steps on the way there take us behind a stone? Whoever is behind one already may go on.
+  barred(R, to) { const at = this.yaw + this.round, now = this.behind(R.pos, at, 0.8); return now < 0 && this.behind(R.pos, at + 0.2 * Math.sign(to - this.round), 0.8) > Math.max(now, -0.4); }
+  // How much space there is on one side: no trees, no wall of snow, and no stone to speak of.
   room(R, side) {
     const { world } = this, [x, y, z] = R.pos; let free = 0;
     for (let i = 1; i <= 6; i++) {
-      const a = this.yaw + side * i * 0.33, d = 4.5, px = x - Math.sin(a) * d, pz = z + Math.cos(a) * d; let ok = world.heightAt(px, pz) - y < 2.4;
+      const a = this.yaw + side * i * 0.33, d = 4.5, px = x - Math.sin(a) * d, pz = z + Math.cos(a) * d; let ok = world.heightAt(px, pz) - y < 2.4 && this.behind(R.pos, a, 0.8) < -0.3;
       world.treesNear?.(px, pz, 2, () => { ok = false; });
       free += ok ? 1 : 0;
     }

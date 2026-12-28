@@ -205,31 +205,82 @@ const PARTS = {
     c.calm(from - 40);
   },
 
-  // Rocks as big as cars and three ways through. The wide lane goes straight on. On one side a slab throws you clear of the rocks,
-  // on the other a crack is so narrow that you could touch both its walls.
+  // Rocks from knee-high to as big as a hut, lying in heaps, and three ways between them, each with flags of its own. The wide lane winds
+  // past the biggest and asks for nothing. On one side a slab throws you clear of it all. On the other the rocks stand so close that you
+  // could touch them left and right: every one you shave past in there counts.
   boulders(c, { secs = 5.5, slope = 22 }) {
-    const { r, plan } = c, s = r.sign(), CRACK = s * 16.5, SLAB = -s * 18.5;
-    c.zone('Boulder field', { arch: 36 });
+    const { r, plan } = c, s = r.sign(), CRACK = s * 18.5, SLAB = -s * 21.5, BEND = s * 2.6, ARCH = 56;
+    c.zone('Boulder field', { arch: ARCH }); // all three ways lead through it, and its legs stand where nobody rides
     c.shape({ W: 38, wallH: 26, wallW: 46, rocky: 0.8, rough: 0.5 }, 70, 50);
-    const from = c.d, n = Math.max(3, Math.round(c.secs(secs) / 12)), to = from + n * 12, slab = from + 56;
-    const wide = (d) => 1.8 * Math.sin((d - from) / (to - from) * TAU); // how the easy lane bends
-    for (let i = 0; i <= 4; i++) c.lead(wide(lerp(from, to, i / 4)), lerp(from, to, i / 4));
-    for (let i = 0; i < n; i++) { // the flags begin before the rocks do, to give time to choose
-      const d = from + 14 + i * 12, near = i % 2 ? 1 : -1;
-      for (const m of [-1, 1]) c.sign('flag', d - 4, wide(d - 4) + m * 5.4, { tone: 0 });
-      if (i < 2) continue;
-      // Down the crack they reach in from alternate sides: a steady hand gets through, a nervous one does not.
-      for (const m of [-1, 1]) {
-        const big = m === near ? r.range(1.4, 2.2) : r.range(1.7, 2.8);
-        c.rock(d + r.range(-1.8, 1.8), CRACK + m * (big + (m === near ? r.range(1.15, 1.45) : r.range(2.4, 3.2))), big);
-      }
-      // Past the slab nothing divides the lanes any more: whoever flew off it has room to come back.
-      if (d < slab + 4) { const big = r.range(1.4, 2.4); c.rock(d + 5 + r.range(-2, 2), wide(d) - s * (big + r.range(6.5, 7.2)), big); }
+    const from = c.d, n = Math.max(3, Math.round(c.secs(secs) / 12)), len = n * 12, to = from + len, slab = from + 56, mouth = from + 62;
+    for (let i = 6 * n - 6; i > 0; i--) r(); // the rocks have dice of their own, so that all that lies below stays as it is
+    // How the wide lane bends: away from the slab first, then away from the crack. The same ease as in pendulum().
+    const wide = (d) => { const q = clamp((d - from) / len * 4, 0, 4); return BEND * (q < 1 ? 0.5 - 0.5 * Math.cos(Math.PI * q) : q < 3 ? Math.cos(Math.PI * (q - 1) / 2) : -0.5 - 0.5 * Math.cos(Math.PI * (q - 3))); };
+    for (const [q, u] of [[0, 0], [1, BEND], [3, -BEND], [4, 0]]) c.lead(u, from + len * q / 4);
+
+    const dice = rng(plan.seed * 977 + 31), lie = [], heaps = [], put = (d, u, r, more) => lie.push({ d, u, r, ...more });
+    // Would a rock of size q leave the lanes and the feet of the arch free here, and is it not inside another one?
+    const fits = (d, u, q, spare = 0, crack = 2.4, among = lie) => {
+      if (d < from + 4 + q && Math.abs(Math.abs(u) - ARCH / 2 - 1.5) < q + 2.5) return false;
+      if (Math.abs(u - wide(d)) < q + 7.4 + spare || Math.abs(u - SLAB) < q + 6.6 + spare || (Math.abs(u - CRACK) < q + crack && d > mouth - 20)) return false;
+      for (const o of among) if (Math.abs(d - o.d) < o.r + q && (d - o.d) ** 2 + (u - o.u) ** 2 < (Math.max(o.r, q) + Math.min(o.r, q) * 0.35) ** 2) return false;
+      return true;
+    };
+    // One big rock on a drift of snow. What leans on it and what has broken off it comes last.
+    const heap = (d, u, q, mates = 3, crumbs = 5) => { put(d, u, q, { squash: dice.range(0.78, 1.04), sink: dice.range(-0.28, 0.12), snow: dice.range(0.55, 1) }); heaps.push({ d: d - q * 0.15, u, r: q * 1.35, h: q * 0.2, q, mates, crumbs }); };
+    // The crack: its walls reach in from alternate sides, a hut now and then among them. A steady hand gets through, a nervous one does not.
+    const walls = [];
+    for (let i = 0, d = mouth; d < to - 4; i++, d += 12) for (const m of [1, -1]) {
+      const near = (i % 2 ? 1 : -1) === m, room = (Math.abs(CRACK - wide(d)) - 9) / 2, q = Math.min(near ? [4.3, 4.2, 2.1][i % 3] * dice.range(0.92, 1) : dice.range(1.3, 2.2), m < 0 ? room : 9);
+      walls.push([d + dice.range(-1.5, 1.5), CRACK + m * s * (q + (near ? dice.range(1.2, 1.4) : dice.range(2.9, 3.5))), q]);
     }
-    for (const m of [-1, 1]) for (const q of [14, 28]) c.sign('flag', from + q, CRACK + m * 1.9, { tone: 2 });
+    for (const [d, u, q] of walls.sort((a, b) => b[2] - a[2])) if (fits(d, u, q, 0, 0)) heap(d, u, q, q > 3 ? 3 : 1, q > 3 ? 5 : 2);
+    // Two huts keep the slab and the wide lane apart. Past them nothing does: whoever flew off the slab has room to come back.
+    for (const [q, size] of [[44, 4.3], [58, 3.4]]) { const a = SLAB + s * 6.7, b = wide(from + q) - s * 7.5, o = Math.min(Math.abs(b - a) / 2, size); heap(from + q, lerp(a, b, 0.5), o, 3, 4); }
+    // The crack and the wide lane, once that has bent away, have a whole ridge between them.
+    for (let d = mouth + 26; d < to - 6; d += 25) { const q = Math.min(4.3, (Math.abs(CRACK - wide(d)) - 11.5) / 2); if (q > 1.2) heap(d + dice.range(-2, 2), wide(d) + s * (7.6 + q), q, 3, 4); }
+    // Down both edges of the run, and first of all at the top, where they frame what is to come. Not where the slab throws people.
+    for (const m of [-1, 1]) for (let d = from + (m === s ? 13 : 18); d < to; d += m === s ? 21 : 18) {
+      const q = dice.range(2.4, 4.4), free = d < slab - 4 || d > slab + 74 ? 7 : 16, u = m === s ? CRACK + s * (q + dice.range(8, 15)) : SLAB - s * (q + free + dice.range(0, 5)), x = d + dice.range(-3, 3);
+      if (fits(x, u, q)) heap(x, u, q, 3, 6);
+    }
+    // What leans on a big rock, and what has broken off it and lies about in front of it and beside it. In the lee of the drifts anything small
+    // would be lost on everybody, and a trap besides: from the wide lane and from the slab it has to be in view two seconds before you are there,
+    // and one and a quarter.
+    const snow = (b, d, u) => { const p = (d - b.d) / b.r; return b.h * (1 - smooth(0.15, 1.05, Math.sqrt((p > 0 ? p * 1.25 : p * 0.75) ** 2 + ((u - b.u) / b.r) ** 2))); }; // as in sculpt()
+    const by = heaps.map((b) => heaps.filter((o) => (o.d - b.d) ** 2 + (o.u - b.u) ** 2 < (o.r + b.r) ** 2)); // drifts that run into each other, itself among them
+    const hidden = (d, u, q) => {
+      if (q < 1.3) for (const far of [38, 60]) for (const e of [wide(d - far), SLAB * (1 - smooth(slab + 40, slab + 105, d - far))]) for (let i = 0; i < heaps.length; i++) {
+        const b = heaps[i]; if (b.d > d + b.r || b.d < d - 45) continue;
+        const k = clamp(((b.d - d + far) * far + (b.u - e) * (u - e)) / (far * far + (u - e) ** 2), 0, 1); // where the line of sight comes closest to its middle
+        for (let t = k, n = 0; n < 2 && t < 0.98; n++, t += b.r * 0.5 / far) { let y = 0; for (const o of by[i]) y += snow(o, d - far * (1 - t), lerp(e, u, t)); if (y > lerp(1.2, q - 0.2, t)) return true; }
+      }
+      return false;
+    };
+    for (const loose of [false, true]) for (const b of heaps) for (let i = 0, k = 0; i < 40 && k < (loose ? b.crumbs : b.mates); i++) {
+      const { q } = b, a = dice.range(-1, 1) * (loose ? 2.3 : Math.PI), o = loose ? dice.range(0.34, 0.9) : q * dice.range(0.3, 0.58), e = loose ? q * dice.range(1.15, 2.1) + o : q * 0.86 + o * dice.range(0.5, 1);
+      const d = b.d + q * 0.15 - Math.cos(a) * e, u = b.u + Math.sin(a) * e; if (Math.abs(u) > 44 || !fits(d, u, o, loose ? 0.9 : 0.3, loose ? 3.2 : 2.4) || hidden(d, u, o)) continue;
+      put(d, u, o, { squash: dice.range(loose ? 0.6 : 0.7, loose ? 0.95 : 1), sink: dice.range(loose ? -0.2 : -0.1, 0.15) }); k++;
+    }
+    plan.boulders.push(...lie); for (const { d, u, r, h } of heaps) plan.pillows.push({ d, u, r, h });
+    // Two stones touch, or somebody fits in between. Anything less looks like a way and is none, so a stone that leaves such a gap moves over to the nearest place
+    // where it leaves none. Moved, not thrown again: with one more or less, the dice in world.js would fall differently for all that lies further down. And not
+    // at the edges, where the loose ones of world.js come to lie among them.
+    const tight = (o, d, u, q) => { const far = (d - o.d) ** 2 + (u - o.u) ** 2, solid = 0.94 * (o.r + q); return far > solid ** 2 && far < (solid + 0.6) ** 2; };
+    for (const a of lie.slice(heaps.length).filter((o) => Math.abs(o.u) < 30).sort((p, q) => p.r - q.r)) c.then(() => {
+      const { d, u, r } = a, few = r < 0.9, by = lie.filter((o) => o !== a && Math.max(Math.abs(d - o.d), Math.abs(u - o.u)) < o.r + r + 2.4), free = (x, y) => !by.some((o) => tight(o, x, y, r));
+      if (!free(d, u)) for (let i = 1; i < 200; i++) {
+        const t = i * 2.4, e = 0.12 * Math.sqrt(i), x = d + Math.cos(t) * e, y = u + Math.sin(t) * e;
+        if (Math.abs(y) < 30 && fits(x, y, r, few ? 0.9 : 0.3, few ? 3.2 : 2.4, by) && free(x, y) && !hidden(x, y, r)) { a.d = x; a.u = y; break; }
+      }
+    });
+
+    for (let i = 0; i < n; i++) for (const m of [-1, 1]) { const d = from + 10 + i * 12; c.sign('flag', d, wide(d) + m * 6.2, { tone: 0 }); }
+    for (const m of [-1, 1]) for (const q of [32, 48]) c.sign('flag', from + q, CRACK + m * 1.9, { tone: 2 });
+    for (const m of [-1, 1]) for (const q of [22, 38]) c.sign('flag', from + q, SLAB + m * 4.6, { tone: 1 });
     plan.lips.push({ d: slab, u: SLAB, len: 11, h: 1.15, w: 5, side: true });
-    for (const [u, half] of [[SLAB, 7.5], [0, 6], [CRACK, 5]]) plan.open.push({ d0: from - 30, d1: to + 20, u, half });
-    plan.scree.push({ d0: from - 10, d1: to + 6, u0: 21, u1: 42, n: 34, big: [1.2, 3.6], bits: 3 });
+    for (const [u, half] of [[SLAB, 7.5], [0, 10], [CRACK, 5]]) plan.open.push({ d0: from - 30, d1: to + 20, u, half });
+    plan.scree.push({ d0: from + 12, d1: to + 6, u0: 31, u1: 46, n: 36, big: [1.2, 3.8], bits: 3 });
     c.slope(to - from, slope);
     c.calm(from - 10);
   },

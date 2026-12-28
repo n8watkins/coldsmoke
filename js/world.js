@@ -7,12 +7,15 @@
 //   posts                   x, y at the snow, z, radius: lift towers, buildings, the groomer, floodlights, the legs of arches and masts, as solid as trunks
 //   gates, signs            what stands along the run to read and to ride through, see ARCHITECTURE.md
 //   groomer                 { x, y, z, yaw } or null
+//   nets                    safety nets, which give and hold: see standNets(). penAt(d): half the width between those of the finish, Infinity where there are none
+//   dents                   who is in one of them right now, where and how deep: physics.js fills this in, props.js draws the net that way
 //   movers                  who else is out here, see ARCHITECTURE.md: { kind, x, y, z, r, tall, vx, vz, throws, hit? }, kept up to date by whoever moves them
 import { planted } from './thicket.js';
 import { withBreaks } from './slices.js';
 import { rng, clamp, lerp, sat, smooth, DEG, TAU } from './math.js';
 import { Noise } from './noise.js';
 import { D0, MAP_H } from './course.js';
+import { DECK, wallS } from './superpipe.js';
 
 export const TREE = { TALL: 0, LADEN: 1, FIR: 2, SAPLING: 3, SNAG: 4 };
 export const trunkRadius = (height) => 0.12 + 0.018 * height;
@@ -133,12 +136,14 @@ export function* building(plan, field, region, coarse = region) { // in slices: 
     ...(groomer ? [-2.3, 0, 2.3].flatMap((k) => [groomer.x + Math.sin(groomer.yaw) * k, groomer.y, groomer.z + Math.cos(groomer.yaw) * k, 2.1]) : []),
   ]);
   yield 0.96;
+  const pen = plan.cloud?.below ? null : finishPen(plan); // no finish where the run goes on below, into a cloud and down the next mountain: nothing may stand in its way
   const treesNear = yield* near(trees), rocksNear = yield* near(rocks);
 
   return {
     plan, field, region,
     heightAt, terrainAt, normalAt, deckAt, lineX,
     kickers, rails, gates, signs, groomer, trees, rocks, posts, movers: [],
+    nets: standNets(plan, pen), penAt: (d) => (pen ? penAt(pen, d - plan.marks.finish) : Infinity), dents: [freshDent(), freshDent(), freshDent()],
     treesNear, rocksNear,
   };
 }
@@ -168,6 +173,63 @@ function legs({ x, z, yaw, w }, terrainAt) {
     return [lx, terrainAt(lx, lz), lz, 0.35];
   });
 }
+// --- Nets ----------------------------------------------------------------------------------------
+// This is the one place that says where a safety net stands. props.js draws what is in this list and physics.js lets nobody through it.
+//   { kind, pts, high, hex, box }: 'finish' | 'jump' | 'deck'; its poles [x, z] from one end to the other; metres; colour; [x0, x1, z0, z1] round it all
+const POLES = 3.475, FLARE = 0.47, EDGE = 3; // metres between two of them; how far the wings of the finish open for every metre up the hill, and how close to the edge of the run
+const ORANGE = 0xf0501f, BLUE = 0x1f66ad;
+// Half the width of the finish, so many metres past the line. The nets lead everybody through the arch, so its legs stand behind them, and close further down.
+const PEN = [[-46, 21], [-30, 17.6], [-15, 14.2], [-3, 11.6], [3, 11.6], [14, 15.8], [28, 18], [44, 19.6], [60, 20.6], [76, 20], [88, 14], [93, 5], [94, 0]];
+// Wings reach from there to the edges of the run, however wide it is on this level. Whoever has left the run above them still passes outside, and has finished all the same.
+function finishPen({ at, W, marks: { finish } }) {
+  let [o, u] = PEN[0]; while (u < at(W, finish + o) - EDGE && o > -200) { o -= 0.25; u += FLARE * 0.25; }
+  return [[o, u], ...PEN];
+}
+function penAt(pen, o) {
+  if (!(o >= pen[0][0] && o <= 94)) return Infinity;
+  let i = 1; while (o > pen[i][0]) i++;
+  const [a, b] = [pen[i - 1], pen[i]];
+  return lerp(a[1], b[1], (o - a[0]) / (b[0] - a[0] || 1));
+}
+function standNets(plan, pen) {
+  const { at, cx, W, marks: { finish }, superpipe: pipe, jumps = [] } = plan, nets = [];
+  const add = (kind, pts, high, hex, more) => { const [x, z] = [0, 1].map((k) => pts.map((p) => p[k])); nets.push({ kind, pts, high, hex, box: [Math.min(...x), Math.max(...x), Math.min(...z), Math.max(...z)], ...more }); };
+  if (pen) { // down one side, round the bottom and up the other
+    const rows = []; for (let o = 93; o > pen[0][0] + 1; o -= POLES) rows.unshift(o); rows.unshift(pen[0][0]);
+    const wing = (s) => rows.map((o) => [at(cx, finish + o) + s * penAt(pen, o), -finish - o]);
+    add('finish', [...wing(-1), [at(cx, finish + 94), -finish - 94], ...wing(1).reverse()], 1.35, ORANGE);
+  }
+  // Beside the landings of a line of jumps, where people stand to watch. The first two have them on one side only.
+  jumps.forEach((j, i) => { for (const s of i > 1 ? [-1, 1] : [1]) {
+    const pts = [], from = j.d + j.far * 0.42 + 3; for (let d = from; d <= from + 21 + i * 5; d += 4) pts.push([at(cx, d) + s * (at(W, d) - 5), -d]);
+    add('jump', pts, 1.1, ORANGE, { jump: i, side: s });
+  } });
+  // On the deck of a superpipe one keeps everybody off the lip. Four fields of net, two open: whoever got behind it finds a way back into the pipe before long.
+  if (pipe) for (const s of [-1, 1]) for (let d = pipe.d0 + 40, k = 0, to = pipe.end - 6; d < to; d += 27.75, k++) {
+    const pts = []; for (let e = d; e <= Math.min(d + 18.5, to); e += 4.625) pts.push([pipe.x0 + s * (pipe.widthAt(e) + wallS(pipe.highAt(e)) + DECK * 0.6), -e]);
+    if (pts.length > 1) add('deck', pts, 1.1, k % 2 ? ORANGE : BLUE, { side: s });
+  }
+  return nets;
+}
+// Where x, z is, seen from a net. o: off, metres to the right of it going from pole to pole, to the left below zero; nx, nz, the level way that is to its
+// right from there; x, z, the point of it that is nearest; past, whether that is one of its ends and it stands beside nothing any more.
+export function besideNet({ pts }, x, z, o) {
+  let best = Infinity, n = 0, side = 0; o.past = false;
+  for (let i = 0; i + 1 < pts.length; i++) {
+    const a = pts[i], b = pts[i + 1], ex = b[0] - a[0], ez = b[1] - a[1], ax = x - a[0], az = z - a[1], t = (ax * ex + az * ez) / (ex * ex + ez * ez), k = t < 0 ? 0 : t > 1 ? 1 : t;
+    const dx = ax - ex * k, dz = az - ez * k, q = dx * dx + dz * dz;
+    if (q < best) { best = q; n = i; side = ex * az - ez * ax; o.x = a[0] + ex * k; o.z = a[1] + ez * k; o.past = (t < 0 && !i) || (t > 1 && i + 2 === pts.length); }
+  }
+  const l = Math.sqrt(best), s = side < 0 ? -1 : 1;
+  if (l > 1e-3 && !o.past) { o.nx = (x - o.x) / l * s; o.nz = (z - o.z) / l * s; o.off = l * s; return o; }
+  const a = pts[n], b = pts[n + 1], ex = b[0] - a[0], ez = b[1] - a[1], w = 1 / Math.hypot(ex, ez); // right on it, or in line with its last stretch
+  o.nx = -ez * w; o.nz = ex * w; o.off = side * w;
+  return o;
+}
+// Where somebody is in a net right now, for it to be drawn that way: the point of it they push at, which way and how far, 0 when nobody does. See
+// physics.js, which fills them in, and props.js, which lets the net swing back.
+const freshDent = () => ({ by: null, x: 0, z: 0, nx: 0, nz: 0, deep: 0, held: false });
+
 // The groomer stands where last night's shift ended: at the edge of the park, on the side the lift does not take. `away` lists what it
 // must not stand next to, with how far off that is.
 function parkGroomer({ at, cx, W, groom, lift, marks }, terrainAt, away) {
@@ -398,14 +460,14 @@ function* planting({ plan, terrainAt, bare, far, steepOf, steepness, blocked, re
 }
 
 // --- Rocks ---------------------------------------------------------------------------------------
-// x, y (centre), z, radius, yaw, variant 0..3, squash (height over width), snow 0..1
+// x, y (centre), z, radius, yaw, variant 0..5, squash (height over width), snow 0..1
 function* scatterRocks({ plan, terrainAt, steepness, blocked, lineX }) {
   const { at } = plan, r = rng(plan.seed * 211 + 9), list = [];
-  const put = (x, d, rad, squash = r.range(0.55, 0.95)) => {
-    list.push(x, terrainAt(x, -d) + rad * squash * r.range(0.1, 0.35), -d, rad, r() * TAU, r.int(0, 3), squash, sat(r.range(0.15, 1.05)));
+  const put = (x, d, rad, { squash = r.range(0.55, 0.95), sink = r.range(0.1, 0.35), yaw = r() * TAU, kind = rad > 2.6 ? r.int(4, 5) : r.int(0, 3), snow = sat(r.range(0.15, 1.05)) } = {}) => {
+    list.push(x, terrainAt(x, -d) + rad * squash * sink, -d, rad, yaw, kind, squash, snow);
   };
   // The ones that make a lane stand exactly where the plan wants them, and tall enough to be seen from far off.
-  for (const b of plan.boulders) put(at(plan.cx, b.d) + b.u, b.d, b.r, r.range(0.85, 1.15));
+  for (const b of plan.boulders) put(at(plan.cx, b.d) + b.u, b.d, b.r, { ...b, squash: b.squash ?? r.range(0.85, 1.15) });
 
   // The rest lie where they fell, out of everybody's way.
   const drop = (x, d, rad) => {

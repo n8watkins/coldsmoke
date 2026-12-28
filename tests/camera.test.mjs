@@ -18,9 +18,9 @@ const still = () => ({ steer: 0, pitch: 0, jump: false, grab: null, boost: false
 const swing = (list) => Math.max(...list) - Math.min(...list), THIRD = 21; // pictures in a third of a second and a bit
 
 // Ride with a camera behind. see() gets { R, t, Y: where the chest is in the picture, v: how fast the lens rises, clear: how far above the snow it is }
-function film(w, control, see, { seconds = 300, hz = 60, mode = 0 } = {}) {
+function film(w, control, see, { seconds = 300, hz = 60, mode = 0, from = 0 } = {}) {
   const bus = new Bus(), ph = new Physics(w, bus), R = ph.state, eye = new Chase(bus), dt = 1 / hz; let end = false, was = null; bus.on('finish', () => { end = true; }); eye.mode = mode;
-  eye.setWorld(w); ph.start();
+  eye.setWorld(w); ph.start(); if (from) ph.respawn(from);
   for (let t = 0; t < seconds && !end; t += dt) {
     ph.step(control(R, dt), dt);
     const { pos, dir, up, fov, cut } = eye.update(R, dt), body = qrot(R.q, [0, 1, 0]), to = [0, 1, 2].map((i) => R.pos[i] + body[i] * 0.95 - pos[i]), on = (a) => to[0] * a[0] + to[1] * a[1] + to[2] * a[2];
@@ -74,6 +74,22 @@ test('over the first edge the rider does not drop out of sight, neither slowly n
     film(w, (R, dt) => { t += dt; return { ...still(), pitch: t < brake ? -1 : 0 }; }, ({ R, eye }) => { if (R.d > 40) return; if (R.mode === 'air') air += 1 / 60; const seen = sight(w, eye, R); if (seen < 0.34) little += 1 / 60; if (seen < 0.01) none += 1 / 60; }, { seconds: 9, mode });
     assert.ok(air > 0.3, `${id} ${seed || ''}, ${what}: ${air.toFixed(1)} s in the air`); assert.ok(little < 0.25 && none < 0.03, `${id} ${seed || ''}, ${what}: hardly to be seen for ${little.toFixed(2)} s, not at all for ${none.toFixed(2)} s`);
   }
+});
+
+// Is there a stone of this size or bigger where the lens is? Half a metre inside its outline counts.
+const swallowed = (w, [x, y, z], least) => { const D = w.rocks.data; let yes = false; w.rocksNear(x, z, 6, (i, q) => { const o = i * 8, r = D[o + 3], h = (y - D[o + 1]) / (r * D[o + 6]); if (r >= least && h < 1 && q < (r * Math.sqrt(1 - Math.max(h, 0) ** 2) - 0.5) ** 2) yes = true; }); return yes; };
+test('whoever falls among stones as big as a hut, or hangs between them, or sits down there: the camera stays out of the stones', async () => {
+  const w = await world('top-to-bottom'), field = w.plan.zones.find((q) => q.name === 'Boulder field'), D = w.rocks.data; let secs = 0, inside = 0, falls = 0;
+  for (let from = field.d0 - 20; from <= field.d0 + 120; from += 10) for (const side of [-1, 1]) for (const [a, b] of [[0.2, 1.8], [0.2, 3.2]]) {
+    let t = 0, down = false; film(w, () => { t += 1 / 60; return { ...still(), steer: t > a && t < b ? side : 0 }; }, ({ R, eye }) => { if (R.mode === 'crash' && !down) falls++; down = R.mode === 'crash'; secs += 1 / 60; if (swallowed(w, eye.cam.pos, 2)) inside += 1 / 60; }, { seconds: 7, from });
+  }
+  assert.ok(falls > 12, `only ${falls} falls`); assert.ok(inside < 2, `in a stone for ${inside.toFixed(1)} of ${secs.toFixed(0)} seconds`);
+  let sat = 0, hidden = 0; for (let k = 0; k < 900 && sat < 40; k++) { // beside a big one, where there is room to sit
+    const d = field.d0 + (k * 7.7) % 160, x = w.plan.at(w.plan.cx, d) - 24 + (k * 17.3) % 48; let open = true, big = false; w.rocksNear(x, -d, 7, (i, q) => { const r = D[i * 8 + 3], free = Math.sqrt(q) - r; if (free < 0.7) open = false; if (r > 2.5 && free < 3) big = true; }); if (!open || !big) continue;
+    const ph = new Physics(w, new Bus()), R = ph.state, eye = new Chase(ph.bus); eye.setWorld(w); ph.start(); ph.respawn(d); ph.p.splice(0, 3, x, w.heightAt(x, -d), -d); ph.v.fill(0); ph.publish(1); eye.update(R, 1 / 60); ph.sit('sit'); R.restT = 0; sat++;
+    let mine = 0; for (let t = 0; t < 14; t += 1 / 30) { ph.step(still(), 1 / 30); eye.update(R, 1 / 30); if (t > 1 && swallowed(w, eye.cam.pos, 1)) mine += 1 / 30; } if (mine > 5) hidden++;
+  }
+  assert.ok(sat >= 30, `only ${sat} sat down`); assert.ok(hidden <= 4, `${hidden} of ${sat} looked at the inside of a stone`);
 });
 
 test('paused, nothing moves: not even just after leaving the ground or coming back to it', async () => {

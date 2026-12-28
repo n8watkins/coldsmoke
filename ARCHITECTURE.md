@@ -347,6 +347,9 @@ Scene modules plug in through three lists, each item exposing `draw(pass)`:
 Tileable textures: `view.tex.noise` (r, g soft fbm, b ridged, a white), `view.tex.snow` (rg normal, b height, a white), `view.tex.rock` (rg normal, b height, a tone).
 Alpha-tested foliage should use `gl.SAMPLE_ALPHA_TO_COVERAGE` with alpha sharpened by `fwidth`.
 
+**Ropes are no tubes.** A rope is thinner than a pixel from nearly anywhere, and a thin tube comes out as a string of beads. `G.rope(points, radius)` in `props.js` lays it over the finished picture as a line instead, in the `'fx'` pass: how much of a pixel it covers is
+worked out, not sampled, so it is the same steady line on every setting. A thin tube in its place only casts the shadow (`G.casts`). Rails and rungs are tubes close by, and the line takes over where those get down to a few pixels. The mesh of a net is made the same way (`G.web()`).
+
 ## Conditions (`atmosphere.js`)
 
 One entry of `CONDITIONS` is a whole mood: where the sun or moon stands, how clear the air is (`mie`, `haze`), the sea of clouds (`deck` 0..1 how closed,
@@ -387,7 +390,8 @@ To look at it: `dev/fx.html?sheet=kinds&cond=0` (every kind side by side; also `
 
 `world.trees.data` and `world.rocks.data` are `Float32Array` with a stride of 8:
 trees `x, y, z, height, yaw, variant, tint, lean` (0 tall spruce, 1 snow-laden spruce, 2 slim fir, 3 sapling, 4 bare snag);
-rocks `x, y, z, radius, yaw, variant, squash, snow`. `world.posts` is what else is solid (lift towers, buildings, the groomer, the legs of
+rocks `x, y, z, radius, yaw, variant, squash, snow`: variants 0 to 3 are boulders, 4 and 5, from a radius of 2.6 m on, broad blocks with a flat top, and those are as wide at the shoulder as at the foot (`touchRock()`).
+`world.posts` is what else is solid (lift towers, buildings, the groomer, the legs of
 arches and masts): `x, y, z, radius`, stride 4. One thinner than 0.4 m is padded and shoves you aside: only hitting it square and fast ends in a crash,
 and never on a level that teaches. `world.groomer` is `{ x, y, z, yaw }`, or null where there is no room for it.
 
@@ -396,6 +400,21 @@ and never on a level that teaches. `world.groomer` is `{ x, y, z, yaw }`, or nul
 From the plan: `plan.gap.edge(x)` gives `[uphill lip d, downhill lip d, depth]` of the crevasse at world x (the heightfield already drops away
 1 to 2.3 m outside those lips; the ice walls are a mesh); `plan.lift` is a straight chairlift line (`at(d)` = world x, `towers` = list of d);
 `plan.village` is a list of building plots `{ x, d, w, l, h?, floors, yaw, kind, r }`. Trees keep clear of both.
+
+**The boulder field** (`boulders()` in `course.js`) has three ways through, each with pennants in a colour of its own: the wide lane winds past the biggest rocks and asks for nothing, a slab on one side throws you clear of it all, and on the
+other side the crack is so narrow that every rock in it counts as a near miss. `fits()` keeps all three open: 7.4 m either side of the wide lane, 6.6 of the slab, 2.4 of the crack, whose own walls reach in from alternate sides to 1.2. No rock may be a surprise either: `tests/boulders.test.mjs` rides each lane,
+and looks from eye height whether every rock that reaches near a lane is seen in time. The rocks have dice of their own (`dice`), so that changing them moves nothing further down, as long as there are as many as before.
+- Between two rocks there is room for somebody, or none at all. A gap of less than 0.6 m only looks like a way, so within 30 m of the middle whichever is smaller moves over. Whoever hangs between two all the same is set free after about two seconds:
+  `stranded()` in `physics.js` goes by how far they really come, for the hill goes on pushing and the clock shows 20 km/h there.
+- The camera puts off turning to where a rock over 2 m would hide the rider or swallow the lens (`behind()` in `camera.js`), unless they ride off far to the side. It eases into that and out of it.
+- Snow lies on every ledge as deep as there is room round its middle (`rockMesh()` in `props.js`), and up against the next block, over the crack in between where that one is higher. The test looks at it from above, under a thin cover.
+
+**Nets.** `world.nets` is `[{ kind, pts, high, hex, box }]`: poles `[x, z]` from one end to the other, round the finish, beside the landings of a line of jumps and along the deck of a superpipe. This list is the only place that says where a net stands:
+`props.js` draws it and `physics.js` holds everybody back at it (`netted()`). A net gives up to 0.9 m, takes off what goes into it and leaves what goes along it, turns the board that way and puts you back out on your own side.
+Down the hill, that is: the wings of the finish stand at a slant, so whoever comes straight across the run is on their way up along them, and only somebody faster than 6 m/s goes on like that. Whoever just leans on a net (under 1 m/s) slides along it free.
+Nobody goes through one, gets stuck in one or falls because of one. The wings reach to the edges of the run; whoever has left it above them passes outside, and has finished all the same. The deck of a superpipe has two fields open for every four
+of net, for whoever got behind it has to find back in. `world.penAt(d)` is half the width between the nets of the finish. `world.dents` is who is in a net right now, where and how deep: the
+physics fills in three at most, and `Props.swing()` lets the net swing back. Where an endless run goes on into the cloud there is no finish and no such net (`plan.cloud.below`).
 
 ## Who else is out there
 

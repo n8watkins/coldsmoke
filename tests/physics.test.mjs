@@ -778,6 +778,18 @@ test('stray off the mountain and you are put back on the run', () => {
   assert(a.count('respawn') >= 1); assert(Math.abs(a.R.u) < plan.at(plan.W, a.R.d));
 });
 
+test('hang between two stones and somebody comes after two seconds, whatever the clock says. Stop there and you are left alone', () => {
+  const w = slope(20, { rocks: [[-2, 60, 2.2], [2, 60, 2.2]] });
+  for (const speed of [3, 5]) for (const steer of [-1, 0, 1]) {
+    const a = rider(w, { d: 52, x: 0.15, speed }), way = []; a.reckless();
+    a.go(12, (R) => { if (a.count('respawn')) return null; way.push([R.d, R.speed]); return { steer: R.d > 56 ? steer : 0 }; });
+    const there = way.slice(way.findIndex(([d], i) => i > 30 && d - way[i - 30][0] < 0.5) - 30), clock = there.reduce((s, q) => s + q[1], 0) / there.length; // from where they got no further than half a metre in half a second
+    assert.equal(a.count('crash'), 0); assert.equal(a.heard('respawn')[0]?.asked, false, `at ${speed} m/s, steering ${steer}: nobody came`);
+    assert(clock > 4, `${clock.toFixed(1)} m/s on the clock: that is no hanging`); between(there.length / 60, 1.2, 2.8, `at ${speed} m/s, steering ${steer}: seconds on one spot before somebody came`);
+  }
+  const a = rider(w, { d: 52, x: 0.15, speed: 4 }); a.reckless(); a.go(15, { pitch: -1 }); assert.equal(a.count('respawn'), 0); assert(a.R.rest, 'at rest');
+});
+
 test('hold a key against the wall of the couloir and you still keep moving', () => {
   let crawling = 0;
   for (const steer of [-1, 1]) for (const pitch of [0, -0.4]) { // the whole brake would stop you

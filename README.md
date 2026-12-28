@@ -44,6 +44,11 @@ The snow tells you where you are. In the gully a hard turn throws a wave of powd
 beside you. In the trees the branches drop their load as you pass. The low runs skitter with splinters of ice, the pipe glitters under its lamps, the wind
 drags snow across the summit, and on the big jumps of Finals Day you land in an explosion.
 
+High up on Top to Bottom and The Needle lies a field of boulders, some as big as a hut, and there are three ways through it. The lane between the orange
+flags is wide and safe. The slab between the green ones throws you over the rocks. The crack between the red ones is narrow and bends, and every rock you
+shave past in it pays. At the finish, beside the big jumps and round the pipe hang nets: they give, take your speed out and turn you along, and
+nobody ever crashed in one.
+
 You share the hill with two or three others, each with a pace and a nerve of their own. Some fly past you and some you catch up, some fall and get up
 again, and some sit beside the run and wave as you go by. Give them room: run into one at speed and you both go down.
 
