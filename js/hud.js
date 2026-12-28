@@ -895,13 +895,11 @@ export class UI {
   _more() { flag(this.tricks, 'more', this._scrolls(this.tricks, 1) || this._scrolls(this.tally, 1)); }
   _scrolls(el, way) { return way > 0 ? el.scrollTop + el.clientHeight < el.scrollHeight - 2 : el.scrollTop > 2; }
 
+  // One step and no more: what it does brings up another screen at once, and that one is not to be left as well.
   _back() {
-    if (this.aside) return this._return();
-    if (this.screen === 'fitting') return this.closet.leave();
-    if (this.screen === 'pause') { this.sound('back'); this.fn('resume'); }
-    if (this.screen === 'brief') { this.sound('back'); this.fn('quit'); }
-    if (this.screen === 'results') { this.sound('back'); this.fn('quit', 'results'); }
-    if (this.lobby.mine) { this.sound('back'); this.fn(this.screen === 'door' ? 'unask' : 'quit'); }
+    const { screen } = this; if (this.aside) return this._return();
+    if (screen === 'fitting') return this.closet.leave();
+    const [name, from] = { pause: ['resume'], brief: ['quit'], results: ['quit', 'results'], door: ['unask'], hall: ['quit'] }[screen] || []; if (name) { this.sound('back'); this.fn(name, from); }
   }
 
   // ---- Fitting the page ---------------------------------------------------------------
