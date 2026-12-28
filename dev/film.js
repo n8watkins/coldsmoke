@@ -12,6 +12,8 @@
 //   &names puts names over their heads, as people elsewhere have
 //   &gear=ski on skis
 //   &pace=17 a calm rider, who meets the others for longer
+//   ?level=avalanche&seed=1&film=event:slab0.5,=2,buried0.3,dugout1   an avalanche breaking loose, and getting them; &gap=25 holds it that many metres behind them,
+//   &back looks over the shoulder, &stand has the rider stop once it has broken loose, &seen leaves out the look at that
 //   &from=1200 start there   &cols=3&fw=640&fh=360   &prof adds up where the time goes
 import { Physics } from '../js/physics.js';
 import { Autopilot } from '../js/autopilot.js';
@@ -50,6 +52,9 @@ export async function film(game) {
   let keys = null;
   if (game.others) for (const [o, k] of [[game.trails, 'others'], [game.particles, 'also']]) { const f = o[k].bind(o); o[k] = (...a) => { if (draw) f(...a); }; }
   const go = () => { cam = game.advance(H, keys ? keys(time, H) : none); time += H; };
+  if (Q.has('gap')) { const { avalanche: a } = game, step = a.step.bind(a); a.step = (dt) => { step(dt); const { state: R } = game.ride, S = R.slide; if (S.on && !S.took) { S.gap = num('gap'); S.d = R.d - S.gap; S.arms = clamp((62 - S.gap) / 42, 0, 1); S.big = 1; } }; }
+  if (Q.has('back')) Object.defineProperty(game.chase, 'turned', { get: () => game.state === 'run' && !game.avalanche.took, set() {} });
+  if (Q.has('stand')) game.bus.on('slab', () => { game.bot = false; keys = () => ({ ...none, pitch: -1 }); });
   const bear = () => { let b = null; for (const o of game.bears?.list || []) if (o.live && (!b || o.dist < b.dist)) b = o; return b ? `  bear ${b.dist.toFixed(0)} m ${b.act}` : ''; };
   const take = (label) => {
     if (!game.sized) game.fit();
@@ -68,7 +73,8 @@ export async function film(game) {
     if (Q.has('from')) game.ride.respawn(num('from', 0));
     if (Q.has('keys')) { keys = script(Q.get('keys')); game.bot = false; }
     if (Q.has('sit')) game.ride.sit(Q.get('sit'));
-    time = 0; events = []; if (game.bears?.list.length) console.log('bears at ' + game.bears.list.map((b) => `${-b.spot.z | 0} ${b.temper}`).join(', '));
+    if (game.avalanche) game.avalanche.seen = Q.has('seen'); // the look back when it breaks: both rides are to have it, or neither
+    time = 0; events = []; if (Q.has('stand')) keys = null; if (game.bears?.list.length) console.log('bears at ' + game.bears.list.map((b) => `${-b.spot.z | 0} ${b.temper}`).join(', '));
     if (Q.has('prof')) for (const [o, k, n] of [[game.pilot, 'control', 'autopilot'], [game.ride, 'step', 'physics']]) watch(o, k, n);
   };
   if (Q.has('prof')) for (const [o, k, n] of [[game.rider, 'update', 'rider'], [game.company, 'step', 'company'], [game.company, 'setWorld', 'company, once a level'], [game.others, 'step', 'others'], [game.bears, 'step', 'bears'], [game.trails, 'update', 'trails'], [game.particles, 'update', 'particles'], [game.chase, 'update', 'camera'], [game, 'paint', 'paint']]) watch(o, k, n);
@@ -76,7 +82,7 @@ export async function film(game) {
   if (Q.has('gpu')) {
     const { gl } = await import('../js/gl.js'), px = new Uint8Array(4), sync = () => { const f = gl.getParameter(gl.FRAMEBUFFER_BINDING), r = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, f); gl.bindFramebuffer(gl.READ_FRAMEBUFFER, r); };
     const timed = (o, k, name) => { if (!o || !o[k]) return; const f = o[k].bind(o); o[k] = (...a) => { sync(); const t = performance.now(), r = f(...a); sync(); const n = name + (a[0] && a[0].shadow !== undefined ? ' shadow' + a[0].shadow : ''), c = (cost[n] ??= { ms: 0, n: 0, max: 0 }), d = performance.now() - t; c.ms += d; c.n++; if (d > c.max) c.max = d; return r; }; };
-    const v = game.view; for (const [o, k, n] of [[game.rider, 'draw', 'draw rider'], [game.bears, 'draw', 'draw bears'], [game.forest, 'draw', 'draw forest'], [game.props, 'draw', 'draw props'], [game.particles, 'draw', 'draw particles'], [game.particles, 'prepare', 'prepare particles'], [game.forest, 'prepare', 'prepare forest'], [v.terrain, 'draw', 'draw terrain'], [v.atmos, 'draw', 'draw sky'], [v.post, 'air', 'post air'], [v.post, 'present', 'post present'], [game.trails, 'update', 'gpu trails'], [game, 'paint', 'whole frame']]) timed(o, k, n);
+    const v = game.view; for (const [o, k, n] of [[game.rider, 'draw', 'draw rider'], [game.bears, 'draw', 'draw bears'], [game.forest, 'draw', 'draw forest'], [game.props, 'draw', 'draw props'], [game.particles, 'draw', 'draw particles'], [game.particles, 'prepare', 'prepare particles'], [game.wall, 'draw', 'draw avalanche'], [game.wall, 'prepare', 'prepare avalanche'], [game.forest, 'prepare', 'prepare forest'], [v.terrain, 'draw', 'draw terrain'], [v.atmos, 'draw', 'draw sky'], [v.post, 'air', 'post air'], [v.post, 'present', 'post present'], [game.trails, 'update', 'gpu trails'], [game, 'paint', 'whole frame']]) timed(o, k, n);
   }
   // &stats counts what each module asks of the GPU in one frame: a cost that does not depend on this machine.
   const tally = {};
@@ -88,7 +94,7 @@ export async function film(game) {
     count('drawArraysInstanced', (c, a) => { c.draws++; c.tris += tris(a[0], a[2]) * a[3]; }); count('drawElementsInstanced', (c, a) => { c.draws++; c.tris += tris(a[0], a[1]) * a[4]; });
     count('bufferSubData', (c, a) => { c.up += (a[4] || a[2].length) * a[2].BYTES_PER_ELEMENT; });
     const v = game.view, tag = (o, k, name) => { const f = o[k].bind(o); o[k] = (...a) => { const w = who; who = name + (a[0] && a[0].shadow !== undefined ? ' shadow ' + a[0].shadow : ''); const r = f(...a); who = w; return r; }; };
-    for (const [o, n] of [[game.rider, 'rider'], [game.others, 'others'], [game.bears, 'bears'], [game.forest, 'forest'], [game.props, 'props'], [game.particles, 'particles'], [v.terrain, 'terrain'], [v.atmos, 'sky']]) { tag(o, 'draw', n); if (o.prepare) tag(o, 'prepare', n); }
+    for (const [o, n] of [[game.rider, 'rider'], [game.others, 'others'], [game.bears, 'bears'], [game.forest, 'forest'], [game.props, 'props'], [game.particles, 'particles'], [game.wall, 'avalanche'], [v.terrain, 'terrain'], [v.atmos, 'sky']]) { tag(o, 'draw', n); if (o.prepare) tag(o, 'prepare', n); }
     const paint = game.paint.bind(game); game.paint = (c) => { for (const k in tally) delete tally[k]; on = true; paint(c); on = false; };
   }
   const counted = () => Object.entries(tally).map(([n, c]) => `${n}: ${c.draws} draws, ${(c.tris / 1000).toFixed(1)}k triangles, ${(c.up / 1024).toFixed(0)} KB sent`).join('\n') + `\nall: ${Object.values(tally).reduce((a, c) => a + c.draws, 0)} draws, ${(Object.values(tally).reduce((a, c) => a + c.tris, 0) / 1000).toFixed(0)}k triangles`;
@@ -110,10 +116,11 @@ export async function film(game) {
     const at = kind === 'time' ? asks.map(Number) : [], ds = kind === 'run' ? asks.map(Number) : [];
     const spot = kind === 'meet' ? meetings(game, asks) : null;
     while (!over() && !(ds.length && at.length === ds.length)) { go(); spot?.(time, at); while (at.length < ds.length && game.R.d >= ds[at.length]) at.push(time); }
-    const seen = events; let k = 0;
+    const seen = events; let k = 0, last = null;
     if (kind === 'event') for (const a of asks) {
-      const [, n, name, wait] = a.match(/^(\d*)([a-zA-Z]+)(?:\+?(-?[\d.]+))?$/); let left = +(n || 1);
-      for (; k < seen.length; k++) if (seen[k].name === name && --left === 0) { at.push(seen[k++].at + +(wait || 0)); break; }
+      if (a[0] === '=') { if (last !== null) at.push(last + +a.slice(1)); continue; } // the same one once more, that many seconds later
+      const [, n, name, wait] = a.match(/^(\d*)([a-zA-Z]+)(?:\+?(-?[\d.]+))?$/); let left = +(n || 1); last = null;
+      for (; k < seen.length; k++) if (seen[k].name === name && --left === 0) { at.push((last = seen[k++].at) + +(wait || 0)); break; }
     }
     if (kind === 'results') at.push(...asks.map((t) => time + +t));
     // photo:0.5 develops the picture of the run's biggest air, as the results screen would, and shows it large

@@ -3,6 +3,7 @@
 //
 // Working space ("root"): origin at R.pos, +x toward the nose, +y the rider's balance line, +z over the toes.
 import { REST as DOWN } from './rest.js';
+import { SLIDE } from './avalanche.js';
 import { SHAPES, joyOf } from './party.js';
 import {
   DEG, TAU, clamp, lerp, sat, smooth, damp, norm, add, sub, mul, mad, dot, cross, len, dist, mix3, reject,
@@ -126,6 +127,8 @@ const S = {
   brush: shape({ cpitch: 0.26, lx: 0.02, ly: -0.24, lz: 0.33, rx: 0.05, ry: -0.21, rz: 0.34, le: 0.5, re: 0.6, lc: 0.2, rc: 0.5, hp: -0.26 }),
   stretch: shape({ pitch: -0.10, cpitch: -0.20, croll: 0.08, lx: 0.10, ly: 0.47, lz: 0.04, rx: -0.08, ry: 0.48, rz: 0.02, le: 0.9, re: 0.9, lc: 0.9, rc: 0.9, hp: 0.22 }),
   goggles: shape({ lx: 0.00, ly: 0.13, lz: 0.27, le: 0.75, lc: 0.35, hp: -0.04 }),
+  // Up to the chest in what an avalanche has left: the snow holds you, and both hands lie on top of it.
+  deep: shape({ pitch: 0.02, cpitch: 0.20, croll: 0.03, lx: 0.36, ly: -0.24, lz: 0.20, rx: -0.33, ry: -0.24, rz: 0.27, le: 0.75, re: 0.7, lc: 0.15, rc: 0.15, kn: -0.02, kt: -0.02, hp: 0 }),
   // Pushing up off the snow after a fall.
   kneel: shape({ px: -0.02, py: 0.46, pz: -0.10, yaw: 0.20, pitch: 0.80, cyaw: 0.20, cpitch: 0.45, lx: 0.16, ly: -0.50, lz: 0.22, rx: -0.16, ry: -0.50, rz: 0.22, le: 0.4, re: 0.4, lc: 0.1, rc: 0.1, hp: -0.2 }),
 };
@@ -165,6 +168,7 @@ const GRABS = {
 const TUNE = { h: [3.4, 0.85], c: [3.0, 0.78], a: [3.2, 0.66], e: [3.5, 0.9], b: [4.2, 0.9], f: [6.5, 0.45] };
 const GROUP = CH.map((n) => TUNE[/^(p[xyz]|yaw|pitch|roll|k)/.test(n) ? 'h' : /^c|^h/.test(n) ? 'c' : /^[lr][xyz]$/.test(n) ? 'a' : /^[lr]/.test(n) ? 'e' : /^b/.test(n) ? 'b' : 'f']);
 
+const SUNK = 0.36; // metres that whoever sits in the snow of an avalanche sits lower than on a slope
 // Hips from the board when you are down: metres up the hill, and off the snow.
 const DOWN_AT = { sit: [0.62, 0.135], knees: [0.30, 0.45], lay: [0.70, 0.17] };
 
@@ -182,7 +186,7 @@ export class Pose {
     this.points = { head: [0, 0, 0], chest: [0, 0, 0], hips: [0, 0, 0], handL: [0, 0, 0], handR: [0, 0, 0], nose: [0, 0, 0], tail: [0, 0, 0], footL: [0, 0, 0], footR: [0, 0, 0], lamp: { pos: [0, 0, 0], dir: [0, 0, -1] } };
     this.x = new Float32Array(NC); this.v = new Float32Array(NC); // sprung channels
     this.tgt = new Float32Array(NC); this.tmp = new Float32Array(NC); this.out = new Float32Array(NC);
-    this.w = {}; for (const k of ['air', 'grind', 'slide', 'nosep', 'tailp', 'toe', 'heel', 'tuck', 'brake', 'load', 'pop', 'spin', 'flip', 'drawn', 'wide', 'reach', 'ready', 'cheer', 'wave', 'pump', 'sw', 'wobble', 'free', 'kneel', 'lift', 'rest', 'down', 'knees', 'lay', 'plantL', 'plantR', 'lower', 'shove', 'back', 'brush', 'stretch', 'goggles', 'joy']) this.w[k] = 0;
+    this.w = {}; for (const k of ['air', 'grind', 'slide', 'nosep', 'tailp', 'toe', 'heel', 'tuck', 'brake', 'load', 'pop', 'spin', 'flip', 'drawn', 'wide', 'reach', 'ready', 'cheer', 'wave', 'pump', 'sw', 'wobble', 'free', 'kneel', 'lift', 'rest', 'down', 'knees', 'lay', 'plantL', 'plantR', 'lower', 'shove', 'back', 'brush', 'stretch', 'goggles', 'joy', 'deep', 'back2']) this.w[k] = 0;
     this.fx = { flip: 0, lie: 0, lift: 0, yaw: 0, d: new Float32Array(NC), move(ch, by) { this.d[C[ch]] += by; } }; // what a celebration does beyond its shapes, see party.js
     this.g = {}; for (const k in GRABS) this.g[k] = 0;
     this.vw = {};                                 // how fast each weight is moving
@@ -209,9 +213,9 @@ export class Pose {
     // Mounted in the middle of a fall: there has to be a body before it can go limp, and it has to be here, not where this one was last seen.
     if (this.fresh && R.mode === 'crash') { this.last = null; Pose.prototype.solve.call(this, Object.assign(Object.create(R), { mode: 'air' }), 0, env); }
     const jump = this.pp && dist(R.pos, this.pp) > 3 + len(R.vel) * 0.2, up = this.mode === 'crash' && R.mode !== 'crash';
-    if (this.fresh || jump || up) { this.snap(R); if (up) this.w.kneel = 1; }
+    if (this.fresh || jump || up) { this.snap(R); if (up && !R.rest) this.w.kneel = 1; }
     this.sense(R, dt, env);
-    this.weigh(R, dt);
+    this.weigh(R, dt); this.sunk = SUNK * this.w.deep;
     this.blend(R, dt, env);
     if (R.mode === 'crash') this.fall(R, dt, env); else { this.doll = null; this.body(R, dt, env); }
     this.finish(R, dt, env);
@@ -279,7 +283,8 @@ export class Pose {
     // R.edge is the turn, right or left; riding switch the same turn is on the other edge.
     const e = ride ? (R.toe ?? (R.isSwitch ? -R.edge : R.edge)) * (0.45 + 0.55 * sat(R.speed / 12)) : 0;
     to('toe', max(0, e), 11); to('heel', max(0, -e), 11);
-    to('tuck', ride ? R.tuck : 0, 6); to('brake', ride ? R.brake : 0, 7);
+    const { slide } = R, low = slide?.on && !slide.took ? 0.45 * smooth(46, 10, slide.gap) * slide.big : 0; // with that at their backs they make themselves small
+    to('tuck', ride ? max(R.tuck, low) : 0, 6); to('brake', ride ? R.brake : 0, 7);
     to('load', ride || grind ? R.crouch : 0, 12);
     to('pop', air ? smooth(0.36, 0.10, t) : 0, air ? 15 : 9);
     to('drawn', air ? smooth(0.12, 0.45, t) * smooth(0.22, 0.62, eta) : 0, 8);
@@ -297,6 +302,8 @@ export class Pose {
     to('wave', ride || mode === 'ready' ? R.wave || 0 : 0, 7);
     to('pump', mode === 'finish' ? smooth(1.0, 1.35, ft) * smooth(2.7, 2.3, ft) : 0, 8);
     this.resting(R, to);
+    to('deep', R.rest && slide?.took >= SLIDE.sit ? 1 : 0, 9); if (w.deep > 0) { w.plantL = max(w.plantL, w.deep); w.plantR = max(w.plantR, w.deep); w.back *= 1 - w.deep; }
+    to('back2', R.glance && (ride || air) ? 1 : 0, 5); if (R.glance) this.over2 = R.glance;
     // Sketchy landings and lost balance throw the arms about.
     this.rough = max((this.rough || 0) - dt * 0.9, 0);
     if (this.landed < 0.1) this.rough = max(this.rough, sat(R.slip * 1.2) * 0.9 + (this.thump || 0) * 0.35);
@@ -319,7 +326,7 @@ export class Pose {
 
     // Something to do: at odd moments, never the same thing twice running, and not while the player is about to go.
     const slot = Math.floor(t / 7.3), r = fract(sin(slot * 12.9898 + 4.1) * 43758.5453), s = (t - slot * 7.3 - 1.4 - r * 2) / 2.8, act = rest && slot > 0 && s > 0 && s < 1 ? (slot + (r > 0.5 ? 1 : 0)) % 3 : -1;
-    const busy = act >= 0 && !load && k >= 1 ? smooth(0, 0.22, s) * smooth(1, 0.78, s) : 0;
+    const busy = act >= 0 && !load && k >= 1 && !w.deep ? smooth(0, 0.22, s) * smooth(1, 0.78, s) : 0;
     to('brush', act === 0 ? busy : 0, 8); to('stretch', act === 1 ? busy : 0, 6); to('goggles', act === 2 ? busy : 0, 8);
     // Just sat down you lean on your hands. After that it changes every now and then.
     const lean = rest === 'sit' && k >= 1 ? (t < 2.4 ? 1 : smooth(0.25, 0.45, wander(t * 0.21, 17))) * (1 - busy) * (1 - load) : 0;
@@ -345,7 +352,7 @@ export class Pose {
     if (w.down > 0) {
       const on = w.down, k = w.knees;
       layer(tgt, S.sit, on * (1 - k)); layer(tgt, S.back, on * (1 - k) * w.back); layer(tgt, S.knees, on * k);
-      layer(tgt, S.over, w.lay); layer(tgt, S.shove, w.shove * on * (1 - k)); layer(tgt, S.shove2, w.shove * on * k);
+      layer(tgt, S.over, w.lay); layer(tgt, S.shove, w.shove * on * (1 - k)); layer(tgt, S.shove2, w.shove * on * k); layer(tgt, S.deep, w.deep);
     }
     if (w.rest > 0) { layer(tgt, S.lower, w.lower); layer(tgt, S.brush, w.brush); layer(tgt, S.stretch, w.stretch); layer(tgt, S.goggles, w.goggles); }
     if (w.grind > 0) { layer(tgt, S.fifty, w.grind); layer(tgt, S.slide, w.grind * w.slide); layer(tgt, S.nose, w.grind * w.nosep); layer(tgt, S.tail, w.grind * w.tailp); }
@@ -399,6 +406,8 @@ export class Pose {
     j.ride(t, put, fx); for (let i = 0; i < NC; i++) if (!ARMS.includes(i)) fx.d[i] = 0; fx.flip = fx.lie = fx.lift = fx.yaw = 0;
   }
 
+  // Over the shoulder: the chest comes round with the head, or there would be nothing to see back there.
+  twist(o, k) { if (k > 0.001) { const s = 1 - 2 * this.w.sw; o[C.cyaw] -= 0.95 * k * s; o[C.yaw] -= 0.22 * k * s; o[C.croll] -= 0.06 * k * s; } }
   // Small things that keep the figure alive, added after the springs so they stay crisp.
   live(R, dt, t) {
     const { w, out: o } = this, go = sat(R.speed / 14), ground = 1 - w.air, calm = 1 - w.ready;
@@ -413,6 +422,7 @@ export class Pose {
       o[C.cpitch] -= 0.024 * deep * w.rest; o[C.ly] += 0.012 * deep * w.rest; o[C.ry] += (0.012 * deep) * w.rest + tap; o[C.rx] += tap * 0.6;
       o[C.croll] += 0.05 * wander(t * 0.35, 21) * w.rest; o[C.px] += 0.028 * wander(t * 0.4, 23) * w.rest * (1 - w.down); // shifting from foot to foot
     }
+    this.twist(o, w.back2);
     // Hands are loose weights: they float when the rider drops and sink when the snow pushes back.
     const [fx, fy, fz] = this.float.map((s, i) => s.step(clamp(near[i], -14, i === 1 ? 22 * (0.5 + 0.5 * ground) : 14) * 0.0036, dt));
     o[C.ly] -= fy * 1.3; o[C.ry] -= fy * 1.5; o[C.lz] -= fz; o[C.rz] -= fz; o[C.lx] -= fx; o[C.rx] -= fx;
@@ -659,6 +669,7 @@ export class Pose {
     if (w.cheer > 0.01 && !R.look) d = norm(mix3(d, [0.4, 0.55, 0.8], w.cheer));
     if (R.look) this.at = R.look; this.eyes = damp(this.eyes || 0, R.look ? 1 : 0, 5, dt); // somebody worth looking at
     if (this.eyes > 0.01) d = norm(mix3(d, qrot(inv, norm(sub(this.at, add(R.pos, [0, 1.4, 0])))), this.eyes));
+    if (w.back2 > 0.01) d = norm(mix3(d, [(2 * w.sw - 1) * 0.86, 0.16, 0.5], w.back2)); // past the shoulder that is not in the way
     if (w.air > 0.01 && this.lead) { const l = [sin(this.lead * 2.6 + 0.8), -0.12, cos(this.lead * 2.6 + 0.8)]; d = norm(mix3(d, l, w.spin * 0.55)); }
     return d;
   }
@@ -671,7 +682,7 @@ export class Pose {
     if (this.skim[i] < 0.005 && R.mode !== 'ground') return W;
     const p = add(R.pos, qrot(this.root, W));
     const ground = env.heightAt ? env.heightAt(p[0], p[2]) : R.pos[1];
-    const goal = ground + 0.055 + 0.012 * sin(this.clock * 23) * (1 - w.rest), low = max(p[1], goal);
+    const goal = ground + this.sunk + 0.055 + 0.012 * sin(this.clock * 23) * (1 - w.rest), low = max(p[1], goal);
     const y = lerp(low, goal, this.skim[i]); // never through the snow, on it when asked
     return add(W, qrot(qconj(this.root), [0, y - p[1], 0]));
   }
@@ -723,7 +734,7 @@ export class Pose {
     com += 0.40 * ph[1] + 0.32 * (pc[1] * 0.6 + pn[1] * 0.4) + 0.08 * pk[1] + 0.05 * (bp[1] + 0.05);
     for (const L of this.legs) com += 0.075 * L.E[1];
     this.rise = this.doll ? 0 : (0.90 - com) * w.lift;
-    const shift = [0, this.rise, 0];
+    const shift = [0, this.rise, 0]; if (this.sunk) { const s = qrot(qconj(this.root), Y); for (let i = 0; i < 3; i++) shift[i] -= s[i] * this.sunk; }
 
     this.put(B.board, bq, bp, [0, 0, 0]);
     this.put(B.hips, qh, ph, J.pelvis); this.put(B.spine, qs, ps, J.spine); this.put(B.chest, qc, pc, J.chest);

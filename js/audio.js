@@ -15,6 +15,7 @@
 import { clamp, sat, lerp, smooth, damp, rng, TAU } from './math.js';
 import { stationOf } from './stations.js';
 import { hiss, Shelf } from './radio.js';
+import { SLIDE } from './avalanche.js';
 
 // ================================================================================================
 // 1. Time, pitch, small tools
@@ -1000,6 +1001,90 @@ const RECIPES = {
     p.osc('sine', [[0, 130 * p.r.range(0.9, 1.1)], [0.1, 58]], [[0, 0], [0.004, 0.6], [0.13, 0]]);
     p.noise([[0, 0], [0.012, 0.8], [0.08, 0.3], [0.24, 0]], p.bp(p.r.range(500, 800), 0.8), 'pink'); p.noise([[0, 0], [0.02, 1.4], [0.18, 0]], p.lp(2600, 0.5), 'crackle');
   }) },
+
+  // ---- The avalanche ----
+  // Three loops of lengths that never line up, one for each distance. Everything low is pressed through a soft ceiling, which gives it overtones: a phone
+  // plays nothing below 200 Hz, and the ear puts the bottom back by itself.
+  rumble: loop(7, (p) => {
+    for (const side of [-0.7, 0.7]) {
+      const g = p.amp(1, p.pan(side)), hot = p.drive(3, p.hp(48, 0.7, p.lp(700, 0.5, g))), mass = p.amp(1.5, hot);
+      p.noise(1.5, p.lp(75, 1.1, mass), 'pink'); p.noise(0.7, p.bp(135, 0.9, mass), 'pink'); p.flutter(mass.gain, 0.9, 0.35); p.flutter(g.gain, 0.4, 0.12);
+      p.body([[58, 3, 3], [96, 3, 2.6], [170, 3, 2.2], [290, 3, 1.5]], hot, (b) => p.noise(5, b, 'crackle', 0.03 + p.r() * 0.01)); // what tumbles in it
+    }
+  }),
+  churn: loop(5.3, (p) => {
+    for (const side of [-0.8, 0.8]) {
+      const g = p.amp(1, p.pan(side)), hot = p.drive(1.6, g), roll = p.amp(1, hot), grit = p.amp(0.7, hot); p.flutter(roll.gain, 0.5, 0.5); p.flutter(grit.gain, 0.6, 1.1);
+      p.noise(1.3, p.bp(260, 0.5, roll), 'pink'); p.noise(1, p.bp(620, 0.5, roll), 'pink'); p.noise(0.5, p.bp(1700, 0.5, grit), 'pink'); p.noise(0.16, p.bp(3600, 0.5, grit));
+      p.noise(2.6, p.bp(480, 0.8, grit), 'crackle', 0.12); p.noise(1.6, p.bp(1200, 0.7, grit), 'crackle', 0.4);
+    }
+  }),
+  // The powder on top: air torn to pieces.
+  spray: loop(4.1, (p) => {
+    for (const side of [-0.9, 0.9]) {
+      const g = p.amp(0.8, p.pan(side)), out = p.lp(9000, 0.4, g); p.flutter(g.gain, 0.55, 0.9);
+      const torn = p.amp(0.6, out); p.flutter(torn.gain, 0.8, 2.2);
+      p.noise(0.7, p.bp(2600, 0.5, torn)); p.noise(0.4, p.hp(3800, 0.5, torn)); p.noise(1.8, p.bp(3100, 0.5, out), 'crackle', 1.7); p.noise(0.5, p.bp(1500, 0.6, out), 'pink');
+    }
+  }),
+  // The slope settles: a wide soft blow with no edge to it, that is felt before it is heard.
+  whumpf: shot(2.6, (p) => {
+    const bus = p.drive(2);
+    p.osc('sine', [[0, 104], [0.1, 60], [0.5, 42], [2.2, 33]], [[0, 0], [0.022, 0.8], [0.22, 0.42], [0.8, 0.14], [2.4, 0]], bus);
+    p.osc('triangle', [[0, 290], [0.1, 185], [0.6, 118]], [[0, 0], [0.018, 0.7], [0.25, 0.42], [1.2, 0]], bus);
+    for (const side of [-0.8, 0.8]) p.noise([[0, 0], [0.024, 2.4], [0.16, 1.1], [0.9, 0.35], [2.5, 0]], p.lp([[0, 1300], [0.12, 700], [1, 340], [2.4, 160]], 0.6, p.pan(side, bus)), 'pink');
+  }, 2),
+  // And cracks, from one side to the other, faster and faster.
+  split: shot(2.1, (p) => {
+    for (let i = 0; i < 24; i++) {
+      const x = i / 23, v = (1 - 0.5 * x) * p.r.range(0.25, 1); p.at = 1.25 * x ** 0.72 + p.r() * 0.05; const to = p.pan(clamp(-0.95 + 1.9 * x + p.r.range(-0.1, 0.1), -1, 1)), f = p.r.range(0.75, 1.3);
+      p.body([[430, 2.5, 1.6], [900, 3, 1.6], [1750, 3, 1.5]], to, (b) => p.noise([[0, 0], [0.001, v], [0.018, v * 0.3], [0.11, 0]], b), f);
+      p.noise([[0, 0], [0.0005, v * 0.5], [0.012, 0]], p.bp(3000, 0.6, to)); p.osc('triangle', [[0, 240 * f], [0.05, 130 * f]], [[0, 0], [0.001, v * 0.16], [0.05, 0]], to);
+    }
+    p.at = 0;
+    for (const [side, from, top, to] of [[-0.9, 0.02, 0.12, 0.8], [0, 0.2, 0.55, 1.3], [0.9, 0.5, 1.0, 2]]) p.noise([[0, 0], [from, 0.02], [top, 1.5], [to, 0]], p.bp([[0, 2300], [1.4, 1100]], 0.6, p.pan(side)), 'crackle', 1.3);
+  }, 2),
+  // A trunk that gives way: a few fibres first, then all of them, then the crown comes down.
+  snap: { variants: 3, ...shot(1.7, (p) => {
+    const f = p.r.range(0.8, 1.2), at = p.r.range(0.1, 0.2);
+    for (const [t, v] of [[0, 0.25], [at * 0.55, 0.35], [at, 1], [at + 0.03, 0.75], [at + 0.085, 0.45], [at + 0.17, 0.25]]) {
+      p.at = t; p.body([[300, 3, 2], [580, 3.5, 2.2], [1120, 3.5, 2.2], [2100, 3, 1.5]], p.out, (b) => p.noise([[0, 0], [0.001, v], [0.022, v * 0.35], [0.16, 0]], b), f);
+      if (v > 0.7) p.osc('triangle', [[0, 210 * f], [0.06, 105 * f]], [[0, 0], [0.001, v * 0.35], [0.12, 0]]);
+    }
+    p.at = at; p.noise([[0, 0], [0.2, 0.1], [0.55, 0.42], [1.3, 0]], p.hp(420, 0.5, p.lp([[0, 1500], [0.6, 2900], [1.3, 900]], 0.5))); p.noise([[0, 0], [0.25, 0.3], [0.7, 0.9], [1.3, 0]], p.bp(1500, 0.6), 'crackle', 0.9);
+  }) },
+  // A block the size of a car, that lands and goes on.
+  block: { variants: 3, ...shot(1.1, (p) => {
+    const bus = p.drive(2.2), f = p.r.range(0.85, 1.15), again = p.r.range(0.24, 0.42);
+    for (const [t, v] of [[0, 1], [again, 0.45]]) {
+      p.at = t; p.osc('sine', [[0, 125 * f], [0.05, 66 * f], [0.4, 44 * f]], [[0, 0], [0.006, v * 0.7], [0.1, v * 0.25], [0.4, 0]], bus); p.osc('triangle', [[0, 270 * f], [0.05, 150 * f], [0.3, 110 * f]], [[0, 0], [0.004, v * 0.4], [0.22, 0]], bus);
+      p.noise([[0, 0], [0.005, v * 2], [0.09, v * 0.8], [0.6, 0]], p.lp([[0, 1500], [0.2, 420], [0.5, 200]], 0.6, bus), 'pink'); p.noise([[0, 0], [0.02, v * 1.4], [0.35, 0]], p.bp(900, 0.6, bus), 'crackle', 0.7);
+    }
+  }) },
+  // It closes over them: all of it at once, and then it goes under.
+  swallow: shot(1.7, (p) => {
+    const bus = p.drive(1.6); p.osc('sine', [[0, 88], [0.3, 52], [1.3, 32]], [[0, 0], [0.05, 0.9], [0.5, 0.6], [1.6, 0]], bus); p.osc('triangle', [[0, 180], [0.4, 105], [1, 80]], [[0, 0], [0.04, 0.4], [0.8, 0]], bus);
+    for (const side of [-0.85, 0.85]) {
+      const to = p.lp([[0, 2600], [0.16, 7000], [0.5, 2400], [0.95, 320], [1.6, 120]], 0.6, p.pan(side, bus));
+      p.noise([[0, 0], [0.12, 1], [0.5, 0.7], [1.6, 0]], to); p.noise([[0, 0], [0.08, 2.4], [0.6, 1.2], [1.2, 0]], to, 'crackle', 0.8);
+    }
+  }, 2),
+  // From inside: a heart, and somebody who gets air again.
+  heart: shot(0.75, (p) => {
+    const bus = p.drive(2, p.lp(520, 0.6));
+    for (const [t, v, f] of [[0, 1, 1], [0.27, 0.62, 1.16]]) { p.at = t; p.osc('sine', [[0, 98 * f], [0.05, 62 * f], [0.2, 48 * f]], [[0, 0], [0.012, v], [0.07, v * 0.5], [0.24, 0]], bus); p.osc('triangle', [[0, 200 * f], [0.05, 135 * f]], [[0, 0], [0.01, v * 0.35], [0.1, 0]], bus); }
+  }),
+  gasp: shot(2.3, (p) => {
+    for (const [f, q, a] of [[720, 3, 1], [1500, 4, 0.7], [2700, 3, 0.3]]) {
+      p.noise([[0, 0], [0.09, 0.35], [0.42, 1.4], [0.6, 0]], p.bp([[0, f * 0.8], [0.45, f * 1.25]], q, p.amp(a)), 'pink'); // in, all at once
+      p.noise([[0, 0], [0.95, 0], [1.1, 0.6], [1.45, 0.3], [2.2, 0]], p.bp([[0, f], [1, f], [2.1, f * 0.62]], q, p.amp(a)), 'pink'); // and out
+    }
+  }),
+  // It falls back: the air it was pushing goes past and is gone.
+  letgo: shot(2, (p) => {
+    for (const side of [-0.85, 0.85]) p.noise([[0, 0], [0.22 + 0.06 * side, 1], [0.7, 0.4], [1.9, 0]], p.bp([[0, 520], [0.24, 1500], [1.1, 480], [1.9, 220]], 0.7, p.pan(side)), 'pink');
+    p.osc('sine', [[0, 147], [1.6, 110]], [[0, 0], [0.3, 0.28], [1.7, 0]]); p.osc('sine', [[0, 220], [1.4, 165]], [[0, 0], [0.25, 0.12], [1.2, 0]]);
+  }, 2),
 };
 // A big animal's voice: a low note whose folds never quite agree, so that every other beat comes out weaker and it rattles, pressed through
 // a mouth that opens and shuts. `rough` is how much it rattles, `air` how much is breath, `open` where the lowest ring of the mouth lies.
@@ -1117,6 +1202,7 @@ const FADER = {
   kick: -8, snare: -9, ghost: -16, rim: -15, hat: -13, open: -13, ride: -16, crash: -15, brk: -12, impact: -9,
   sub: -12, reese: -9, pad: -11, comp: -13, bell: -14, pluck: -17, voice: -13, arp: -19, halo: -17,
   wind: -11, board: -7, grind: -9, boost: -12, shots: -7, sting: -14, line: -13, breath: -13, ui: -16,
+  slide: -4, tumble: -6, inside: -13,
 };
 
 // The hall. A short generated burst of noise smears every sound into a cloud, then eight delay lines that all
@@ -1174,10 +1260,14 @@ class Mixer {
     this.mute = knob(this.out.gain, 0.015);
 
     // Group volumes. The sends have their own, so turning the music down takes its tails with it.
-    this.music = p.amp(1, this.master); this.sfx = p.amp(1, this.master);
-    this.hall = new Hall(p, this.master); this.verb = this.hall.in;
+    // All of the world, music included, comes through a layer of snow, which is wide open as long as nobody lies under it. What is heard inside of the helmet
+    // does not, nor do the buttons.
+    this.sky = ctx.sampleRate / 2; const over = p.lp(this.sky, 0.5, p.amp(1, this.master)), loud = p.amp(1, over); this.over = [knob(over.frequency, 0.05), knob(loud.gain, 0.05)];
+    const yields = p.amp(1, loud); this.yields = knob(yields.gain, 0.5); // the music steps back from a wall of snow
+    this.music = p.amp(1, yields); this.sfx = p.amp(1, loud); this.inner = p.amp(1, this.master);
+    this.hall = new Hall(p, loud); this.verb = this.hall.in;
     // Echo: ping-pong in dotted eighths, so every bell answers itself across the beat.
-    const both = ctx.createChannelMerger(2); both.connect(this.echoes = p.amp(0.8, this.master)); both.connect(p.amp(0.25, this.verb));
+    const both = ctx.createChannelMerger(2); both.connect(this.echoes = p.amp(0.8, loud)); both.connect(p.amp(0.25, this.verb));
     const L = ctx.createDelay(1), R = ctx.createDelay(1); L.delayTime.value = R.delayTime.value = 3 * STEP;
     L.connect(both, 0, 0); R.connect(both, 0, 1);
     this.echo = p.hp(420, 0.5, L);
@@ -1245,12 +1335,15 @@ class Mixer {
     const { p } = this, at = (name, to) => p.amp(dB(FADER[name]), to);
     const send = (from, verb, echo, v, e) => { from.connect(p.amp(dB(verb), v)); if (echo) from.connect(p.amp(dB(echo), e)); };
     this.wind = at('wind', this.sfx); this.board = at('board', this.sfx); this.grind = at('grind', this.sfx); this.boost = at('boost', this.sfx);
-    this.shots = at('shots', this.sfx); this.sting = at('sting', this.sfx); this.ui = at('ui', this.sfx);
+    this.shots = at('shots', this.sfx); this.sting = at('sting', this.sfx); this.ui = at('ui', this.inner); this.inside = at('inside', this.inner);
     this.line = at('line', this.sfx); // gates
     this.far = p.amp(1, this.shots); // one-shots that should echo off the valley
     send(this.far, -15, 0, this.sVerb); send(this.sting, -9, -7, this.sVerb, this.sEcho); send(this.grind, -20, 0, this.sVerb);
     send(this.line, -7, -9, this.sVerb, this.sEcho);
+    this.slide = at('slide', this.sfx); this.tumble = at('tumble', this.sfx); send(this.tumble, -13, 0, this.sVerb); // the avalanche, and what comes down in it
   }
+  // How deep under the snow the ears are, 0 to 1, and how loud the world is besides.
+  bury(w, loud = 1) { this.over[0].set(this.sky * (150 / this.sky) ** w); this.over[1].set(loud * (1 - 0.94 * w)); }
 
   // Kicks push the pads and bass aside for a moment; that is most of what makes the groove breathe.
   pump(t, hard = 1) {
@@ -1897,6 +1990,60 @@ const MADE_OF = { rail: 'steel', kink: 'steel', box: 'box', rainbow: 'box', log:
 // The first knock of a crash: what, how loud and how fast. A lift tower, a wall or a parked groomer is as hard as rock, but bigger.
 const KNOCK = { tree: ['crack', 0.7, 0.85], rock: ['clack', 0.7, 0.85], wall: ['clack', 0.7, 0.85], post: ['clack', 1.3, 0.6], ground: ['slap', 0.7, 0.85], bear: ['slap', 1, 0.6], rider: ['slap', 0.9, 0.95] };
 
+// The avalanche, see avalanche.js. The camera looks away from it, so most of the time the ears are all that knows how close it is. What it sounds like follows
+// from where it is and from nothing else, so there is nothing to put right when a ride is paused, begun again or left: `out` is how loud its three parts are, how
+// bright, how much music gives way, how deep somebody lies under it, and how much there is to be afraid of. S: the rider's `slide`, null where it is not to be heard.
+export function roarOf(S, out = {}) {
+  if (!S) return Object.assign(out, { low: 0, churn: 0, spray: 0, cut: 300, give: 1, deep: 0, world: 1, fear: 0, far: 999 });
+  const { took, big } = S, { dark, sit, gone: lost } = SLIDE, past = took >= sit, far = Math.abs(S.gap), gone = took ? 1 - smooth(200, lost - 25, far) : 1, k = big * gone, near = 1 / (1 + (far / 38) ** 1.8), dull = 1 / (1 + (far / 29) ** 1.7);
+  out.far = far; out.low = k * (past ? 1.4 : 1) / (1 + (far / 64) ** 1.5); out.churn = k * near; out.spray = past ? 0 : k * smooth(31, 5, far) ** 1.2;
+  out.cut = 340 + 5600 * dull ** 2.2; // the air eats what is high first
+  out.fear = took ? 0 : big * smooth(72, 12, far); out.give = took ? 0.55 + 0.45 * smooth(6, 14, took) : 1 - big * (0.12 * smooth(55, 30, far) + 0.33 * smooth(29, 8, far));
+  out.deep = smooth(0.32, dark - 0.15, took) * (1 - smooth(sit + 0.05, sit + 1.65, took)); out.world = 1 - 0.4 * smooth(dark, sit, took) * (1 - smooth(3, 9, took)); // the world comes back quiet
+  return out;
+}
+// Where there are trees for it to break. Up on the ridge there are only blocks.
+const BARE = new Set(['Summit bowl', 'Couloir', 'The throat', 'Boulder field', 'The gap']), PARK = new Set(['Terrain park', 'Jib yard', 'The pipe', 'The deck', 'Superpipe', 'The bowl', 'Rail garden', 'Bunny slope']);
+const INSIDE = [[SLIDE.dark - 0.25, 'heart', 0.7, 1], [SLIDE.sit + 0.17, 'gasp', 0.55, 1], [SLIDE.sit + 0.5, 'heart', 0.42, 0.97], [SLIDE.sit + 1.6, 'heart', 0.24, 0.93]]; // seconds after it has them, what, how loud, how fast
+
+class Rumble {
+  constructor(mountain) { Object.assign(this, { mountain, on: false, out: roarOf(null), next: 0, still: 0, took: 0, nodes: null, k: null }); }
+  // Its nodes are there while it is, and not before or after: most rides do without.
+  wake() {
+    const { ctx, bank, mix, r } = this.mountain, { p } = mix, k = this.k = {}, all = this.nodes = [], names = ['rumble', 'churn', 'spray'];
+    const knob = (name, param, tc) => { k[name] = new Knob(ctx, param, tc); }, bright = p.lp(300, 0.5, mix.slide); knob('cut', bright.frequency, 0.2); all.push(bright);
+    for (const name of names) {
+      const s = ctx.createBufferSource(), g = p.amp(0, name === 'churn' ? bright : mix.slide); s.buffer = bank.take(name).buf; s.loop = true; s.connect(g); s.start(0, r() * s.buffer.duration);
+      knob(name, g.gain, 0.14); knob(name + 'R', s.playbackRate, 0.6); all.push(g, s);
+    }
+  }
+  rest() { for (const n of this.nodes) { n.stop?.(); n.disconnect(); } this.nodes = this.k = null; }
+  // What still falls does not go on falling into a pause or the next ride.
+  hush() { const { mix } = this.mountain; this.mountain.hush([mix.tumble, mix.inside]); }
+
+  // Every frame. dt: real seconds. zone: where they are. back: how far round somebody is looking at it, 0..1. white: how deep in a cloud.
+  update(S, dt, zone, back = 0, white = 0) {
+    const { mountain: m, out: o } = this, { mix, bank, r } = m, now = m.ctx.currentTime; roarOf(S, o);
+    if (!S && this.on) this.hush(); if (!S) this.took = 0; this.on = !!S;
+    mix.yields.set(o.give); mix.bury(o.deep, o.world);
+    if (!this.nodes) { if (o.low <= 0.001 || !(bank.got.rumble && bank.got.churn && bank.got.spray)) return; this.still = 0; this.wake(); }
+    const { k } = this, fade = S ? 0.14 : 0.09; this.still = S && o.low > 0.001 ? 0 : this.still + dt; if (this.still > 1) { this.rest(); return; }
+    // Slow swells that never line up, and it breathes the faster the closer it is.
+    const a = Math.sin(now * 0.47), b = Math.sin(now * 0.83 + 1.3), c = Math.sin(now * 1.57 + 4), d = Math.sin(now * 2.9 + 0.6), turn = 1 + 0.25 * back, fog = 1 - 0.35 * white;
+    k.rumble.set(o.low * (0.85 + 0.2 * a + 0.15 * c) * turn, fade); k.churn.set(1.05 * o.churn * (0.76 + 0.22 * b + 0.18 * c - 0.08 * a) * turn * fog, fade); k.spray.set(0.85 * o.spray * (0.6 + 0.27 * c + 0.3 * d * b) * turn * fog, fade);
+    k.cut.set(o.cut * (1 + 0.18 * b + 0.1 * d) * (1 + 0.35 * back) * fog); k.rumbleR.set(0.96 + 0.05 * b); k.churnR.set(0.93 + 0.06 * a + 0.1 * o.churn); k.sprayR.set(0.95 + 0.08 * c + 0.1 * o.spray);
+    if (!S) return;
+    const was = this.took; this.took = S.took; if (S.took) for (const [at, what, loud, rate] of INSIDE) if (was < at && S.took >= at) m.fire(what, loud, { rate, to: mix.inside });
+    // Trees and blocks. Far off a dull knock now and then, close by one after the other.
+    if ((this.next -= dt * S.big) > 0 || S.took && S.took < SLIDE.sit + 0.75 || o.low < 0.12) return;
+    const near = 1 / (1 + (o.far / 26) ** 1.4), tree = r() < (BARE.has(zone) ? 0 : PARK.has(zone) ? 0.35 : 0.68); this.next = lerp(0.9, 5.4, smooth(4, 88, o.far)) * r.range(0.55, 1.6);
+    m.fire(tree ? 'snap' : 'block', (tree ? 1.5 : 1.3) * near * r.range(0.6, 1), { rate: r.range(0.72, 1.1), pan: r.range(-0.95, 0.95), lp: (700 + 8000 * near ** 1.3) * fog, to: mix.tumble });
+  }
+  slab() { const { mountain: m } = this, { tumble } = m.mix; m.fire('whumpf', 1.15, { to: tumble }); m.fire('split', 1.5, { at: 0.24, lp: 6000, to: tumble }); m.mix.bow(0.4, 1.2, 0.7); this.next = 2.5; }
+  outran() { this.mountain.fire('letgo', 0.5, { to: this.mountain.mix.tumble }); }
+  buried() { this.mountain.fire('swallow', 0.85, { to: this.mountain.mix.tumble }); }
+}
+
 class Mountain {
   constructor(ctx, mix, bank, band) {
     Object.assign(this, { ctx, mix, bank, band, r: rng(8), shots: [], white: 0 });
@@ -1939,6 +2086,7 @@ class Mountain {
     const slide = p.pan(0, mix.board), sg = p.amp(0, slide), sf = p.lp(700, 0.6, sg), loose = start('rip'), under = start('gale'), ul = p.lp(140, 0.8, sg);
     loose.playbackRate.value = 0.5; loose.connect(sf); under.connect(ul); knob('slide', sg.gain, 0.12); knob('slideP', slide.pan, 0.15); knob('slideF', sf.frequency, 0.15); this.snow = null;
     this.pace = 1; this.crouch = 0; this.held = 0; this.lit = false; this.nears = 0; this.nearAt = -9; this.grabAt = -9;
+    this.rumble = new Rumble(this);
   }
 
   // One-shots: `rate` bends pitch and length together, which is what size does to real things.
@@ -1959,7 +2107,7 @@ class Mountain {
   }
 
   // Time stands still, so nothing that happened before may go on sounding. Not even a bear.
-  hush() { const t = this.ctx.currentTime; for (const s of this.shots) if (s.to !== this.mix.ui) s.g.gain.setTargetAtTime(0, t, 0.04); }
+  hush(only) { const t = this.ctx.currentTime; for (const s of this.shots) if (only ? only.includes(s.to) : s.to !== this.mix.ui) s.g.gain.setTargetAtTime(0, t, 0.04); }
 
   // Every frame. `ride` is false on menus and when paused: the board and the speed go away, the mountain stays.
   update(R, dt, ride) {
@@ -2134,7 +2282,8 @@ class Mountain {
 // ================================================================================================
 
 // What the title screen and the first second of a run need. The rest arrives a moment later.
-const FIRST = ['tick', 'gale', 'pad', 'bell', 'voice', 'lift', 'hiss', 'rip', 'ice', 'roar'], THEN = Object.keys(RECIPES).filter((n) => !FIRST.includes(n));
+const FIRST = ['tick', 'gale', 'pad', 'bell', 'voice', 'lift', 'hiss', 'rip', 'ice', 'roar'], ROARS = ['rumble', 'churn', 'spray', 'whumpf', 'split', 'swallow', 'heart', 'gasp', 'letgo', 'snap', 'block']; // these are for the avalanche alone, see `expect`
+const THEN = Object.keys(RECIPES).filter((n) => !FIRST.includes(n) && !ROARS.includes(n));
 // Which scoring sound speaks when several things happen in one frame.
 const RANK = ['combo', 'zone', 'near', 'trick', 'bank', 'lost', 'done', 'goal'];
 
@@ -2144,10 +2293,11 @@ export class GameAudio {
     this.heat = 0.3; this.force = null; // set `force` to 0..1 to hold the intensity still (dev/audio.html)
     this.airborne = false; this.eta = this.clock = this.fell = this.took = 0; this.said = this.down = this.passed = null; this.full = false; this.mult = 1;
     this.held = false; this.low = 1; // see `hold` and `duck`
+    this.taken = this.wild = false; this.made = null; this.back = 0; // has the avalanche got them; how far round the camera is looking at it, 0..1; is there one on this run, and its sounds
     this.station = 'front'; this.onair = 1; this.turns = 0; this.shelf = new Shelf(); // the radio: see `tune`
     this.lesson = null; this.raced = 0; this.pace = 1; this.seen = 0; // what is being taught, the run clock, how fast it runs, the last frame
     const on = (name, fn) => bus.on(name, (d) => this.safe(() => { if (this.mountain && this.awake()) fn(d || {}, this.mountain, this.band); }));
-    on('start', (e, m, b) => { b.start(); this.airborne = false; this.lesson = null; this.heat = 0.3; this.mult = 1; });
+    on('start', (e, m, b) => { b.start(); this.airborne = this.taken = false; this.lesson = null; this.heat = 0.3; this.mult = 1; });
     on('pop', (e, m) => m.pop(e));
     on('plant', (e, m) => m.pole(e));
     on('takeoff', (e, m) => m.takeoff(e));
@@ -2155,8 +2305,12 @@ export class GameAudio {
     on('plop', (e, m) => m.plop(e));
     on('grab', (e, m) => m.grab(e)); on('stretch', (e, m) => m.stretch());
     on('brush', (e, m) => m.brush(e));
-    on('crash', (e, m, b) => { m.crash(e); b.crash(); this.airborne = false; });
-    on('respawn', (e, m, b) => b.respawn());
+    on('crash', (e, m, b) => { this.airborne = false; if (e.what !== 'slide') { m.crash(e); b.crash(); } }); // 'buried' comes right after it
+    on('respawn', (e, m, b) => { if (!this.taken) b.respawn(); });
+    // The avalanche. Once it has them, the song does not come back to its feet: it stays on its quiet page until the board comes up.
+    on('slab', (e, m) => m.rumble.slab());
+    on('outran', (e, m) => m.rumble.outran());
+    on('buried', (e, m, b) => { this.taken = true; m.rumble.buried(); if (b.name !== 'snowed') b.crash(); });
     on('grindStart', (e, m) => { this.down = null; m.catch(e.kind); });
     on('grindEnd', (e, m) => m.fire('slap', 0.35, { rate: 1.3 }));
     on('ui', (e, m) => m.ui(e));
@@ -2268,8 +2422,12 @@ export class GameAudio {
       if (!this.onair) this.tune(this.station, true);
       await rest;
     })().catch((e) => this.fail(e));
+    if (this.wild) this.expect(); // they set off without any sound, and turned it on later
     return this.ready;
   }
+
+  // There is an avalanche on this run: its sounds are made while they set off, once a visit. Everybody else does without the wait and the 12 MB.
+  expect() { this.wild = true; return this.made ||= this.ready?.then(() => this.bank.load(ROARS, RECIPES, true)).catch((e) => { this.made = null; this.fail(e, 5); }); }
 
   // On a ride the band writes 0.2 s ahead, so that it can turn on a sixpence. A menu may have a mountain to raise, which can keep the
   // page busy for a second or two at a time: there it writes further ahead, and if frames stop coming, the wind is told to settle.
@@ -2278,7 +2436,7 @@ export class GameAudio {
     if (band) this.shelf.tick(); // it wants to know about the silence too
     if (!band || !this.awake()) return;
     band.run(this.scene === 'run' || this.scene === 'pause' ? 0.2 : 2);
-    if (this.mountain && ctx.currentTime - this.seen > 0.6) this.mountain.update(null, 0, false);
+    if (this.mountain && ctx.currentTime - this.seen > 0.6) { this.mountain.update(null, 0, false); this.mountain.rumble.update(null, 0.05); }
   }
 
   setScene(name) {
@@ -2288,7 +2446,7 @@ export class GameAudio {
       const { band, mix, ctx } = this;
       if (!band) return;
       band.paused = name === 'pause'; // in the middle of a jump the bells wait too
-      if (name === 'title') { this.airborne = false; this.said = this.passed = null; band.leave(); return; }
+      if (name === 'title') { this.airborne = this.taken = false; this.said = this.passed = null; band.leave(); return; }
       if (name === 'pause') { mix.shut(360, ctx.currentTime, 0.12); this.mountain?.hush(); }
       else if (was === 'pause') mix.shut(band.lid, ctx.currentTime, 0.12);
       if (name === 'results') { if (band.floating) { this.airborne = false; band.settle(ctx.currentTime, 0.1); } if (band.name !== 'summit') band.go('results'); } // a run without a finish may end in the middle of a jump
@@ -2305,6 +2463,7 @@ export class GameAudio {
       this.mountain.snow = this.snow; // see `heard` in particles.js
       const white = ride ? this.white || 0 : 0; this.mountain.white = white; band.veil(white); // see air() in endless.js
       this.mountain.update(R, dt, ride);
+      const S = R?.slide; this.mountain.rumble.update(S?.on && (ride || (this.scene === 'results' && S.took)) ? S : null, dt, R?.zone, this.back, white); // the board has it go on down the valley; a replay is without
       if (ride) this.follow(R, dt, band); else this.heat = 0.5;
       this.speak(band);
       band.heat = this.force ?? Math.max(this.heat, band.heat > this.heat ? damp(band.heat, this.heat, 0.12, dt) : 0);
@@ -2315,8 +2474,10 @@ export class GameAudio {
   // Turn the ride into one number the band can feel, and spot the moments that change the song.
   follow(R, dt, band) {
     const v = R.speed || 0, mult = R.combo?.mult || 1, { mode } = R, air = mode === 'air', eta = R.air?.eta || 0;
+    this.taken = R.slide?.took > 0; // from the ride itself: whoever is muted hears of no event, neither that it has them nor that they set off again
     const want = R.rest ? 0.26 - 0.16 * smooth(1, 6, R.restT) : 0.26 + 0.42 * smooth(4, 34, v) + 0.16 * sat((mult - 1) / 5) + (R.boosting ? 0.2 : 0) + 0.05 * (R.carve || 0);
-    this.heat = damp(this.heat, want, want > this.heat ? 1.4 : 0.3, dt);
+    const { fear } = this.mountain.rumble.out, hot = this.taken ? 0.12 : Math.max(want, fear && 0.3 + 0.68 * fear); // the closer the avalanche, the more of the band is on its feet
+    this.heat = damp(this.heat, hot, hot > this.heat ? 1.4 : 0.3, dt);
     band.cap = Math.min(1, band.cap + dt * (mode === 'crash' ? 0 : 0.09));
 
     const now = this.ctx.currentTime;
@@ -2337,7 +2498,7 @@ export class GameAudio {
     // Safety nets, for when an event never came, or came before there was anyone to hear it.
     if (R.zone) band.enterZone(R.zone);
     if (band.floating && !air) { this.airborne = false; band.land({}); }
-    if (band.name === 'snowed' && mode !== 'crash' && v > 3) band.respawn();
+    if (band.name === 'snowed' && mode !== 'crash' && v > 3 && !this.taken) band.respawn();
     if ((band.name === 'title' || band.name === 'results') && mode !== 'ready' && mode !== 'finish' && !band.pending) band.go('intro');
   }
 
@@ -2377,7 +2538,7 @@ export class GameAudio {
       const { mix, ctx, low } = this, t = ctx.currentTime, away = this.held && document.hidden ? 0 : 1, m = music ** 1.5 * low * away, s = sfx ** 1.5 * (low < 0.2 ? low : 0.4 + 0.6 * low) * away; // so the sliders feel even
       for (const g of [mix.music, mix.mVerb, mix.mEcho]) g.gain.setTargetAtTime(m * this.onair, t, tc);
       mix.radio.gain.setTargetAtTime(m, t, tc);
-      for (const g of [mix.sfx, mix.sVerb, mix.sEcho]) g.gain.setTargetAtTime(s, t, tc);
+      for (const g of [mix.sfx, mix.inner, mix.sVerb, mix.sEcho]) g.gain.setTargetAtTime(s, t, tc);
     });
   }
   // Muted means asleep, so silence costs nothing.

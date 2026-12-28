@@ -22,7 +22,7 @@ const MAX_NEAR = 160;       // obstacles considered at once
 const MAX_MOVERS = 12;      // and of those that move: bears, other riders
 // Boost: how much of the meter, how many seconds of open run and how little speed it takes to light one. Once lit it burns
 // for at least so long, and then until it is going fast enough or something is close.
-const BURN = { meter: 0.5, open: 3.2, below: 30, least: 0.7, until: 35, close: 1.2 };
+const BURN = { meter: 0.5, open: 3.2, below: 30, least: 0.7, until: 35, close: 1.2 }, FLEE = { ...BURN, meter: 0.12, open: 1.6, below: 40, until: 43 }; // the second with an avalanche close behind
 // What to throw, as [half turns, whole flips]. Sized to the air available when the time comes.
 const MENU = [
   [1, 0], [2, 0], [2, 0], [3, 0], [4, 0], [4, 0], [5, 0], [6, 0],
@@ -202,15 +202,15 @@ export class Autopilot {
   // Boost the way a thumb does: a proper burn or none at all. Once lit it is seen through, unless there is braking to do,
   // something to dodge or a landing to save.
   burn(R, dt) {
-    const a = R.air, flying = R.mode === 'air';
+    const a = R.air, flying = R.mode === 'air', { on, took, gap } = R.slide, BY = on && !took && gap < (this.burning ? 60 : 34) ? FLEE : BURN;
     const off = Math.max(Math.abs(wrapPi(a.flip)), Math.abs(wrapPi(2 * a.spin)) / 2); // how far from a good way to land
     const trouble = flying ? a.eta < 0.45 && off > 0.7
       : R.mode !== 'ground' || !this.open || this.out.pitch < -0.1 || Math.abs(this.sidestep) > 1.5;
     if (this.burning) {
       this.burning += dt;
-      const enough = this.burning > BURN.least && (R.speed > BURN.until || this.open < BURN.close);
+      const enough = this.burning > BY.least && (R.speed > BY.until || this.open < BY.close);
       if (enough || trouble || R.boost <= 0) this.burning = 0;
-    } else if (!flying && !trouble && this.steady && this.open > BURN.open && R.boost > BURN.meter && R.speed < BURN.below) {
+    } else if (!flying && !trouble && this.steady && this.open > BY.open && R.boost > BY.meter && R.speed < BY.below) {
       this.burning = dt;
     }
     return this.burning > 0;

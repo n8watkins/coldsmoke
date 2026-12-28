@@ -59,6 +59,17 @@ export class Replay {
     if (frames.length > 20) this.best = { frames, up: up - frames[0].at, down: down - frames[0].at, length: frames[frames.length - 1].at - frames[0].at, air, events: this.events.filter((e) => e.at >= frames[0].at && e.at <= end).map((e) => ({ ...e, at: e.at - frames[0].at })) };
   }
 
+  // An avalanche has them. The last moment before it that makes a picture: with the wall close behind, and if they were in the air just then, all the better.
+  keep() {
+    const from = this.ring[Math.max(0, this.n - KEEP) % KEEP]?.at ?? 0; let at = null, most = -9;
+    for (let i = Math.max(0, this.n - KEEP); i < this.n; i++) {
+      const f = this.ring[i % KEEP], { mode, slide, height } = f.R; if (f.at < from + 1.2 || mode === 'crash' || !slide.on) continue;
+      const s = -Math.abs(Math.log(Math.max(slide.gap, 1) / 12)) + (mode === 'air' ? Math.min(0.9, 0.3 * height) : 0); if (s > most) { most = s; at = f.at; }
+    }
+    if (at === null) return;
+    this.want = { from: at - 1.1, up: at - 0.01, down: at + 0.01, to: at + 0.1, air: 0 }; this.cut(at + 0.1); this.live = false;
+  }
+
   // ---- Playback -------------------------------------------------------------------------
   rewind() { this.live = false; this.pos = 0; this.i = 0; this.e = 0; this.R = copy({}, this.best.frames[0].R); return this.R; }
   // Move on by dt; past events are passed to `emit` as they come up. Returns false when the clip is over.

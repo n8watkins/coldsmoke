@@ -89,6 +89,7 @@ const S = {
   brush: shape({ cpitch: 0.24, lx: 0.02, ly: -0.24, lz: 0.33, rx: 0.05, ry: -0.21, rz: 0.34, le: 0.5, re: 0.6, la: 1.2, lo: 0.7, ra: 1.2, ro: 0.7, hp: -0.26 }),
   stretch: shape({ pitch: -0.08, cpitch: -0.18, croll: -0.08, lx: 0.12, ly: 0.46, lz: 0.05, rx: -0.10, ry: 0.47, rz: 0.03, le: 0.9, re: 0.9, la: 2.3, lo: 0.9, ra: 2.3, ro: 0.9, hp: 0.22 }),
   goggles: shape({ lx: -0.01, ly: 0.12, lz: 0.28, le: 0.75, la: 0.75, lo: 0.85, hp: -0.04 }),
+  deep: shape({ pitch: 0.04, cpitch: 0.18, croll: 0.03, yaw: -0.2, cyaw: 0, lx: 0.34, ly: -0.26, lz: 0.22, rx: -0.32, ry: -0.26, rz: 0.28, le: 0.7, re: 0.7, la: 1.6, lo: 0.7, ra: 1.6, ro: 0.7 }), // up to the chest in what an avalanche has left
   // Up off the snow after a fall, pushing on the poles.
   rise: shape({ py: 0.62, pz: -0.10, pitch: 0.82, cpitch: 0.30, lx: 0.26, ly: -0.36, lz: 0.28, rx: -0.26, ry: -0.36, rz: 0.28, le: 0.5, re: 0.5, la: 0.35, lo: 0.4, ra: 0.35, ro: 0.4, hp: 0.1 }),
 };
@@ -209,7 +210,7 @@ export class SkiPose extends Pose {
     layer(tgt, S.load, w.load * (1 - w.down));
     if (w.down > 0) {
       const on = w.down, k = w.knees;
-      layer(tgt, S.sit, on * (1 - k)); layer(tgt, S.lean, on * (1 - k) * w.back); layer(tgt, S.knees, on * k); layer(tgt, S.over, w.lay); layer(tgt, S.shove, w.shove * on);
+      layer(tgt, S.sit, on * (1 - k)); layer(tgt, S.lean, on * (1 - k) * w.back); layer(tgt, S.knees, on * k); layer(tgt, S.over, w.lay); layer(tgt, S.shove, w.shove * on); layer(tgt, S.deep, w.deep);
     }
     if (w.rest > 0) { layer(tgt, S.lower, w.lower); layer(tgt, S.brush, w.brush); layer(tgt, S.stretch, w.stretch); layer(tgt, S.goggles, w.goggles); }
     if (w.grind > 0) { layer(tgt, S.along, w.grind * (1 - w.across)); layer(tgt, S.slide, w.grind * max(w.across, w.slide)); layer(tgt, S.nose, w.grind * w.nosep); layer(tgt, S.tail, w.grind * w.tailp); }
@@ -546,15 +547,17 @@ export class SkiPose extends Pose {
     if (w.cheer > 0.01 && !R.look) d = norm(mix3(d, [0.35, 0.55, 0.85], w.cheer));
     if (R.look) this.at = R.look; this.eyes = damp(this.eyes || 0, R.look ? 1 : 0, 5, dt);
     if (this.eyes > 0.01) d = norm(mix3(d, qrot(inv, norm(sub(this.at, add(R.pos, [0, 1.4, 0])))), this.eyes));
+    if (w.back2 > 0.01) d = norm(mix3(d, [(this.over2 < 0 ? -1 : 1) * 0.9, 0.12, -0.42], w.back2));
     if (w.air > 0.01 && this.lead) { const l = [sin(this.lead * 2.6), -0.12, cos(this.lead * 2.6)]; d = norm(mix3(d, l, w.spin * 0.55)); }
     return d;
   }
 
+  twist(o, k) { if (k > 0.001) { const s = this.over2 < 0 ? -1 : 1; o[C.cyaw] += 0.62 * k * s; o[C.yaw] += 0.24 * k * s; } }
   // Hands stay out of the snow, unless one is asked to lean on it.
   onSnow(i, W, R, dt, env) {
-    const { w } = this; this.skim[i] = w.rest > 0.001 ? (i ? 0 : w.plantL) : damp(this.skim[i], 0, 10, dt);
+    const { w } = this; this.skim[i] = w.rest > 0.001 ? (i ? w.deep : w.plantL) : damp(this.skim[i], 0, 10, dt);
     if (R.mode === 'air') return W;
-    const p = add(R.pos, qrot(this.root, W)), goal = (env.heightAt ? env.heightAt(p[0], p[2]) : R.groundY ?? R.pos[1]) + 0.06, low = max(p[1], goal);
+    const p = add(R.pos, qrot(this.root, W)), goal = (env.heightAt ? env.heightAt(p[0], p[2]) : R.groundY ?? R.pos[1]) + 0.06 + this.sunk, low = max(p[1], goal);
     return add(W, qrot(qconj(this.root), [0, lerp(low, goal, this.skim[i]) - p[1], 0]));
   }
 

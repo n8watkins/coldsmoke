@@ -31,6 +31,7 @@
 <section><b>Rails</b><div id="rails"></div></section>
 <section><b>Crashes</b><div id="crashes"></div></section>
 <section><b>Bears</b><div id="bears"></div></section>
+<section><b>Avalanche</b><div id="avalanche"></div></section>
 <section><b>Scoring</b><div id="scoring"></div></section>
 <section><b>Course</b><div id="course"></div></section>
 <section><b>Levels</b><div id="levels"></div></section>
@@ -44,6 +45,7 @@ import { STATIONS } from '../js/stations.js';
 import { Bus } from '../js/bus.js';
 import { ZONES } from '../js/levels.js';
 import { clamp, damp, sat, TAU } from '../js/math.js';
+import { noSlide } from '../js/avalanche.js';
 
 // ---- A rider made of numbers -------------------------------------------------------------------
 
@@ -54,6 +56,7 @@ const blank = () => ({
   grind: { kind: 'rail', t: 0, style: '50-50', balance: 0 },
   crash: { t: 0, what: 'tree', impact: 0, spin: 0 },
   boost: 0, boosting: false, score: 0, combo: { points: 0, mult: 1, timer: 0, names: [] },
+  slide: noSlide(),
 });
 
 // Scripts for a ride. Every line is [seconds, move, details], and every move is a method of ScriptedRide.
@@ -341,6 +344,19 @@ button('surface', 'boost', (b) => {
   bus.emit(R.boosting ? 'boostStart' : 'boostEnd');
 });
 
+// The avalanche, as many metres behind as the slider says, or on past them once it has them. With the slider all the way to the right there is none.
+const slide = R.slide, loose = (on) => { Object.assign(slide, noSlide(), on && { on: 1, gap: 57 }); if (on) { audio.expect().then(() => bus.emit('slab', { gap: 57 })); } };
+slider('avalanche', 'gap', 0, 110, 110, (gap) => { if (gap > 109) loose(false); else Object.assign(slide, { on: 1, took: 0, t: 20, big: 1, gap }); audio.expect(); });
+slider('avalanche', 'look back', 0, 1, 0, (v) => { audio.back = v; });
+button('avalanche', 'it breaks', () => loose(true));
+button('avalanche', 'got away', () => bus.emit('outran', { gap: 8 }));
+button('avalanche', 'it has them', () => { Object.assign(slide, { on: 1, big: 1, took: 1e-3, gap: 0 }); bus.emit('crash', { what: 'slide', impact: 9 }); bus.emit('buried', { far: 900 }); });
+const slides = (dt) => { // what avalanche.js does with the clock
+  if (!slide.on) return;
+  slide.t += dt; slide.big = clamp(slide.t / 9, slide.big, 1); if (!slide.took) return;
+  const was = slide.took; slide.took += dt; slide.gap -= 27 * dt; if (was < 1.45 && slide.took >= 1.45) { slide.gap = -34; bus.emit('respawn', {}); bus.emit('dugout', {}); } if (slide.gap < -420) loose(false);
+};
+
 // Every event, as [button, event, details]. Details that depend on something are functions.
 const gate = (i, of) => ({ run: 0, i, of, streak: ++streak, points: 50, side: streak % 2 ? -0.6 : 0.6 });
 const EVENTS = {
@@ -406,7 +422,7 @@ requestAnimationFrame(function draw(now) {
   requestAnimationFrame(draw);
   const dt = clamp((now - last) / 1000, 0, 0.1); last = now;
   pace = drag(pace, want, dt); R.time += dt * pace;
-  if (ride) ride.frame(dt);
+  if (ride) ride.frame(dt); else slides(dt);
   audio.update(ride ? ride.R : audio.scene === 'title' ? null : R, dt);
 
   for (const b of $('scenes').children) b.classList.toggle('on', b.textContent === audio.scene);

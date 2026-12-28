@@ -253,11 +253,17 @@ async function game(query, store) {
   const { Game } = await import('../js/game.js'), said = {}, bus = new Bus();
   const ui = new Proxy({ opening: [0, 0, 1], news: {}, said, lobby: null, dial: { known: () => 'front', turn() {} } }, { get: (t, k) => (k in t ? t[k] : (...a) => { said[k] = a; }) });
   const g = new Game({ canvas: nothing, ui, input: { poll: () => ({ ...still(), pressed: new Set() }) }, audio: nothing, bus, store, query: new URLSearchParams(query) });
-  Object.assign(g, { view: { light: nothing, terrain: nothing, cond: {}, setCondition(c) { this.cond = c; } }, forest: nothing, props: nothing, signs: nothing, rider: nothing, trails: nothing, particles: nothing, expose() {}, photograph: () => 'photo', tier: 'low' });
+  Object.assign(g, { view: { light: nothing, terrain: nothing, cond: {}, setCondition(c) { this.cond = c; } }, forest: nothing, props: nothing, signs: nothing, rider: nothing, trails: nothing, particles: nothing, wall: nothing, expose() {}, photograph: () => 'photo', tier: 'low' });
   const w = await world(g.level.id === 'free' ? 'elbow-room' : g.level.id); // which hill a free ride has does not matter here, only its number
   g.world = w; g.ride = new Physics(w, bus); g.demo = new Physics(w, g.demoBus); g.pilot = new Autopilot(w, { seed: 1 }); g.chase.setWorld(w); g.cinema.setWorld(w); g.R = g.demo.state; g.on = g.level; g.busy = false;
   return { g, bus, said };
 }
+
+test('only a run with an avalanche has its sounds made', async () => {
+  for (const [query, n] of [['level=avalanche', 1], ['level=first-tracks', 0]]) {
+    const { g } = await game(query, drawer()); let asked = 0; g.audio = new Proxy({ expect: () => { asked++; } }, { get: (t, k) => t[k] ?? nothing, set: () => true }); g.drop(); assert.equal(asked, n, query);
+  }
+});
 
 test('flow-1: while the six moves are not all done in one run, the boards ask for every one of them again', async () => {
   const { g } = await game('level=first-tracks', drawer({ moves: ['steer', 'jump', 'spin', 'grab', 'grind'] })), asks = () => g.lessons.list.filter((l) => !l.known).map((l) => l.id);
@@ -270,8 +276,10 @@ test('flow-6: a poor run on ?seed=42 leaves the best on 42 alone, and a good one
   r = await end(50000); assert.equal(r.isNew, true); assert.deepEqual(store.read('bests'), { 42: 50000, 7: 90000 });
 });
 test('flow-7: what the autopilot rides with ?bot is not put down to the player', async () => {
-  const store = drawer(), { g } = await game('bot&level=first-tracks', store); g.drop();
+  const store = drawer(), { g } = await game('bot&level=first-tracks', store), heard = []; g.drop();
+  g.audio = new Proxy(nothing, { get: (t, k) => nothing[k], set: (t, k, v) => { if (k === 'back') heard.push(v); return true; } });
   for (let n = 0; g.state === 'run' && n < 60 * 300; n++) g.advance(1 / 60);
+  assert.ok(heard.length > 60 && heard.every((k) => k >= 0 && k < 1.1), 'and the sound is told how far round the camera looks');
   assert.equal(g.state, 'results'); for (const k of ['levels', 'bests', 'moves']) assert.equal(store.read(k), null, k);
 });
 test('a run that the next one in a room cuts short at the bottom is kept as well, and still not what the autopilot rode', async () => {

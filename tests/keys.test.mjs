@@ -52,6 +52,10 @@ test('keyboards for other alphabets have signs in places of their own, which say
   assert.deepEqual(['S', 'Q', 'W'].map((l) => dvorak.printed(l)), ['O', "'", ',']); // once a letter has shown that it is another keyboard, they do
 });
 
+test('the other stick looks back, and a trigger at rest on a pad that the browser does not know does not', () => {
+  const { input } = player('en-US', 'english'), buttons = Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })), back = (mapping, axes) => { navigator.getGamepads = () => [{ connected: true, mapping, index: 0, buttons, axes, timestamp: clock }]; for (const fn of heard.gamepadconnected) fn({}); clock += 40; return !!input.poll().back; };
+  try { assert(back('standard', [0, 0, 0, 1]) && back('standard', [0, 0, -1, 0])); assert(!back('standard', [0, 0, 0, 0])); for (const axes of [[0, 0, -1, 0, 0, -1], [0, 0, 0, -1, -1, 0]]) assert(!back('', axes), `${axes}`); } finally { navigator.getGamepads = () => []; }
+});
 test('the key for talking: down and up once, in a menu as well, not while somebody writes, and never left down', () => {
   const { input } = player('en-US', 'english'), said = [], fire = (type, more) => { for (const fn of heard[type]) fn({ type, preventDefault() {}, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, repeat: false, ...more }); }, b = { code: 'KeyB', key: 'b' }, was = () => said.splice(0);
   input.onTalk = (down) => said.push(down); fire('keydown', b); fire('keydown', { ...b, repeat: true }); assert.deepEqual(was(), [true]); fire('keyup', b); assert.deepEqual(was(), [false]);

@@ -1,5 +1,5 @@
 // A rider with a script instead of hands: ?keys=back:0-2,jump:3.5-3.9,left:3.7-5  what is held, from when to when, in seconds.
-// left right up down (or back) jump boost indy melon mute tail. Steering eases across the way input.js eases a key.
+// left right up down (or back) jump boost indy melon mute tail, and look: over the shoulder. Steering eases across the way input.js eases a key.
 import { clamp } from '../js/math.js';
 
 export function script(text) {
@@ -9,7 +9,7 @@ export function script(text) {
   return (t, dt) => {
     const on = (k) => held.some((h) => h.key === k && t >= h.from && t < h.to);
     out.steer = ease(out.steer, on('right') - on('left'), dt); out.pitch = ease(out.pitch, on('up') - (on('down') || on('back')), dt);
-    out.jump = on('jump'); out.boost = on('boost'); out.grab = ['indy', 'melon', 'mute', 'tail'].find(on) || null;
+    out.jump = on('jump'); out.boost = on('boost'); out.back = on('look'); out.grab = ['indy', 'melon', 'mute', 'tail'].find(on) || null;
     return out;
   };
 }

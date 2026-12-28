@@ -27,7 +27,7 @@ void main(){
   gl_Position=uViewProj*vec4(vP,1.0); vHill=textureLod(uCourseM,vec2(iP.x-(${X0}.0)+0.5,-iP.z-(${D0}.0)+0.5)/vec2(${MAP_W}.0,${MAP_H}.0),0.0).r; // the shadow of the mountain itself is baked, and not in the cascades
 #endif
 }`;
-const FS = FRAME_GLSL + SHADE_GLSL + TINT_GLSL + `
+export const FS = FRAME_GLSL + SHADE_GLSL + TINT_GLSL + `
 in vec3 vP,vN,vO,vR; flat in vec3 vK; flat in float vHill, vDye; out vec4 o;
 void main(){
   vec3 n=normalize(vN), v=normalize(uCam.xyz-vP); vec2 at=vO.xz*0.2+vO.y*0.16+vK.y; float lies=1.0-min(vK.z,1.0), round=vK.x>1.5?0.0:1.0;
@@ -53,13 +53,13 @@ void main(){
 }`;
 
 // Corners of a plate: an uneven outline, a top that is smaller than the bottom. Of a lump: a ball with a few facets.
-function plate() {
+export function plate() {
   const n = 11, P = [], N = [], r = rng(5), ring = Array.from({ length: n }, (_, i) => { const a = ((i + 0.55 * (r() - 0.5)) / n) * TAU, k = 0.82 + 0.3 * r(); return [Math.cos(a) * k, Math.sin(a) * k]; });
   const tri = (a, b, c) => { const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]], x = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], l = Math.hypot(...x) || 1; for (const p of [a, b, c]) { P.push(...p); N.push(x[0] / l, x[1] / l, x[2] / l); } };
   for (let i = 0; i < n; i++) { const a = ring[i], b = ring[(i + 1) % n], at = (p, y, k) => [p[0] * k, y, p[1] * k]; tri([0, 1.05, 0], at(b, 1, 0.9), at(a, 1, 0.9)); tri(at(a, 1, 0.9), at(b, 1, 0.9), at(b, -1, 1)); tri(at(a, 1, 0.9), at(b, -1, 1), at(a, -1, 1)); tri([0, -1, 0], at(a, -1, 1), at(b, -1, 1)); }
   return [P, N];
 }
-function lump() {
+export function lump() {
   const P = [], N = [], v = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]], mid = (a, b) => { const m = [a[0] + b[0], a[1] + b[1], a[2] + b[2]], l = Math.hypot(...m); return m.map((x) => x / l); };
   for (const [a, b, c] of [[0, 2, 4], [4, 2, 1], [1, 2, 5], [5, 2, 0], [4, 3, 0], [1, 3, 4], [5, 3, 1], [0, 3, 5]].map((t) => t.map((i) => v[i]))) { const d = mid(a, b), e = mid(b, c), f = mid(c, a); for (const t of [[a, d, f], [d, b, e], [f, e, c], [d, e, f]]) for (const p of t) { P.push(...p); N.push(...p); } }
   return [P, N];
@@ -76,7 +76,7 @@ function shard() { // a crystal: a crooked prism, pointed at one end
 export class Chunks {
   constructor(quality) {
     const n = (this.cap = MOST[quality] || MOST.high); this.low = quality === 'low'; this.big = this.low ? 1.45 : quality === 'medium' ? 1.15 : 1; this.n = 0; // fewer, and larger for it
-    this.kind = new Uint8Array(n); for (const k of 'x y z vx vy vz nx ny nz w h l yaw spin tip roll age life wait seed wet dye up'.split(' ')) this[k] = new Float32Array(n);
+    this.kind = new Uint8Array(n); for (const k of 'x y z vx vy vz nx ny nz w h l yaw spin tip roll age life wait seed wet dye up lies'.split(' ')) this[k] = new Float32Array(n);
     this.all = Object.values(this).filter((a) => ArrayBuffer.isView(a)); this.r = rng(3); this.nn = [0, 1, 0]; this.stats = { calls: 0, tris: 0 };
     this.mine = false; // what is added now takes the colour of the player's trail, see dye() in particles.js
     this.data = [0, 1, 2].map(() => new Float32Array(n * IN)); this.count = [0, 0, 0];
@@ -90,7 +90,7 @@ export class Chunks {
   add(kind, x, y, z, vx, vy, vz, w, h, l, life, wait = 0, wet = 0) {
     let i = this.n; if (i < this.cap) this.n++; else { i = 0; for (let k = 1; k < this.cap; k++) if (this.age[k] / this.life[k] > this.age[i] / this.life[i]) i = k; }
     const { r } = this; this.kind[i] = kind; this.x[i] = x; this.y[i] = y; this.z[i] = z; this.vx[i] = vx; this.vy[i] = vy; this.vz[i] = vz; this.w[i] = w; this.h[i] = h; this.l[i] = l; this.nx[i] = 0; this.ny[i] = 1; this.nz[i] = 0;
-    this.yaw[i] = r() * TAU; this.spin[i] = (r() - 0.5) * 3; this.tip[i] = 0; this.roll[i] = r() * TAU; this.age[i] = 0; this.life[i] = life; this.wait[i] = wait; this.seed[i] = r(); this.wet[i] = wet; this.dye[i] = this.mine ? 4 : 0; this.up[i] = 0; return i;
+    this.yaw[i] = r() * TAU; this.spin[i] = (r() - 0.5) * 3; this.tip[i] = 0; this.roll[i] = r() * TAU; this.age[i] = 0; this.life[i] = life; this.wait[i] = wait; this.seed[i] = r(); this.wet[i] = wet; this.dye[i] = this.mine ? 4 : 0; this.up[i] = 0; this.lies[i] = 0; return i;
   }
   // A plate as wide as w lifts at the edge and slides off; a lump of radius w bounces away.
   plate(x, y, z, vx, vy, vz, w, wait = 0) { const { r } = this, i = this.add(PLATE, x, y, z, vx, vy, vz, w * (0.7 + 0.5 * r()), 0.028 + 0.05 * w * (0.6 + 0.8 * r()), w * (0.55 + 0.45 * r()), 2.6 + 2.2 * r(), wait); this.tip[i] = 0.25 + 0.6 * r(); return i; }
@@ -98,11 +98,14 @@ export class Chunks {
 
   shard(x, y, z, vx, vy, vz, w) { const { r } = this, i = this.add(SHARD, x, y, z, vx, vy, vz, w * (0.5 + 0.4 * r()), w * (0.3 + 0.35 * r()), w * (0.9 + 0.6 * r()), 1.8 + 1.6 * r(), 0, 2); this.spin[i] = (r() - 0.5) * 26; return i; }
 
+  // This one lies there, and stays: what has come to rest long ago. It has no age, so it neither fades in nor sinks away, until reset() or until there is no more room.
+  lie(i, world, turn = 0) { const { nn } = this; world.normalAt(this.x[i], this.z[i], nn); this.nx[i] = nn[0]; this.ny[i] = nn[1]; this.nz[i] = nn[2]; this.lies[i] = 1; this.life[i] = 1; this.age[i] = 0.3; this.roll[i] = turn * TAU; this.tip[i] = (turn - 0.5) * 0.9; this.vx[i] = Math.cos(turn * 31); this.vz[i] = Math.sin(turn * 31); }
+
   // Slide, roll, slow down and settle. What has come to rest sinks in and is gone.
   step(dt, world) {
-    const { x, y, z, vx, vy, vz, nx, ny, nz, w, h, l, yaw, spin, tip, roll, age, life, wait, kind, wet, up, nn } = this;
+    const { x, y, z, vx, vy, vz, nx, ny, nz, w, h, l, yaw, spin, tip, roll, age, life, wait, kind, wet, up, nn, lies } = this;
     for (let i = 0; i < this.n; i++) {
-      if (wait[i] > 0) { wait[i] -= dt; continue; }
+      if (lies[i]) continue; if (wait[i] > 0) { wait[i] -= dt; continue; }
       if ((age[i] += dt) > life[i]) { this.kill(i--); continue; }
       x[i] += vx[i] * dt; y[i] += vy[i] * dt; z[i] += vz[i] * dt; yaw[i] += spin[i] * dt;
       const gy = world.heightAt(x[i], z[i]), ball = kind[i] === LUMP, ice = kind[i] === SHARD, sit = ball ? h[i] * 0.55 : h[i] * 0.4; let on = y[i] <= gy + sit + 0.03, fall = 0;

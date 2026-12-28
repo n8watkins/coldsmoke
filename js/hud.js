@@ -6,7 +6,7 @@
 import { rng, clamp, lerp } from './math.js';
 import { stickSteer, stickPitch } from './input.js';
 import { planCourse } from './course.js';
-import { ENDLESS, ZONES, levelOf } from './levels.js';
+import { AVALANCHE, ENDLESS, TRIPS, ZONES, levelOf } from './levels.js';
 import { TASTES } from './chain.js';
 import { medalFor } from './goals.js';
 import { MOVES, SCENE, moveOf, riding, scene, tile } from './moves.js';
@@ -154,6 +154,12 @@ const CRASH = {
   hard: ['Landed too hard', 'Brake a little before you take off.'],
   ground: ['Bad landing'],
 };
+// How the avalanche behind them is to be taken: from here on it is close, and from here on there is nothing else to think of. It has to be a little
+// further off again before the sign calms down, or it would flicker.
+const CLOSE = 45, DIRE = 20;
+export const nearBy = (gap, was = 'far') => (gap < DIRE + (was === 'dire') * 3 ? 'dire' : gap < CLOSE + (was !== 'far') * 4 ? 'near' : 'far');
+// And what the board at the end says of it: it had them, or they had had enough before that. [how it went, where]
+const fate = ({ caught, mountains: n }) => (caught ? ['It got you', n > 1 ? `On mountain ${n}` : 'On the first mountain'] : ['Called it a day', `It never got you${n > 1 ? ` in ${n} mountains` : ''}`]);
 const LANDING = { perfect: 'Perfect landing', clean: 'Clean landing', sketchy: 'Sketchy landing' };
 const NEAR = { tree: 'Tree', rock: 'Rock', bear: 'Bear', rider: 'Rider' };
 const CONDITIONS = { dawn: 'First light', bluebird: 'Bluebird', aurora: 'Northern lights' };
@@ -291,11 +297,12 @@ export class UI {
 
   // The levels, as the list of runs at the foot of a lift. `level` is the one to ride next.
   // level: the one to have chosen. next: the one that is up next, which may be another. endless: the run without a finish, which stands below them.
-  title({ levels, level, next = level, settings, endless }) {
+  // avalanche: the same with something behind you.
+  title({ levels, level, next = level, settings, endless, avalanche }) {
     const from = this.screen;
     if (settings) this.setSettings(settings);
     this._hangers();
-    this._runs(levels, level === ENDLESS.id ? next : level, next); this._sand(endless);
+    this._runs(levels, TRIPS.some((t) => t.id === level) ? next : level, next); this._sand(this.sand, endless, 'No finish line'); this._sand(this.flown, avalanche, 'Outrun it');
     if (from === 'title') return;
     const opening = from === 'loading', chosen = from === 'brief' && this._run(this.level.id);
     this._clear(opening);
@@ -319,14 +326,14 @@ export class UI {
     if (first) this._clear();
     if (other) {
       Object.assign(this, { level, seed, eager: false, mountain });
-      this.absent.brief = leg ? [this.goals] : free ? [this.tastes, this.trip] : [this.wild, this.tastes, this.trip];
-      flag(this.sheets.brief, 'endless', !!leg); if (leg) this._trip(level);
+      this.absent.brief = level.chase ? [this.goals, this.tastes, ...(level.far ? [] : [this.trip])] : leg ? [this.goals, this.warn] : free ? [this.tastes, this.trip, this.warn] : [this.wild, this.tastes, this.trip, this.warn];
+      flag(this.sheets.brief, 'endless', !!leg); if (leg) this._trip(level); this.warned();
       this.levelCode.innerHTML = codeSvg(level.grade); this.levelNumber.data = level.n;
       this.letters.paint(this.levelName, level.name, () => this.broad(true) - 112, () => (this.form === 'short' ? 38 : 52), { max: 112 });
       this.levelAbout.data = [GRADE[level.grade], level.about].filter(Boolean).join('. ');
       this.letters.paint(this.nameText, mountain || 'Unnamed peak', () => this.broad(true) - 190, () => (this.form === 'short' ? 26 : 30), { max: 120 });
       this._goals(goals);
-      this.map.show(plan || planCourse(seed, leg || levelOf(level.id)), condition, goals);
+      this.map.show(plan || planCourse(seed, leg || levelOf(level.id)), condition, goals, level.chase);
       this._raising(0);
     }
     if (plan) { if (this.eager) this.sound('start'); this._raising(1); }
@@ -343,7 +350,7 @@ export class UI {
     flag(dropIn, 'wait', waiting); flag(dropIn, 'eager', waiting && eager);
     dropIn.style.setProperty('--p', p);
     this.letters.paint(this.dropText, waiting && eager ? 'Dropping in' : 'Drop in', () => this.broad(true) - (this.input.device === 'touch' ? 74 : 150), () => (this.form === 'short' ? 40 : 48), { max: 118 });
-    this.dropNote.data = !waiting ? (this.level.leg ? 'Ride as long as you like' : 'Goals you reach stay ticked') : eager ? 'As soon as the mountain is up' : `${label}, ${Math.round(p * 100)}%`;
+    this.dropNote.data = !waiting ? (this.level.chase ? 'It breaks loose once you do' : this.level.leg ? 'Ride as long as you like' : 'Goals you reach stay ticked') : eager ? 'As soon as the mountain is up' : `${label}, ${Math.round(p * 100)}%`;
   }
 
   // taught: false while friends wait, then nobody is stopped for a lesson. trip: how far somebody has come on an endless run, { far, n }.
@@ -352,7 +359,7 @@ export class UI {
     this.screen = 'ride';
     this.level = level;
     this._menu(null);
-    this.rideHud.start(plan, goals, taught, trip); this.lobby.uncount();
+    this.rideHud.start(plan, goals, taught, trip, !!level?.chase); this.lobby.uncount();
     this._device();
   }
 
@@ -394,13 +401,13 @@ export class UI {
 
     // The level, and the medal for the goals reached so far.
     this.sumCode.innerHTML = codeSvg(level?.grade || 'blue'); this.sumNumber.data = level?.n ?? '';
-    L.paint(this.sumName, level?.name || 'This run', () => this.wing(this.broad(true)) - (this.form === 'short' ? 200 : 190), () => (this.form === 'short' ? 32 : 40), { max: 112 });
-    const trip = level?.leg && r.far; this.sumMedal.hidden = !!trip;
-    this.sumLine.data = trip ? (r.mountains > 1 ? `Over ${r.mountains} mountains` : 'On the first mountain') : won ? `${high(won)} medal${left ? `, ${left}\u00a0${left === 1 ? 'goal' : 'goals'} to go for gold` : '. Every goal reached.'}` : 'One goal is enough for bronze';
+    const trip = !!level?.leg, [went, over] = fate(r); this.sumMedal.hidden = trip; // by the level and not by how far it was: an avalanche can have somebody who never left
+    L.paint(this.sumName, r.chased ? went : level?.name || 'This run', () => this.wing(this.broad(true)) - (this.form === 'short' ? 200 : 190), () => (this.form === 'short' ? 32 : 40), { max: 112 });
+    this.sumLine.data = r.chased ? over : trip ? (r.mountains > 1 ? `Over ${r.mountains} mountains` : 'On the first mountain') : won ? `${high(won)} medal${left ? `, ${left}\u00a0${left === 1 ? 'goal' : 'goals'} to go for gold` : '. Every goal reached.'}` : 'One goal is enough for bronze';
     this.sumMedal.replaceChildren(picture(medalDisc(won)));
     this.plate.classList.toggle('yellow', !trip && !left && grown);
     this._aims(this.sumAims, goals, (g) => (g.fresh ? 'New' : g.done ? 'Reached before' : missed(g, r)));
-    this.sumAims.setAttribute('aria-label', trip ? 'Distance' : 'Goals'); if (trip) this.sumAims.replaceChildren(h('div', 'board aim', { 'data-state': 'done', 'data-far': '', ...(farther && { 'data-fresh': '' }) }, h('span', 'let', away(trip)), h('b', '', !farther ? `Your farthest: ${away(far)}` : far ? 'Farther than ever' : 'Your first')));
+    this.sumAims.setAttribute('aria-label', trip ? 'Distance' : 'Goals'); if (trip) this.sumAims.replaceChildren(h('div', 'board aim', { 'data-state': 'done', 'data-far': '', ...(farther && { 'data-fresh': '' }) }, h('span', 'let', away(r.far || 0)), h('b', '', !farther ? `Your farthest: ${away(far)}` : far ? 'Farther than ever' : 'Your first')));
     this._onward(r, goals, next, level); this._hangers(); this._prizes(prizes); this.lobby.table(friends);
 
     // How it went.
@@ -411,10 +418,12 @@ export class UI {
     const less = photo && (r.bigAir || 0) - (air.bigAir || 0) > 0.05, alone = !photo || less; // the picture is of the last mountain, and there may have been more on one before it
     if (photo) {
       const shot = typeof photo === 'string' ? h('img', '', { src: photo, alt: 'The rider in the air' }) : photo;
-      this.photo.replaceChildren(shot, h('figcaption', '', h('span', '', less ? 'Biggest air on this mountain' : 'Biggest air'), h('b', '', this._air(air))));
+      this.photo.replaceChildren(shot, h('figcaption', '', ...(r.caught && !air.bigAir ? [h('span', '', 'The last anybody saw of you')] : [h('span', '', less ? 'Biggest air on this mountain' : 'Biggest air'), h('b', '', this._air(air))])));
     }
-    const facts = [['Time', clock(r.time)], ['Top speed', `${Math.floor(r.topSpeed * 3.6)}`, 'km/h'], ['Near misses', num(count(r.nears))], ['Crashes', num(count(r.crashes))]];
-    if (alone) facts.splice(2, 0, ['Biggest air', (r.bigAir || 0).toFixed(1), 's']);
+    // With an avalanche behind them its two numbers come first: on a phone there is only one row in sight.
+    const { chased } = r, facts = [...(chased ? [['Close calls', num(r.calls || 0)], ['Closest', r.calls ? num(Math.max(1, r.close)) : 'None', r.calls ? 'm' : '']] : []), ['Time', clock(r.time)], ['Top speed', `${Math.floor(r.topSpeed * 3.6)}`, 'km/h'],
+      ...(alone ? [['Biggest air', (r.bigAir || 0).toFixed(1), 's']] : []), ...(chased ? [] : [['Near misses', num(count(r.nears))]]), ['Crashes', num(count(r.crashes))]];
+    flag(this.tally, 'chased', !!chased);
     flag(this.facts, 'many', alone);
     this.facts.replaceChildren(...facts.map(([k, v, unit]) => h('div', 'board', h('dt', '', k), h('dd', '', v, unit ? h('small', '', ` ${unit}`) : null))));
 
@@ -509,7 +518,7 @@ export class UI {
   // Board or skis: the pictures and the words that show or say which.
   _shod(gear) {
     for (const t of this.goals.querySelectorAll('[data-move]')) t.firstChild.replaceWith(picture(tile(t.dataset.move, gear)));
-    this.book.shod(gear); this.rideHud.hands.shod(gear); this.thumbs.shod(gear);
+    this.book.shod(gear); this.warned(); this.rideHud.hands.shod(gear); this.thumbs.shod(gear);
     this.rideHud.coach.reword(); this.rideHud.lesson.reword();
   }
 
@@ -545,7 +554,7 @@ export class UI {
     this.runs.addEventListener('scroll', () => this._long(), { passive: true });
     const title = h('section', 'sheet front', { 'aria-label': 'Coldsmoke' }, this.mark, this.step,
       h('p', 'board snow small rule', 'Every level has three goals. Reach all three for gold.', picture(medalDisc('gold'))), this.runs,
-      this.sand = h('button', 'run board sand', { type: 'button', value: ENDLESS.id, onclick: () => { this.sound('click'); this.fn('level', ENDLESS.id); } }), gap(),
+      this.trips = h('div', 'trips', ...[this.sand, this.flown] = [ENDLESS, AVALANCHE].map(({ id }) => h('button', 'run board', { type: 'button', value: id, onclick: () => { this.sound('click'); this.fn('level', id); } }))), gap(),
       h('div', 'row more', first, learn('Moves'), dressing(), button('', 'Settings', (e) => this._settings(e))));
 
     // The briefing. Free Ride also lets you choose the mountain and the light.
@@ -559,12 +568,14 @@ export class UI {
       for (const t of this.tastes.children) t.setAttribute('aria-checked', t.value === id); this.sound('click'); this.fn('taste', id);
     } }, picture(countryOf(id)), h('span', '', name))));
     this.trip = h('div', 'trip');
+    // Before the avalanche there is nothing to choose, but four things to know, on plates like the ones at a chairlift, and how to see it.
+    this.warnings = h('div', 'tiles four'); this.lookBack = h('p', 'board'); this.warn = h('div', 'warn', this.warnings, this.lookBack);
     this.map = new RunMap();
     this.dropText = h('span', 'let'); this.dropNote = new Text(); this.dropKey = h('span', 'cap');
     this.dropIn = h('button', 'finger go drop', { type: 'button', onclick: () => this._drop() }, h('i'), h('span', 'word', this.dropText, h('span', 'under', this.dropNote)), this.dropKey);
     const brief = h('section', 'sheet brief', { 'aria-label': 'About this level' },
       h('h2', 'board plate', h('span', 'code', this.levelCode, h('b', '', this.levelNumber)), h('span', 'what', this.levelName, h('span', 'about', this.levelAbout))),
-      this.wild, this.tastes, this.trip, this.goals, this.map.el, this.dropIn, h('div', 'row more four', button('', 'All levels', act('quit', undefined, 'back')), second, learn('Moves'), dressing(), button('', 'Settings', (e) => this._settings(e))));
+      this.wild, this.tastes, this.warn, this.trip, this.goals, this.map.el, this.dropIn, h('div', 'row more four', button('', 'All levels', act('quit', undefined, 'back')), second, learn('Moves'), dressing(), button('', 'Settings', (e) => this._settings(e))));
 
     this.resume = go('Resume', act('resume'));
     this.allControls = h('dl', 'board keys');
@@ -661,17 +672,23 @@ export class UI {
     this._long();
   }
   _long() { flag(this.runs, 'more', this._scrolls(this.runs, 1)); flag(this.runs, 'less', this._scrolls(this.runs, -1)); }
-  _run(id) { return id === ENDLESS.id ? this.sand : [...this.runs.children].find((b) => b.value === id); }
-  // The run without a finish has no number and no goals. It stands by itself, where the list cannot scroll it away.
-  _sand(l) {
-    this.sand.hidden = !l; if (!l) return; const { letters } = this, name = h('span', 'let'); letters.forget(this.sand);
-    letters.paint(name, l.name, () => 226, () => (this.form === 'short' ? 21 : 25), { max: 92 });
-    this.sand.replaceChildren(h('span', 'code', picture(codeSvg(l.grade))), h('span', 'what', name, h('span', 'asks', l.far ? `${l.about.split(',')[0]}. Farthest: ${away(l.far)}` : l.about)), h('span', 'sky', picture(viewOf(l.light))));
+  _run(id) { return [...this.trips.children, ...this.runs.children].find((b) => b.value === id); }
+  // The runs without a finish have no number and no goals. They stand by themselves, where the list cannot scroll them away.
+  _sand(board, l, short) {
+    board.hidden = !l; if (!l) return; const { letters } = this, name = h('span', 'let'); letters.forget(board);
+    letters.paint(name, l.name, () => (this.broad() - 4) / 2 - (this.form === 'tall' ? 44 : 52) - 26, () => (this.form === 'short' ? 21 : 25), { max: 92 });
+    board.replaceChildren(h('span', 'code', picture(codeSvg(l.grade))), h('span', 'what', name, h('span', 'asks', l.far ? `Farthest: ${away(l.far)}` : short)));
   }
   // What there is to beat, or if there is nothing yet, how it ends.
-  _trip({ far, best }) {
+  _trip({ far, best, chase }) {
     const fact = (what, n) => h('div', 'board', h('span', '', what), h('b', '', n));
-    this.trip.replaceChildren(...(far ? [fact('Farthest', away(far)), fact('Best score', num(best))] : [h('p', 'board', 'No goals and no clock. When you have had enough, pause and end the run.')]));
+    if (far || !chase) this.trip.replaceChildren(...(far ? [fact('Farthest', away(far)), fact('Best score', num(best))] : [h('p', 'board', 'No goals and no clock. When you have had enough, pause and end the run.')]));
+  }
+  // What there is to know before the avalanche, for whatever they ride on and hold in their hands.
+  warned() {
+    if (!this.level?.chase) return;
+    this.warnings.replaceChildren(...[['loose', 'It comes from above'], ['earn', 'Tricks fill your boost'], ['boost', 'Boost gets you away'], ['fall', 'A fall costs 20 to 50 m']].map(([id, text]) => h('div', 'tile', picture(tile(id, this.settings.gear)), h('span', '', text))));
+    this.lookBack.replaceChildren(...this.words(this.input.device === 'touch' ? 'Hold the distance sign to look back.' : 'Hold {back} to look back at it.').map((w) => (typeof w === 'string' ? h('span', '', w.trim()) : w)));
   }
   _runs(levels, level, next) {
     const { letters } = this, begun = levels.some((l) => l.medal || l.best);
@@ -744,7 +761,7 @@ export class UI {
     if (device === 'gamepad') { const k = key(ON_PAD[what]); k.className = 'round'; return k; }
     if (device === 'touch') { const k = key(UNDER_THUMB[what]); if (what in ON_ARROWS) k.prepend('Grab '); k.className = `thumb ${what}`; return k; }
     const letter = (wasd ? LEFT_HAND : ON_ARROWS)[what];
-    return key({ jump: 'Space', boost: 'Shift' }[what] || (letter ? this.input.printed(letter) : what));
+    return key({ jump: 'Space', boost: 'Shift', back: this.input.printed('F') }[what] || (letter ? this.input.printed(letter) : what));
   }
   // A line with controls in it, such as 'Hold {jump}', ready to go on a board.
   words(text) { return text.split(/\{(\w+)\}/).flatMap((part, i) => (i % 2 ? [LIGHTS[part] ? lamp(part) : this.cap(part)] : part ? [part] : [])); }
@@ -760,9 +777,9 @@ export class UI {
       touch: [[['Left thumb'], 'Steer. In the air, spin and flip'], [['Right thumb'], 'Hold Jump, then let go. Slide Grab to pick one']],
     }[d];
     const more = {
-      keyboard: [[['up', 'down'], 'Tuck for speed. Brake, stop, sit down'], [keys('Q'), 'Change camera'], [keys('G'), 'Wave'], [keys('R'), 'Put me back on the run'], [keys('T'), 'Next radio station'], [keys('M'), 'Sound on or off'], [['Esc'], 'Pause']],
-      gamepad: [[['Left stick'], 'Up to tuck. Down to brake, stop, sit down'], [['LB'], 'Change camera'], [['L3'], 'Wave'], [['Back'], 'Put me back on the run'], [['R3'], 'Next radio station'], [['Start'], 'Pause']],
-      touch: [[['Left thumb'], 'Up to tuck. Down to brake, stop, sit down'], [['Top right'], 'Pause, next radio station, wave']],
+      keyboard: [[['up', 'down'], 'Tuck for speed. Brake, stop, sit down'], [keys('F'), 'Hold to look back'], [keys('Q'), 'Change camera'], [keys('G'), 'Wave'], [keys('R'), 'Put me back on the run'], [keys('T'), 'Next radio station'], [keys('M'), 'Sound on or off'], [['Esc'], 'Pause']],
+      gamepad: [[['Left stick'], 'Up to tuck. Down to brake, stop, sit down'], [['Right stick'], 'Hold to look back'], [['LB'], 'Change camera'], [['L3'], 'Wave'], [['Back'], 'Put me back on the run'], [['R3'], 'Next radio station'], [['Start'], 'Pause']],
+      touch: [[['Left thumb'], 'Up to tuck. Down to brake, stop, sit down'], ...(this.level?.chase ? [[['Distance'], 'Hold that sign to look back']] : []), [['Top right'], 'Pause, next radio station, wave']],
     }[d];
     const fill = (el, list, foot) => el.replaceChildren(...list.flatMap(([k, text]) => [h('dt', '', ...k.map(key)), h('dd', '', text)]), foot ? h('p', '', foot) : '');
     if (this.talk.v?.on) more.splice(-1, 0, [{ keyboard: keys('B'), gamepad: ['LT'], touch: ['Microphone'] }[d], this.talk.v.how === 'free' ? 'Microphone off and on' : 'Hold to talk']);
@@ -811,8 +828,8 @@ export class UI {
       this.opening = upright ? band(0, under(this.mark), over(rule)) : band(past(this.runs), 0, this.form === 'short' ? over(rule) : height);
     } else if (this.screen === 'brief') {
       this.map.place();
-      const top = Math.min(...[this.map.el, this.goals, this.wild].filter((b) => !b.hidden).map(over));
-      this.opening = upright ? band(0, under(this.levelCode.closest('.plate')), top) : band(past(this.goals.hidden ? this.tastes : this.goals), 0, over(this.map.el));
+      const top = Math.min(...[this.map.el, this.goals, this.wild, this.warn].filter((b) => !b.hidden).map(over));
+      this.opening = upright ? band(0, under(this.levelCode.closest('.plate')), top) : band(past([this.goals, this.tastes, this.wild].find((b) => !b.hidden)), 0, over(this.map.el));
     } else if (this.lobby.mine) { this.lobby._long(); this.opening = this.lobby.opening({ upright, band, under, over, past }); }
   }
 
@@ -950,7 +967,7 @@ export class UI {
     this.root.dataset.device = this.input.device;
     this.airWord.data = touch ? 'Hints in the air' : 'Keys in the air';
     if (this.thumbs) this.thumbs.show(touch && riding);
-    this._explain(); if (this.thumbs) this.talk.show();
+    this._explain(); this.warned(); if (this.thumbs) this.talk.show();
     this.rideHud?.coach.reword(); this.rideHud?.lesson.reword();
     this.rideHud?.hands.label();
     if (this.aside === 'moves') this.book.reword();
@@ -986,19 +1003,23 @@ class Ride {
       el.style.marginTop = units(44 * i);
       return { el, a, b };
     }) }));
+    // How far behind them the avalanche is.
+    this.gap = h('b', 'let'); this.gapText = text(this.gap);
+    this.behind = h('div', 'board behind', h('span', 'code', picture(codeSvg('avalanche'))), h('span', 'far', this.gap, h('span', '', 'm behind')), picture('<svg class="peek" viewBox="0 0 20 20" aria-hidden="true"><path d="M8.4 2 2 7.6l6.4 5.6V9.8h3.4a2.9 2.9 0 0 1 0 5.8H7v3.2h4.8a6.1 6.1 0 0 0 0-12.2H8.4z"/></svg>'));
     this.coachBox = h('div', 'coach');
     this.hands = new Hands(ui); this.lesson = new Lesson(ui);
     this.el = h('div', '', { hidden: true }, this.lesson.shade, h('div', 'hud',
       h('div', 'earn', this.score, this.pot, this.nowBox, this.past), h('div', 'gantry', this.zoneSign), this.flags, this.cheers, this.map, this.list,
-      h('div', 'motion', this.speedBoard, h('div', 'stake', this.level), this.ready),
+      h('div', 'motion', this.speedBoard, h('div', 'stake', this.level), this.ready), this.behind,
       ...this.nears.flatMap((n) => n.slots.map((s) => s.el)), this.hands.el, this.coachBox, this.lesson.el, ui.talk.edge()));
     this.coach = new Coach(ui, this.coachBox);
 
-    const on = (name, fn) => ui.bus.on(name, (e) => { if (ui.screen === 'ride') fn.call(this, e || {}); });
+    const on = (name, fn) => ui.bus.on(name, (e) => { if (ui.screen === 'ride' && !this.taken) fn.call(this, e || {}); }); // once it has them there is no more news
     on('trick', this.trick); on('land', this.land); on('near', this.near); on('bear', this.bear); on('zone', this.zone);
     on('combo', this.comboUp); on('bank', this.bank); on('comboLost', this.lost); on('crash', this.crash);
     on('boostReady', this.boostReady); on('respawn', this.respawn); on('finish', this.finish); on('pop', this.pop);
     on('progress', this.progress); on('goal', this.goal); on('prize', this.prize); on('gate', (e) => this.gate(e, true)); on('gateMiss', (e) => this.gate(e, false)); on('lesson', (e) => this.lesson.hear(e));
+    on('slab', this.slab); on('outran', this.outran); on('buried', this.buried);
     this.reset();
   }
 
@@ -1007,15 +1028,15 @@ class Ride {
     this.tick = 0; this.kmh = -1; this.boost = -1; this.boosting = false;
     this.combo = {}; this.emptyPot();
     this.up = null; this.landing = null; this.lastLost = null; this.finale = null; this.airText = '';
-    this.x = -99;
+    this.x = this.ate = -99; this.alarm = null; this.freed = this.look = 0; this.buried(false);
     this.run = null; this.quiet = 0; this.cheering = []; this.waiting = [];
     for (const box of [this.nowBox, this.past, this.cheers, this.flags]) box.replaceChildren();
     for (const a of this.el.getAnimations({ subtree: true })) a.cancel();
     this.coach.reset(); this.hands.reset(); this.lesson.reset();
   }
 
-  start(plan, goals, taught = true, trip = null) {
-    this.reset(); this.trip = trip;
+  start(plan, goals, taught = true, trip = null, chase = false) {
+    this.reset(); this.trip = trip; this.chase = chase;
     this.drawMap(plan);
     this.taught = taught && !!plan.lessons?.length; flag(this.cheers, 'pipe', !!plan.superpipe);
     this.setGoals(goals);
@@ -1027,6 +1048,7 @@ class Ride {
 
   // Each frame: read the rider, and touch the page only where something a person could see has changed.
   update(R, dt) {
+    if (this.taken) return;
     if (this.shown !== R.score) this.roll(R.score, dt);
 
     this.tick -= dt;
@@ -1040,7 +1062,7 @@ class Ride {
     if (boost !== this.boost) { this.boost = boost; this.level.style.transform = SCALE_Y[boost]; this.ui.thumbs.fill(boost); }
     if (!!R.boosting !== this.boosting) { this.boosting = !!R.boosting; flag(this.speedBoard, 'boosting', this.boosting); }
 
-    this.travel(R.d);
+    this.travel(R.d); if (this.chase) this.flee(R.slide, dt);
     this.chain(R.combo);
     this.flight(R);
     this.age(dt);
@@ -1053,6 +1075,33 @@ class Ride {
     const gap = score - this.shown, step = Math.max(Math.abs(gap) * (1 - Math.exp(-9 * dt)), 500 * dt);
     this.shown = calm.matches || Math.abs(gap) <= step ? score : this.shown + Math.sign(gap) * step;
     this.scoreText.data = num(this.shown);
+  }
+
+  // ---- With an avalanche behind them --------------------------------------------------
+
+  // The camera looks down the hill, so it is this sign that says how far off it is: whole metres, four times a second, and by its colour what to make of
+  // that. White comes down the map behind the dot.
+  flee(S, dt) {
+    if (!S || !S.on || S.took) { if (this.alarm) { this.alarm = null; flag(this.behind, 'on', false); } return; }
+    const x = clamp(S.d / this.span, 0, 1) * 100;
+    if (Math.abs(x - this.ate) > 0.2) {
+      this.ate = x; const [cover, brink] = this.eaten; cover.style.transform = `translateX(${(x - 100).toFixed(2)}%)`; cover.firstChild.style.transform = `translateX(${(100 - x).toFixed(2)}%)`;
+      brink.style.transform = `translate(${x.toFixed(2)}%, ${(this.heightAt(x / 100 * this.span) / MAP[1] * 100).toFixed(2)}%)`;
+    }
+    this.freed = Math.max(0, this.freed - dt); if ((this.look -= dt) > 0) return; this.look = 0.25;
+    const m = String(Math.max(1, Math.round(S.gap))), was = this.alarm, near = this.alarm = nearBy(S.gap, was || 'far'), shows = this.freed ? 'free' : near;
+    if (m !== this.gapText.data) this.gapText.data = m;
+    if (this.behind.dataset.near !== shows) this.behind.dataset.near = shows;
+    if (!was) { flag(this.behind, 'on', true); slam(this.behind, 0, 0.6, -1); } else if (near !== was && near !== 'far') bump(this.gap, 1.4);
+  }
+  slab() { this.post('slab', [...this.cut('Avalanche!', 'red'), h('div', 'board line', h('span', '', 'It broke loose above you. Ride!'))], 2.7, 1); }
+  // That it was close and is no more: the callout is a trick's (tricks.js), and the sign breathes out.
+  outran() { this.freed = 1.8; this.look = 0; }
+  // It has them. Nothing they could read now would help, so all the signs go, and a tap anywhere goes on to the results.
+  buried(on = true) {
+    this.taken = !!on; flag(this.ui.root, 'taken', this.taken); flag(this.behind, 'on', false); this.alarm = null; if (!on) return;
+    this.up = this.landing = this.lastLost = this.finale = null; this.waiting.length = this.cheering.length = 0; for (const box of [this.nowBox, this.past, this.cheers, this.flags]) box.replaceChildren();
+    this.emptyPot(); this.coach.reset(); this.hands.show('none');
   }
 
   // ---- What the level asks for -------------------------------------------------------
@@ -1183,6 +1232,7 @@ class Ride {
 
   // `why` and `by` (radians, + past a good landing, - short of it) say what was wrong with a landing.
   crash({ what, why, by = 0 }) {
+    if (what === 'slide') return; // the avalanche: that has a board of its own in a moment
     const [title, advice] = CRASH[what === 'ground' && why ? (why === 'upside' ? (by > 0 ? 'over' : 'short') : why) : (what === 'bear' && this.paws) || what] || ['Crashed'];
     this.paws = null;
     this.bad(title, this.lastLost && this.lastLost.age < 0.6 ? this.lastLost.total : 0, advice);
@@ -1357,7 +1407,14 @@ class Ride {
     };
     const parts = plan.zones.map((z) => [clamp(z.d0, 0, end), clamp(z.d1, 0, end), CODE_COLOUR[codeOf(z.name)]]).filter(([a, b]) => b > a);
     this.map.replaceChildren(picture(`<svg viewBox="0 0 ${W} ${H + foot}" aria-hidden="true"><path fill="#123c30" d="${line(0, end)}V${H + foot}H0z"/>
-<path d="${line(0, end, 4.5)}" fill="none" stroke="#f4f8fb" stroke-width="9"/>${parts.map(([a, b, c]) => `<path d="${line(a, b, 4.5)}" fill="none" stroke="${c}" stroke-width="4"/>`).join('')}</svg>`), ...(this.trip ? [this.way] : []), this.dot);
+<path d="${line(0, end, 4.5)}" fill="none" stroke="#f4f8fb" stroke-width="9"/>${parts.map(([a, b, c]) => `<path d="${line(a, b, 4.5)}" fill="none" stroke="${c}" stroke-width="4"/>`).join('')}</svg>`), ...(this.chase ? this.eaten = this.white(at) : []), ...(this.trip ? [this.way] : []), this.dot); this.ate = -99;
+  }
+
+  // Where the avalanche has been: billows all along the run, uncovered from the top by two opposite moves, which cost nothing, and a few more at its front.
+  white(at) {
+    const [W, all] = MAP, r = rng(5), dots = (n, dy, big, colour) => `<g fill="${colour}">${Array.from({ length: n }, (_, i) => { const x = W * i / (n - 1); return `<circle cx="${x.toFixed(1)}" cy="${(at(x / W * this.span) + dy + r.range(-1.5, 1.5)).toFixed(1)}" r="${r.range(big, big + 3).toFixed(1)}"/>`; }).join('')}</g>`;
+    const art = (what) => picture(`<svg viewBox="0 0 ${W} ${all}" aria-hidden="true">${what}</svg>`);
+    return [h('div', 'eaten', h('div', '', art(dots(26, 13, 6.5, '#a5c8ea') + dots(34, 5.5, 6, '#f4f8fb')))), h('div', 'brink', art('<g fill="#a5c8ea"><circle cx="2" cy="9" r="8"/></g><g fill="#f4f8fb"><circle cx="-5" cy="0" r="8"/><circle cx="1" cy="-4" r="6"/><circle cx="3" cy="4" r="7"/></g>'))];
   }
 
   // The dot's element is as big as the map, so percentages keep it on the line at any size.
@@ -1689,8 +1746,8 @@ const REACH = 50; // px from the middle of the stick to full lock
 class Thumbs {
   constructor(ui) {
     this.ui = ui;
-    this.state = { steer: 0, pitch: 0, jump: false, grab: null, boost: false };
-    this.holds = new Map(); // pointer id -> 'stick' | 'jump' | 'grab' | 'boost'
+    this.state = { steer: 0, pitch: 0, jump: false, grab: null, boost: false, back: false };
+    this.holds = new Map(); // pointer id -> 'stick' | 'jump' | 'grab' | 'boost' | 'back'
     this.knob = h('i');
     // In the air, what each way does stands round the stick.
     const turn = (way) => picture(`<svg viewBox="0 0 20 20" role="img" aria-label="Spin ${way}"><path ${way === 'right' ? 'transform="matrix(-1 0 0 1 20 0)"' : ''} d="M15.8 13.6A6.8 6.8 0 1 0 6 4.6L4.4 2.8 3 9.3l6.5-.9-1.8-2A4.4 4.4 0 1 1 13.8 12z"/></svg>`);
@@ -1723,7 +1780,7 @@ class Thumbs {
     this.el.hidden = !on;
     this.place(); if (!on && [...this.holds.values()].includes('talk')) this.mouth(false);
     this.holds.clear();
-    Object.assign(this.state, { steer: 0, pitch: 0, jump: false, grab: null, boost: false });
+    Object.assign(this.state, { steer: 0, pitch: 0, jump: false, grab: null, boost: false, back: false }); flag(this.ui.rideHud.behind, 'held', false);
     for (const k in this.pads) flag(this.pads[k], 'on', false);
     flag(this.grabs, 'on', false);
     this.rest();
@@ -1744,6 +1801,9 @@ class Thumbs {
     return best;
   }
 
+  // The sign with the distance is one of the hud's, but whoever holds it looks back.
+  signed(x, y) { const { behind } = this.ui.rideHud; if (!('on' in behind.dataset)) return false; const r = behind.getBoundingClientRect(); return x > r.left - 6 && x < r.right + 6 && y > r.top - 6 && y < r.bottom + 6; }
+
   rest() {
     const { form, width, height } = this.ui, [x, y] = form === 'short' ? [96, 98] : [Math.min(92, width - 287), 104]; // clear of Grab on the narrowest phones
     flag(this.stick, 'rest', true);
@@ -1752,17 +1812,18 @@ class Thumbs {
   }
 
   down(e) {
-    e.preventDefault();
+    e.preventDefault(); if (this.ui.rideHud.taken) return this.ui.input.setTouch(this.state, 'confirm'); // seen enough of it
     if (e.target.closest('.halt')) return this.ui.input.setTouch(this.state, 'pause');
     if (e.target.closest('.hail')) return this.ui.input.setTouch(this.state, 'wave');
     if (e.target.closest('.tuner')) return this.ui.input.setTouch(this.state, 'radio');
-    const kind = this.aim(e.clientX, e.clientY) || (e.clientX < this.ui.width * 0.5 ? 'stick' : null);
+    const kind = (this.signed(e.clientX, e.clientY) && 'back') || this.aim(e.clientX, e.clientY) || (e.clientX < this.ui.width * 0.5 ? 'stick' : null);
     if (!kind || [...this.holds.values()].includes(kind)) return;
     this.holds.set(e.pointerId, kind);
     try { this.el.setPointerCapture(e.pointerId); } catch { /* already lifted */ }
     if (kind === 'talk') return this.mouth(true);
     const s = this.state;
-    if (kind === 'stick') { this.ox = e.clientX; this.oy = e.clientY; flag(this.stick, 'rest', false); this.lean(e.clientX, e.clientY); }
+    if (kind === 'back') { s.back = true; flag(this.ui.rideHud.behind, 'held', true); }
+    else if (kind === 'stick') { this.ox = e.clientX; this.oy = e.clientY; flag(this.stick, 'rest', false); this.lean(e.clientX, e.clientY); }
     else {
       flag(this.pads[kind], 'on', true);
       if (kind === 'jump') s.jump = true;
@@ -1787,7 +1848,8 @@ class Thumbs {
     const kind = this.holds.get(e.pointerId), s = this.state;
     if (!kind) return;
     this.holds.delete(e.pointerId); if (kind === 'talk') return this.mouth(false);
-    if (kind === 'stick') { s.steer = s.pitch = 0; this.rest(); } else flag(this.pads[kind], 'on', false);
+    if (kind === 'stick') { s.steer = s.pitch = 0; this.rest(); } else flag(kind === 'back' ? this.ui.rideHud.behind : this.pads[kind], kind === 'back' ? 'held' : 'on', false);
+    if (kind === 'back') s.back = false;
     if (kind === 'jump') s.jump = false;
     if (kind === 'boost') s.boost = false;
     if (kind === 'grab') { this.pick(null); flag(this.grabs, 'on', false); }

@@ -30,6 +30,11 @@ Ten runs, and all of them are open from the start. Each has three goals: reach o
 one, which went up while you were riding. Ask for everything, or only for trees, for jumps or for steep country. Blue sky turns to northern lights and
 those to a sunrise as you go. When you have had enough, pause and end the run: the farthest you ever came is remembered.
 
+**Avalanche** stands beside it: the same row of mountains, only that the first one comes down behind you. The slope breaks loose above your head, and from
+then on a wall of snow runs after you, about as fast as you ride and a little closer all the time. A sign says how many metres you have left, and F looks
+back at it. Tricks fill your boost, the boost gets you away, and a fall costs you 20 to 50 metres. Sooner or later it has you. How far you got by then is
+remembered too.
+
 Spin, flip, grab and slide rails to build a combo. Ride through gates and pass close to trees to stretch it. Land it to bank the points;
 crash and they are gone. The biggest jump of every run is played back at the end.
 
@@ -97,6 +102,7 @@ most; if you are the seventh, your button says so. You can silence anybody for y
 | Jump: hold to crouch, let go to pop | Space | A |
 | Grab: indy, melon, mute, tail (on skis: safety, stale, mute, tail) | Z X C V or J K L I | X RB B Y |
 | Boost; in the air, press it again to stretch out | Shift | RT |
+| Look back over your shoulder, while you hold it | F | Right stick |
 | Camera, reset, pause | Q, R, Esc | LB, Back, Start |
 | How to do every move | H | |
 | Wave | G | L3 |
@@ -104,7 +110,8 @@ most; if you are the seventh, your button says so. You can silence anybody for y
 | Next radio station | T | R3 |
 | Sound on or off | M | |
 
-On a phone, steer with the left thumb and jump, grab and boost with the right. Pull the left thumb down to brake.
+On a phone, steer with the left thumb and jump, grab and boost with the right. Pull the left thumb down to brake. With an avalanche behind
+you, hold the sign with the distance to look back.
 
 You can stop anywhere and stay as long as you like: stand, sit facing the valley or kneel facing the hill, and brake again to roll over. Hold jump
 and let go to hop up and ride on, to the left or right if you steer that way, or just steer and slide off.

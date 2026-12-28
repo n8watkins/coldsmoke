@@ -15,6 +15,7 @@ const REPEAT = 0.5;                         // the same trick again inside one c
 const GATE = { first: 20, more: 3, most: 50, step: 0.1, boost: 0.03, keep: 0.85 };
 const LINE = { gate: 25, most: 300 };       // a whole string without a miss, by its length
 const BEAR = { near: [240, 80], within: 3, fled: 600, leapt: 1000, cub: 400 }; // points, for passing one this close, for getting away and for clearing it
+const OUTRAN = 800;                          // for getting away from an avalanche once more
 const OVER = 34, OVER_POWER = 1.2;          // points for metres over the lip of a pipe, where height is what it is all about
 // A hop off plain snow can be had anywhere, a jump cannot. So it adds nothing to the multiplier, and the clock runs on through it: it is wound up
 // again only as far as the hop has air, not at all with `from` seconds and up to `keep` with `to`. Else one hop between two jumps, or two walls of a
@@ -218,10 +219,12 @@ export class Tricks {
   // Bears, see bears.js: one that came after you and gave up, and one you jumped clean over.
   fled() { return this.brave('Outran a bear', 'It gave up first', BEAR.fled); }
   leapt(cub) { return this.brave(cub ? 'Cub hop' : 'Bear hop', cub ? 'Over the little one' : 'Clean over the top of it', cub ? BEAR.cub : BEAR.leapt); }
-  brave(name, detail, points) {
+  // The avalanche that was all but upon them, and that many metres away at the closest, see avalanche.js.
+  outran(gap) { return this.brave('Outran the avalanche', `It was ${Math.max(1, Math.round(gap))} m behind you`, OUTRAN, 'slide'); }
+  brave(name, detail, points, kind = 'bear') {
     const fresh = this.fresh(name), pts = Math.round(points * fresh / 10) * 10;
     this.fill(0.25); this.score(name, pts, fresh < 1 ? 0.5 : 1);
-    this.bus.emit('trick', { name, points: pts, detail, air: 0, flips: 0, half: 0, grab: null, isSwitch: this.R.isSwitch, kind: 'bear' });
+    this.bus.emit('trick', { name, points: pts, detail, air: 0, flips: 0, half: 0, grab: null, isSwitch: this.R.isSwitch, kind });
     return pts;
   }
 

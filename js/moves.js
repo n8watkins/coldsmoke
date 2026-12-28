@@ -211,6 +211,12 @@ const TILES = {
   land: () => slope(48, 62) + arrow(bow([7, 10], [28, 14], [33, 38]), 3) + rider(mix(POSE.ride, POSE.air, 0.5), { x: 61, y: 52, size: 31, tilt: -8 * DEG }),
   switch: () => slope(44, 58) + rider(POSE.ride, { x: 44, y: 51, size: 31, tilt: -8 * DEG, spin: Math.PI, gaze: -1 }) + arrow([[72, 34], [80, 35.2]], 3.4),
   grind: () => slope(52, 60) + stroke(INK, 2.4, 'M22 46v12M74 50v12') + stroke(STEEL, 4.4, 'M8 45 90 51') + stroke('#fff', 1.2, 'M8 43.6 90 49.6') + rider(mix(POSE.ride, POSE.crouch, 0.3), { x: 50, y: 45, size: 31, spin: 74 * DEG, tilt: -4 * DEG }),
+  // What there is to know about an avalanche: it comes from above, tricks fill the stake, and nobody ought to fall.
+  loose: () => fill(SKY, 'M0 0h96v64H0z') + fill(FAR, 'M30 30 48 12l14 14 14-12 24 22v30H30z') + fill(SNOW, 'M-2 3 98 59V66H-2z') + fill(SHADE, 'M-2 3 20 15.3 17 23-2 14z') + stroke(INK, 2, 'M20 15.3 16.5 23.5')
+    + [[29, 24, 8], [40, 27, 10], [51, 36, 9], [26, 32, 9]].map(([x, y, r]) => `<circle cx="${x}" cy="${y}" r="${r}" fill="${SHADE}"/>`).join('') + [[31, 29, 8], [42, 33, 9.5], [52, 42, 7.5], [36, 39, 9], [46, 45, 8]].map(([x, y, r]) => `<circle cx="${x}" cy="${y}" r="${r}" fill="#fff"/>`).join('')
+    + rider(mix(POSE.tuck, POSE.crouch, 0.4), { x: 77, y: 45, size: 23, tilt: -29 * DEG }),
+  earn: () => open + rider(mix(POSE.ball, POSE.air, 0.25), { x: 37, y: 49, size: 26, flip: 158 * DEG }) + swirl(37, 33, 26, 24, -0.7, 0.95) + fill(INK, 'M77 7h12v50H77z') + fill(YELLOW, 'M79 24h8v31h-8z') + stroke(INK, 1.6, 'M78 45h10M78 34.5h10'),
+  fall: () => slope(44, 58) + [[17, 44, 6], [28, 49, 8], [66, 52, 8], [77, 55, 5]].map(([x, y, r]) => `<circle cx="${x}" cy="${y}" r="${r}" fill="#fff"/>`).join('') + rider(mix(POSE.ball, POSE.wide, 0.5), { x: 47, y: 44, size: 30, flip: -118 * DEG }) + stroke('#fff', 3, 'M20 32l-6-6M31 26l-3-9M72 38l8-5'),
   gates: () => away + pole(17, 54, 40, 1, RED) + rider(mix(POSE.ride, POSE.crouch, 0.3), { x: 50, y: 52, size: 27, lean: 0.2, look: BEHIND }) + pole(82, 54, 40, -1, RED),
   near: () => away + rider(mix(POSE.ride, POSE.crouch, 0.3), { x: 34, y: 53, size: 28, lean: -0.3, look: BEHIND }) + tree(74, 60, 58),
   combo: () => fill(SPRUCE, 'M0 0h96v64H0z') + fill(YELLOW, 'M10 10h48v11H10z') + fill(FAR, 'M10 24h36v7H10zM10 34h42v7H10z') + fill('#1c5644', 'M10 50h76v5H10z') + fill(YELLOW, 'M10 50h48v5H10z')

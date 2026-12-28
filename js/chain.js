@@ -139,17 +139,19 @@ export const TASTES = [
   { id: 'jumps', name: 'Jumps', legs: ['park', 'meadow', 'finals'] },
   { id: 'steep', name: 'Steep', legs: ['summit', 'needle', 'whole'] },
 ];
+// With an avalanche behind you: it breaks loose where it is steep and open, and only then does the forest come.
+const CHASE = { id: 'chase', legs: ['summit', 'meadow', 'growth', 'park', 'whole', 'timber', 'finals', 'needle'], first: ['summit', 'whole'] };
 const HARD = ['needle', 'finals'];               // not to begin with
 const DAY = ['bluebird', 'bluebird', 'aurora', 'dawn']; // time goes by while you are in a cloud
 const DECK = { dawn: 640, bluebird: 430, aurora: 520 }; // where the cloud sea lies, as in atmosphere.js
 
 // The kinds of country in the order of a run: all of them once before any comes again, and never one twice in a row.
-function kindOf(run, n, legs) {
+function kindOf(run, n, { legs, first }) {
   let last = null, bag = [];
   for (let i = 0, round = 0; i <= n; i++) {
     if (!bag.length) {
       const r = rng(run * 613 + round * 29 + 5); bag = legs.map((k) => [r(), k]).sort((a, b) => a[0] - b[0]).map((q) => q[1]);
-      if (!round) while (HARD.includes(bag[0]) && legs.some((k) => !HARD.includes(k))) bag.push(bag.shift());
+      if (!round) while (first ? !first.includes(bag[0]) : HARD.includes(bag[0]) && legs.some((k) => !HARD.includes(k))) bag.push(bag.shift());
       if (bag.length > 1 && bag[0] === last) bag.push(bag.shift());
       round++;
     }
@@ -160,7 +162,7 @@ function kindOf(run, n, legs) {
 
 // Leg n of a run, as a level (levels.js) that planCourse() can lay out.
 export function legOf(run, n, { taste = 'mix', light = 'bluebird' } = {}) {
-  const { legs } = TASTES.find((t) => t.id === taste) || TASTES[0], kind = kindOf(run, n, legs), r = rng(run * 8191 + n * 131 + 17), leg = LEGS[kind];
+  const kind = kindOf(run, n, [...TASTES, CHASE].find((t) => t.id === taste) || TASTES[0]), r = rng(run * 8191 + n * 131 + 17), leg = LEGS[kind];
   const sky = DAY[(Math.max(0, DAY.indexOf(light)) + n) % DAY.length], seed = 1 + r.int(0, 99998), { gate } = leg;
   const top = n ? ['out', { part: 'link', ...leg.link }] : gate ? [gate] : ['meadow', { part: 'link', ...leg.link }];
   return { id: 'endless', leg: n, kind, seed, light: sky, company: 2, bears: leg.bears || 0, help: leg.help ?? 1, goals: [], course: [...top, ...leg.course(r), { part: 'into', base: DECK[sky] - 10 }] };

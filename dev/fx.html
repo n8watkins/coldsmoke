@@ -111,7 +111,7 @@ try {
   const { view, world, plan, mine: fx } = st, night = view.cond.night, P = fx.particles;
   let tb = performance.now(); P.bake(view.tex); fx.trails.bake(view.tex); gl.finish(); const bake = performance.now() - tb;
   for (const m of [fx.forest, fx.props]) if (m) { await m.bake(view.tex); m.setWorld(world); view.solids.push(m); view.casters.push(m); }
-  if (fx.rider) await fx.rider.build(() => {}); view.solids.push(fx.rider || fx.dummy); view.casters.push(fx.rider || fx.dummy); view.clouds.push(P); view.solids.push(P.chunks); view.casters.push(P.chunks);
+  if (fx.rider) await fx.rider.build(() => {}); view.solids.push(fx.rider || fx.dummy); view.casters.push(fx.rider || fx.dummy); view.clouds.push(P.floor, P); view.solids.push(P.chunks); view.casters.push(P.chunks);
   let ride = null; const stats = [];
   // One picture: start a new ride if there is one to make, run it to t, look at it.
   const go = (make, t, cam = null) => ({ keepRider: true, make, before(v) {

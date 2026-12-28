@@ -3,6 +3,7 @@
 //   node tools/flow.mjs ride            choose a level, read the briefing, drop in, steer, jump, pause, finish, go on to the next one, leave
 //   node tools/flow.mjs menus           every briefing, Free Ride's mountains and lights, phone sizes, the wardrobe
 //   node tools/flow.mjs endless         the run without a finish: from one mountain to the next, a pause, the end of it, once more, and what is remembered
+//   node tools/flow.mjs avalanche       the run with one behind you: its sign, the look back, a pause, a crossing, how it ends either way, and what is remembered
 //   node tools/flow.mjs lessons [touch] a beginner who does what the boards of First Tracks say, and nothing else
 //   node tools/flow.mjs levels [id..]   a bot rides every level to the end, with the screen watched all the way
 //   node tools/flow.mjs gear            board or skis: from the title, in the middle of a run, and after coming back another day
@@ -10,7 +11,7 @@
 //   node tools/flow.mjs card            quality change, lost graphics card
 import { createRequire } from 'node:module';
 import { serve } from './serve.mjs';
-import { LEVELS, ENDLESS } from '../js/levels.js';
+import { AVALANCHE, LEVELS, ENDLESS } from '../js/levels.js';
 import { MOVES, describeGoal } from '../js/goals.js';
 const { chromium } = createRequire(import.meta.url)('playwright');
 
@@ -116,15 +117,65 @@ if (part === 'ride') {
     const shapes = await sizes(['Outfits', 'Extras', 'Surprise me', 'Done']); await click('Head'); await cell('head', 3); must((await G((g) => g.rider.wear.head)) === 'ears', 'nothing to see of what is tried on'); must((await look()).head === was.head, 'kept something that has yet to be won');
     await click('Jacket'); await cell('main', 13); const now = await look(); must(now.main !== was.main, 'no other colour'); await back('brief'); must((await G((g) => g.rider.wear.head)) === was.head, 'still wearing what was only tried on'); must((await look()).main === now.main, 'forgot the colour'); await back('title'); return shapes;
   });
-} else if (part === 'endless') {
+} else if (part === 'endless' || part === 'avalanche') {
   const stands = (ms = 90000) => until((g) => g.state === 'brief' && g.ready && !g.busy, ms), hill = () => G((g) => [g.seed, g.level.kind, g.level.taste, g.endless.first() === g.level]);
   // The next mountain all at once, and then down to the cloud and through it, with nobody at the keys.
   const onwards = async () => {
     await page.evaluate(async () => { const e = window.__g.endless; while (!e.next && e.on) { e.slices.run(40); await new Promise((ok) => setTimeout(ok)); } });
-    const n = await G((g) => { g.ride.respawn(g.world.plan.marks.finish - 60); return g.endless.n; });
+    const n = await G((g) => { const e = g.endless, { way } = e; g.ride.respawn(g.world.plan.marks.finish - 60); e.way = way; return e.n; }); // with an avalanche about, being set down further on does not count: here it is to
     for (let i = 0; (await G((g) => g.endless.n)) === n; i++) { must(i < 12, 'the next mountain never came'); must((await run(60)).state === 'run', 'the run ended'); }
     await G((g) => { g.held = false; g.last = performance.now(); });
   };
+  if (part === 'avalanche') {
+    const behind = () => page.locator('.behind').innerText().then((s) => s.replace(/\s+/g, ' ').trim()), wall = (gap) => G((g, m) => { const S = g.R.slide; S.d = g.R.d - m; S.gap = m; }, gap), still = () => G((g) => { g.held = false; g.last = performance.now(); });
+    // Down the hill without drawing much of it, until this is so.
+    const till = async (fn, why, most = 40) => { for (let i = 0; !await G(fn); i++) { must(i < most, why); must((await run(30)).state === 'run' || await G(fn), `${why}: the run ended`); } };
+    await check('the arrow keys reach it on the title', async () => {
+      await page.waitForTimeout(720); await page.locator('.cs button:visible', { hasText: ENDLESS.name }).first().focus(); await page.keyboard.press('ArrowRight'); const on = await page.evaluate(() => document.activeElement?.value); must(on === AVALANCHE.id, `the ring is on ${on}`);
+      const seen = await sizes([ENDLESS.name, AVALANCHE.name]); await page.setViewportSize({ width: 960, height: 540 }); return seen;
+    });
+    await check('its briefing says what to know, and asks for no kind of country', async () => { await choose(AVALANCHE); const said = await read(); for (const s of ['It comes from above', 'Tricks fill your boost', 'Boost gets you away', '20 to 50 m', 'to look back', 'First light']) must(said.includes(s), `it does not say "${s}"`); must(!/Jumps\n|Farthest/.test(said), 'tastes, or a record already'); return picture(); });
+    await check('another light, and another mountain', async () => { await page.locator('.cs :visible', { hasText: 'Bluebird' }).last().click(); await until((g) => g.level.light === 'bluebird'); await stands(); const [was] = await hill(); await click('New mountain'); await page.waitForFunction((s) => window.__g.seed !== s, was); await stands(); });
+    await check('on a phone, upright and on its side', async () => { const s = await sizes(['Drop in', 'All levels', 'New mountain', 'Settings']); await page.setViewportSize({ width: 960, height: 540 }); return s; });
+    await check('it breaks loose once they are under way, and a sign says how far behind it is', async () => {
+      await dropIn(); must(!await page.locator('.behind').isVisible(), 'a sign with nothing behind them'); await till((g) => g.R.slide.on && g.R.slide.t > 0.5, 'it never broke loose'); must(/Avalanche!/.test(await read()), 'nothing says so'); must(await page.locator('.behind').isVisible(), 'no sign');
+      const said = await behind(), gap = await G((g) => g.R.slide.gap); must(Math.abs(parseInt(said) - gap) < 8 && /m behind/.test(said), `${said}, and it is ${gap.toFixed(0)} m`); return said;
+    });
+    await check('yellow when it is close, red when it is very close', async () => { const seen = []; for (const [m, want] of [[70, 'far'], [32, 'near'], [14, 'dire']]) { await wall(m); await run(16); const is = await page.locator('.behind').getAttribute('data-near'); must(is === want, `${m} m: ${is}`); seen.push(await behind()); } await wall(70); return seen.join(', '); });
+    await check('holding F looks back', async () => { await still(); await page.keyboard.down('f'); await until((g) => g.input.out.back && g.chase.turned); await page.keyboard.up('f'); await until((g) => !g.input.out.back); });
+    await check('holding the sign does too, on glass', async () => {
+      const now = () => G((g) => g.input.out.back), size = page.viewportSize(); await wall(70); await G((g) => { g.input.device = 'touch'; g.input.onDevice(); }); const seen = [];
+      const finger = (type, x, y) => page.evaluate(([t, a, b]) => document.elementFromPoint(a, b).dispatchEvent(new PointerEvent(t, { pointerId: 7, pointerType: 'touch', clientX: a, clientY: b, bubbles: true, cancelable: true })), [type, x, y]);
+      for (const [width, height] of [[360, 640], [390, 844], [667, 375], [844, 390]]) {
+        await page.setViewportSize({ width, height }); await page.waitForTimeout(700);
+        for (const m of [30, 14]) { await wall(m); await run(16); await still(); await page.waitForTimeout(400); const s = await page.locator('.behind').boundingBox(); must(s.x > width * 0.68 && s.width < 100, `at ${m} m it stands in the way at ${width}x${height}: from ${s.x.toFixed(0)}, ${s.width.toFixed(0)} wide`); }
+        await wall(70); await run(16); await still(); const b = await page.locator('.behind').boundingBox(); must(b && b.x >= 0 && b.x + b.width <= width && b.y >= 0 && b.y + b.height <= height, `not on the screen at ${width}x${height}`);
+        for (const p of await page.locator('.touch .pad:visible').all()) { const q = await p.boundingBox(); must(q.x > b.x + b.width || q.x + q.width < b.x || q.y > b.y + b.height || q.y + q.height < b.y, `a button lies across it at ${width}x${height}`); }
+        const x = b.x + b.width / 2, y = b.y + b.height / 2; await finger('pointerdown', x, y); await page.waitForTimeout(200); must(await now(), `nothing at ${width}x${height}`); await finger('pointerup', x, y); await page.waitForTimeout(200); must(!await now(), 'it stays'); seen.push(`${width}x${height}`);
+      }
+      await G((g) => { g.input.device = 'keyboard'; g.input.onDevice(); }); await page.setViewportSize(size); return seen.join(', ');
+    });
+    await check('on to the next mountain, with it still behind them', async () => { await wall(80); const was = await hill(); await onwards(); must((await hill())[0] !== was[0] && await G((g) => g.R.slide.on && !g.R.slide.took), 'it is gone, or has them'); await run(20); must(/Mountain 2/.test(await read()), 'nothing says where they are'); return behind(); });
+    await check('a pause says how far it was', async () => { await still(); await page.keyboard.press('Escape'); await until((g) => g.state === 'pause'); const said = await read(); must(/km, mountain 2/.test(said) && /look back/.test(said), said.slice(0, 300)); await click('Resume'); await until((g) => g.state === 'run'); });
+    await check('it has them: no sign, no board about a crash, and then how far it was', async () => {
+      await wall(0.05); await G((g) => { g.R.slide.d += 1; }); await till((g) => g.R.slide.took > 0.2, 'it never had them'); must(!await page.locator('.behind').isVisible(), 'the sign is still there'); const now = await page.locator('.earn .now > *').allInnerTexts(); must(!now.length, `a board about it: ${now}`);
+      for (let i = 0; await G((g) => g.state === 'run'); i++) { must(i < 30, 'no results'); await run(30); } await still(); await until((g) => g.state === 'results'); const said = await read(); for (const s of ['It got you', 'On mountain 2', 'Your first', 'Close calls', 'Closest', 'Ride again', 'New mountain', 'All levels']) must(said.includes(s), `it does not say "${s}": ${said.slice(0, 300)}`);
+      // On its side a phone shows one row of facts, and it has to be the one with the two numbers of this run.
+      const size = page.viewportSize(); for (const [width, height] of [[844, 390], [667, 375]]) {
+        await page.setViewportSize({ width, height }); await page.waitForTimeout(700); const [end, ...rows] = await page.evaluate(() => [document.querySelector('.tally'), ...[...document.querySelectorAll('.facts .board')].slice(0, 2)].map((e) => [e.getBoundingClientRect().bottom, e.innerText]));
+        for (const [at, text] of rows) must(/Close calls|Closest/.test(text) && at <= end[0] + 1, `${text} ends at ${at.toFixed(0)} of ${end[0].toFixed(0)}, ${width}x${height}`);
+      }
+      await page.setViewportSize(size); return picture();
+    });
+    await check('once more, and whoever stops by themselves is told so', async () => {
+      await click('Ride again'); await until((g) => g.state === 'run'); await till((g) => g.R.slide.on && g.endless.far > 250, 'not under way'); must(!await page.locator('.cs[data-taken]').count(), 'the signs are still gone'); await still(); await page.keyboard.press('Escape'); await until((g) => g.state === 'pause'); await click('End the run'); await until((g) => g.state === 'results');
+      const said = await read(); must(/Called it a day/.test(said) && /It never got you/.test(said) && /Your farthest: \d/.test(said), said.slice(0, 300));
+    });
+    await check('it is remembered the next day', async () => {
+      await page.reload(); await page.evaluate(async () => { const m = await import('/js/main.js'), k = await import('/js/gl.js'); window.__g = m.game; window.__gl = () => k.gl; m.game.fixedScale = 0.3; }); await until((g) => g.state === 'title' && !g.busy, 90000);
+      const said = await button(AVALANCHE.name).innerText(), other = await button(ENDLESS.name).innerText(); must(/Farthest: \d/.test(said) && !/Farthest/.test(other), `${said}; ${other}`); await choose(AVALANCHE); must(/Farthest/.test(await read()), 'the briefing does not know it'); return said.replace(/\s+/g, ' ');
+    });
+  } else {
   await check('the briefing says what it is, and what to ask for', async () => { await choose(ENDLESS); const said = await read(); for (const s of ['No goals and no clock', 'Everything', 'Trees', 'Jumps', 'Steep']) must(said.includes(s), `it does not say "${s}"`); return picture(); });
   await check('another kind of country is another mountain', async () => {
     // One run in six begins with the same kind of mountain either way: then ask for a new one first.
@@ -149,6 +200,7 @@ if (part === 'ride') {
     await until((g) => g.state === 'title' && !g.busy, 90000); must(/Farthest: \d/.test(await read()), 'forgotten'); await choose(ENDLESS); must(/Farthest/.test(await read()), 'the briefing does not know it'); const was = await hill(); must(was[2] === 'jumps', 'the kind of country is forgotten');
     await click('New mountain'); await page.waitForFunction((s) => window.__g.seed !== s, was[0]); await stands(); return `${was[1]}, then ${(await hill())[1]}`;
   });
+  }
 } else if (part === 'lessons') {
   await check('First Tracks, by somebody who only does what the boards say', async () => {
     await page.evaluate((touch) => {

@@ -256,7 +256,16 @@ kbd.thumb { padding-inline: .8em; border-radius: 9em; gap: .35em; }
 .trip .board { display: flex; align-items: baseline; justify-content: space-between; gap: calc(8 * var(--u)); padding: calc(10 * var(--u)) calc(16 * var(--u)) calc(7 * var(--u)); line-height: 1.22; font-size: max(12px, 15.5 * var(--u)); text-wrap: balance; }
 .trip b { font: 800 calc(22 * var(--u)) / 1.1 var(--display); font-stretch: 84%; }
 .brief[data-endless] .mates { display: none; }
-.sheet > .sand { flex: none; text-align: left; margin-top: calc(16 * var(--u)); }
+.sheet > .trips { flex: none; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: calc(4 * var(--u)); margin-top: calc(16 * var(--u)); }
+.trips .code svg { height: calc(28 * var(--u)); max-width: calc(44 * var(--u)); }
+/* What there is to know before the avalanche: four plates and a line. */
+.warn { display: grid; gap: calc(4 * var(--u)); margin-top: calc(9 * var(--u)); }
+.warn .tiles.four { margin-top: 0; }
+.warn .tile svg { height: auto; aspect-ratio: 96 / 60; flex: none; }
+.warn .tile span { flex: 1; white-space: normal; text-wrap: balance; }
+.warn .board { display: flex; align-items: center; gap: .45em; padding: calc(8 * var(--u)) calc(16 * var(--u)) calc(6 * var(--u)); font-size: max(12px, 15.5 * var(--u)); line-height: 1.22; }
+.warn .board > span { padding-top: .1em; }
+.warn kbd { margin-block: -.1em; }
 .wild { display: grid; gap: calc(4 * var(--u)); }
 .wild .name { flex: 1 1 auto; }
 .wild .tile svg { height: calc(44 * var(--u)); }
@@ -275,6 +284,11 @@ kbd.thumb { padding-inline: .8em; border-radius: 9em; gap: .35em; }
 .drop[data-wait]:hover { --face: var(--snow); }
 .drop:not([data-wait]) > i { display: none; }
 .brief .runmap { position: absolute; right: 0; bottom: var(--b); width: calc(100% - 546 * var(--u)); }
+
+/* On a phone the words stand beside the pictures. */
+.cs:is([data-form="tall"], [data-form="short"]) .warn .tiles.four { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.cs:is([data-form="tall"], [data-form="short"]) .warn .tile { flex-direction: row; align-items: center; }
+.cs:is([data-form="tall"], [data-form="short"]) .warn .four .tile svg { width: calc(62 * var(--u)); height: auto; min-height: calc(46 * var(--u)); align-self: stretch; aspect-ratio: auto; }
 
 /* The goals once more, for somebody in the middle of it or done with it: how each one stands. */
 .stand, .aims { display: grid; gap: calc(4 * var(--u)); }
@@ -368,6 +382,36 @@ kbd.thumb { padding-inline: .8em; border-radius: 9em; gap: .35em; }
 .place b { font: 800 calc(25 * var(--u)) / 1.1 var(--display); font-stretch: 84%; font-variant-numeric: tabular-nums; color: var(--snow); }
 .place i { position: absolute; inset: 0; will-change: transform; }
 .place i::before { content: ''; position: absolute; left: calc(-8 * var(--u)); top: calc(-8 * var(--u)); width: calc(16 * var(--u)); height: calc(16 * var(--u)); border-radius: 50%; background: var(--yellow); border: calc(3 * var(--u)) solid var(--ink); }
+
+/* White comes down the mountain. Its near side is cut off where the front is, what billows over the edges is not. */
+.eaten, .brink { position: absolute; inset: 0; will-change: transform; }
+.eaten { clip-path: inset(calc(-20 * var(--u)) 0 calc(-20 * var(--u)) calc(-20 * var(--u))); transform: translateX(-100%); visibility: hidden; }
+.eaten > div { position: absolute; inset: 0; transform: translateX(100%); will-change: transform; }
+.brink { visibility: hidden; }
+.hud:has(.behind[data-on]) :is(.eaten, .brink) { visibility: visible; }
+
+/* How far behind them the avalanche is: over the speed and beside the stake, the three numbers of somebody who runs away. */
+.behind { position: absolute; right: calc(22 * var(--u)); bottom: calc(66 * var(--u)); display: flex; align-items: stretch; padding: 0; visibility: hidden; transform-origin: 100% 100%; contain: layout style; transition: scale .25s cubic-bezier(.3, 1.6, .6, 1); }
+.behind[data-on] { visibility: visible; }
+.behind .code { display: grid; place-content: center; width: calc(46 * var(--u)); background: var(--snow); }
+.behind .code svg { height: calc(33 * var(--u)); width: auto; }
+.behind .far { display: flex; align-items: baseline; padding: 0 calc(16 * var(--u)) calc(3 * var(--u)) calc(8 * var(--u)); white-space: nowrap; }
+.behind .let { font-size: calc(43 * var(--u)); font-stretch: 78%; font-variant-numeric: tabular-nums; min-width: 1.36em; text-align: right; }
+.behind .far > span { margin-left: calc(7 * var(--u)); }
+.behind .peek { display: none; }
+.behind[data-near="near"] { background: var(--yellow); color: var(--ink); scale: 1.1; }
+.behind[data-near="dire"] { background: var(--red); color: #fff; scale: 1.24; }
+.behind[data-near="free"] { background: #1c8a48; color: #fff; scale: 1.1; }
+.behind[data-near="dire"] .far { animation: quake .28s linear infinite; }
+@keyframes quake { 0%, 100% { transform: translate(0, 0); } 20% { transform: translate(-1.5px, 1px) rotate(-.7deg); } 45% { transform: translate(1.5px, -1px) rotate(.6deg); } 70% { transform: translate(-1px, -1.5px) rotate(.4deg); } 85% { transform: translate(1px, 1.5px) rotate(-.5deg); } }
+@media (prefers-reduced-motion: reduce) { .behind { transition: none; } .behind .far { animation: none !important; } }
+.hud:has(.behind[data-on]) .ready { bottom: calc(146 * var(--u)); }
+/* Where the keys lie right above the speed it stands beside it. */
+.cs:not([data-touch], [data-form="tall"]) .hud:has(.hands[data-above]) .behind { right: calc(206 * var(--u)); bottom: 0; }
+.cs:not([data-touch]) .hud:has(.hands[data-above]) .ready { bottom: calc(104 * var(--u)); }
+/* It has them: nothing to read, nothing to press. */
+.hud, .touch { transition: opacity .35s; }
+.cs[data-taken] :is(.hud, .touch) { opacity: 0; }
 
 /* The goals of the level, under the mountain: what is reached goes quiet, the others say how far it is. */
 .tasks { position: absolute; right: 0; top: calc(100 * var(--u)); width: max-content; min-width: calc(200 * var(--u)); display: grid; gap: calc(3 * var(--u)); list-style: none; transform-origin: 100% 0; }
@@ -578,6 +622,30 @@ kbd.thumb { padding-inline: .8em; border-radius: 9em; gap: .35em; }
 .cs[data-touch] .near { top: 46%; }
 .cs[data-touch] .coach { bottom: calc(env(safe-area-inset-bottom, 0px) + 204px); }
 
+/* A thumb can hold the distance to look back at what it is the distance of. So it stands by the thumb that is not steering, in plain pixels like the pads. */
+.cs[data-touch] .behind { right: calc(env(safe-area-inset-right, 0px) + 112px - var(--r)); bottom: calc(env(safe-area-inset-bottom, 0px) + 146px - var(--b)); scale: 1; }
+.cs[data-form="tall"][data-touch] .behind { right: calc(env(safe-area-inset-right, 0px) + 12px - var(--r)); bottom: calc(env(safe-area-inset-bottom, 0px) + 280px - var(--b)); }
+/* It hangs at the height where the next gates and trees come up: no flag, the words under the number, and it says how close it is by its colour and never by its size. */
+.cs:is([data-touch], [data-form="tall"]) .behind .code { display: none; }
+.cs[data-touch] .hud .behind .far { flex-direction: column; justify-content: center; align-items: flex-start; padding: 5px 10px 6px; font-size: 13px; line-height: 1.1; }
+.cs[data-touch] .hud .behind .far > span { margin: 0; }
+.cs[data-touch] .behind .let { font-size: 30px; line-height: 1; min-width: 0; padding-right: 23px; text-align: left; }
+.cs[data-touch] .behind .peek { display: block; position: absolute; right: 7px; top: 8px; width: 18px; height: 18px; fill: currentColor; opacity: .85; }
+.cs[data-form="tall"]:not([data-touch]) .hud .behind .far { padding-left: 9px; }
+.cs[data-form="tall"][data-touch] .hud:has(.behind[data-on]) .coach { top: min(46%, 100% - 402px); } /* hints and near misses above it */
+.cs[data-form="tall"][data-touch] .hud:has(.behind[data-on]) .near.east { top: calc(100% - 352px - 80 * var(--u)); }
+/* On a small phone the name of a long trick comes down to where the distance and the near misses are: then the name and how it was landed have to do. */
+@media (max-height: 760px) {
+  .cs[data-form="tall"][data-touch] .hud:has(.behind[data-on]) :is(.callout.trick .big + .big ~ .line:not(.yellow, .snow), .now:not(:empty) + .past) { display: none; }
+  .cs[data-form="tall"][data-touch] .hud:has(.behind[data-on]):has(.now:not(:empty)) .near.east, .cs[data-form="tall"][data-touch] .hud:has(.behind[data-on]):has(.cheer) .near { visibility: hidden; }
+  .cs[data-form="tall"][data-touch] .hud:has(.behind[data-on]) .cheers { justify-items: start; } /* what was won ends beside the distance */
+}
+.cs[data-form="tall"]:not([data-touch]) .behind[data-near="near"] { scale: 1.06; } .cs[data-form="tall"]:not([data-touch]) .behind[data-near="dire"] { scale: 1.14; }
+/* In a narrow window the keys take up all the bottom there is, and what was landed the top: it hangs over the one and under the other. */
+.cs[data-form="tall"]:not([data-touch]) .hud .behind { right: 0; bottom: calc(190 * var(--u)); }
+.cs[data-form="tall"]:not([data-touch]) .hud:has(.behind[data-on]) .near { top: calc(66% - 84 * var(--u)); }
+.behind[data-held] { outline: 4px solid var(--snow); }
+
 /* ---- Results ----------------------------------------------------------------------------------- */
 
 .results { position: absolute; inset: 0; isolation: isolate; padding: var(--t) calc(var(--r) + 24 * var(--u)) var(--b) calc(var(--l) + 24 * var(--u)); display: grid; justify-content: space-between; column-gap: calc(24 * var(--u));
@@ -688,6 +756,7 @@ kbd.thumb { padding-inline: .8em; border-radius: 9em; gap: .35em; }
 .cs[data-form="tall"] .brief > .runmap { position: relative; right: auto; bottom: auto; order: 1; }
 .cs[data-form="tall"] .brief > .wild { order: 2; }
 .cs[data-form="tall"] .brief > :is(.goals, .tiles, .trip) { order: 3; margin-block: 0; }
+.cs[data-form="tall"] .brief > .warn { order: 1; margin-block: 0; }
 .cs[data-form="tall"] .brief > .drop { order: 4; margin: calc(4 * var(--u)) 0; }
 .cs[data-form="tall"] .brief > .more { order: 5; }
 .cs[data-form="tall"] .halted > * { width: auto; }
@@ -836,6 +905,7 @@ kbd.thumb { padding-inline: .8em; border-radius: 9em; gap: .35em; }
 .cs[data-form="short"] .sheet.brief > .runmap { width: calc(100% - 510 * var(--u)); }
 .cs[data-form="short"] .four .tile svg { height: calc(12 * var(--u)); }
 .cs[data-form="short"] .brief > .tiles.four { margin-top: calc(4 * var(--u)); }
+.cs[data-form="short"] .brief > .warn { position: absolute; right: 0; top: 0; width: calc(100% - 510 * var(--u)); margin: 0; } /* over the map */
 .cs[data-form="short"] .brief > .trip { margin-block: calc(3 * var(--u)) calc(5 * var(--u)); }
 .cs[data-form="short"] .trip .board { padding-block: calc(6 * var(--u)) calc(4 * var(--u)); }
 .cs[data-form="short"] .goals { gap: calc(3 * var(--u)); margin-block: calc(3 * var(--u)); }
@@ -868,9 +938,18 @@ kbd.thumb { padding-inline: .8em; border-radius: 9em; gap: .35em; }
 .cs[data-form="short"] .callout .line { font-size: calc(17 * var(--u)); padding-block: calc(7 * var(--u)) calc(5 * var(--u)); }
 .cs[data-form="short"] .now:not(:empty) + .past { display: none; }
 .cs[data-form="short"] .photo img, .cs[data-form="short"] .photo canvas { aspect-ratio: 21 / 9; }
+/* After an avalanche the first row of facts is what it was about, and there is one fact more: a lower picture has both in sight. */
+.cs:is([data-form="tall"], [data-form="pane"]) .tally[data-chased] .photo :is(img, canvas) { aspect-ratio: 21 / 9; }
+.cs[data-form="pane"] .tally[data-chased] .facts .board { flex-basis: 30%; }
+.cs[data-form="short"] .tally[data-chased] .photo :is(img, canvas) { aspect-ratio: 3; }
+@media (max-height: 760px) {
+  .cs[data-form="tall"] .tally[data-chased] .photo :is(img, canvas) { aspect-ratio: 3; }
+  .cs[data-form="tall"] .results:has(.prize:not([hidden])) .tally[data-chased] .best { display: none; } /* something won takes the room of one board, and the trick is in the list below too */
+}
 /* Thumbs have both corners, so what the rider just missed is called out right beside them. */
 .cs[data-form="short"][data-touch] .near.west { top: 68%; left: auto; right: calc(50% + 80 * var(--u)); }
 .cs[data-form="short"][data-touch] .near.east { top: 52%; right: auto; left: calc(50% + 80 * var(--u)); }
+.cs[data-form="short"][data-touch] .hud:has(.behind[data-on]) .near.east { top: 34%; } /* the distance stands where it would */
 .cs[data-form="short"][data-touch] .near b { display: none; }
 .cs[data-form="short"][data-touch] .coach { bottom: 0; }
 .cs[data-form="short"][data-touch] .hud:has(.hands[data-show="aloft"]) .coach { bottom: calc(max(52px, 60 * var(--u)) + 6px); left: 168px; right: 212px; } /* the light has that place, the stick and Grab stand on either side */

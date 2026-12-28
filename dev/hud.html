@@ -23,7 +23,9 @@ import { PRIZES, prizeOf, readLook } from '../js/looks.js';
 import { TABS } from '../js/wardrobe.js';
 import { Bus } from '../js/bus.js';
 import { planCourse } from '../js/course.js';
-import { LEVELS, levelOf } from '../js/levels.js';
+import { LEVELS, TRIPS, levelOf } from '../js/levels.js';
+import { legOf } from '../js/chain.js';
+import { noSlide } from '../js/avalanche.js';
 import { describeGoal, medalFor } from '../js/goals.js';
 import { Noise } from '../js/noise.js';
 import { rng, smooth, sat, lerp } from '../js/math.js';
@@ -90,7 +92,9 @@ function paint() {
 }
 
 // ---- Made-up data -------------------------------------------------------------------------------
-const level = levelOf(q.get('level') || 'old-growth'), plan = planCourse(level.seed || seed, level), bus = new Bus(), log = [];
+// The runs without a finish: &level=endless or &level=avalanche, &far=12340 the farthest so far (0: never been there), &gap=14 how close the avalanche is.
+const asked = levelOf(q.get('level') || 'old-growth'), chase = !!asked.chase, leg = TRIPS.includes(asked) && { ...asked, ...legOf(seed, 0, { taste: chase ? 'chase' : 'mix', light: cond }), id: asked.id }, far = +(q.get('far') ?? 12340);
+const level = leg || asked, plan = planCourse(level.seed || seed, level), bus = new Bus(), log = [];
 if (q.has('device')) { // pretend: what the media query and the last event would have said
   const d = q.get('device');
   Object.defineProperty(Input.prototype, 'device', { get: () => d, set() {} });
@@ -116,21 +120,24 @@ const cards = LEVELS.map(({ id, n, name, grade, about, light, goals }, i) => {
   const done = goals.map((_, k) => ticks[i]?.[k] === '1'), many = done.filter(Boolean).length;
   return { id, n, name, grade, about, light, goals: goals.map((g, k) => ({ ...describeGoal(g), done: done[k] })), medal: medalFor(many), best: many * 9150 + (many && 3400) };
 });
+const trips = Object.fromEntries(TRIPS.map((l) => [l.id, { ...l, goals: [], medal: null, best: far && 61250, far, leg: leg || l }]));
 // More levels than there are, to see how the list copes: &many=10
 for (let i = cards.length; i < +(q.get('many') || 0); i++) cards.splice(-1, 0, { ...cards[2 + i % 4], id: `extra${i}`, name: ['Pipe Dream', 'Park Avenue', 'Lost Property'][i % 3] });
 cards.forEach((c, i) => { c.n = i + 1; });
 const conditions = [{ id: 'dawn', name: 'First light' }, { id: 'bluebird', name: 'Bluebird' }, { id: 'aurora', name: 'Northern lights' }];
-const title = { levels: cards, level: (cards.find((c) => c.medal !== 'gold') || cards.at(-1)).id, settings: { quality: 'auto', music: 0.6, effects: 0.85, muted: false } };
-const brief = (id = level.id, more = {}) => { const card = cards.find((c) => c.id === id); return { level: card, goals: card.goals, plan: null, conditions, condition: card.light || cond, mountain: q.get('name') || mountainName(levelOf(id).seed || seed), seed: levelOf(id).seed || seed, best: card.best, ...more }; };
+const title = { levels: cards, level: (cards.find((c) => c.medal !== 'gold') || cards.at(-1)).id, settings: { quality: 'auto', music: 0.6, effects: 0.85, muted: false }, ...trips };
+const brief = (id = level.id, more = {}) => { const card = trips[id] || cards.find((c) => c.id === id); return { level: card, goals: card.goals, plan: null, conditions, condition: card.light || cond, mountain: q.get('name') || mountainName(levelOf(id).seed || seed), seed: levelOf(id).seed || seed, best: card.best, ...more }; };
 const marks = (off = 4) => { const parts = [['Height', 25, 21], ['Difficulty', 25, 19], ['Variety', 20, 16], ['Landings', 15, 12], ['Flow', 15, 13]].map(([name, of, got]) => ({ name, of, got })); return { parts, off, total: parts.reduce((s, p) => s + p.got, 0) - off }; };
 const results = {
   ...(level.judged && { marks: marks(), over: plan.superpipe ? 12.7 : 0 }),
   score: +(q.get('score') || 28450), time: 151.4, topSpeed: 31.2, bigAir: 2.84, bigHeight: 14.2, medal: q.get('medal') ?? 'silver', nears: 17, crashes: 1, bestTrick: { name: q.get('trick') || 'Backside rodeo 720 nose-boned indy', points: 3260 },
+  ...(leg && { far: +(q.get('way') || 5230), mountains: +(q.get('n') || 3) }), ...(chase && { chased: true, caught: !q.has('left'), calls: +(q.get('calls') ?? 4), close: 6.2 }),
   tricks: [...TRICKS, ...TRICKS.slice(0, 4), ['Tail grab', '', 210], ['Straight air', '', 160], ['Frontside 180', '', 180], ['Switch backside 360 mute', '', 1030], ['Tamedog', '', 900]].map(([name, , points]) => ({ name, points })),
 };
 // How the goals went: &got= one of new, before, open, lost for each, such as new,before,open. The next level is the one after.
 const outcome = (got = (q.get('got') || 'new,before,open').split(',')) => { const i = LEVELS.findIndex((l) => l.id === level.id), up = q.has('last') ? null : LEVELS.slice(0, -1)[i + 1];
-  const goals = tasks.map((g, k) => ({ ...g, done: /new|before/.test(got[k]), fresh: got[k] === 'new', lost: got[k] === 'lost' })); return { goals, medal: medalFor(goals.filter((g) => g.done).length), level: cards[i], next: up ? { id: up.id, name: up.name } : null }; };
+  const goals = tasks.map((g, k) => ({ ...g, done: /new|before/.test(got[k]), fresh: got[k] === 'new', lost: got[k] === 'lost' })); if (leg) return { goals: [], level: card, far, farther: q.has('new') || !far, air: { bigAir: q.has('left') ? results.bigAir : 0 } };
+  return { goals, medal: medalFor(goals.filter((g) => g.done).length), level: cards[i], next: up ? { id: up.id, name: up.name } : null }; };
 const snapshot = () => { const c = document.createElement('canvas'); c.width = 640; c.height = 360; c.getContext('2d').drawImage(scene, scene.width * 0.2, scene.height * 0.2, scene.width * 0.6, scene.width * 0.6 * 9 / 16, 0, 0, 640, 360); return c; };
 
 // Screenshots should show the real typeface, so states are only set up once it is here (or has clearly failed).
@@ -144,10 +151,12 @@ const run = (s) => { for (let t = 0; t < s; t += 1 / 60) ui.update(R, 1 / 60); }
 const settle = () => { for (const a of document.getAnimations()) try { a.finish(); } catch { a.cancel(); } };
 const trick = (i, extra) => { const [name, detail, points] = TRICKS[i]; R.combo.points += points; R.combo.mult++; R.combo.timer = 1; R.combo.names.push(name); bus.emit('combo', R.combo); bus.emit('trick', { name, detail, points, air: 1.4, ...extra }); };
 // How far along the goals are in the middle of the ride.
-const tasks = cards.find((c) => c.id === level.id).goals.map((g) => ({ ...g, at: g.unit === 's' ? 22 : Math.floor(g.of * 0.44 / (g.unit === 'km/h' ? 5 : 1)) * (g.unit === 'km/h' ? 5 : 1), fresh: false, lost: false }));
-const drop = (goals = tasks) => ui.ride(plan, { level: cards.find((c) => c.id === level.id), goals });
+const card = trips[level.id] || cards.find((c) => c.id === level.id), tasks = card.goals.map((g) => ({ ...g, at: g.unit === 's' ? 22 : Math.floor(g.of * 0.44 / (g.unit === 'km/h' ? 5 : 1)) * (g.unit === 'km/h' ? 5 : 1), fresh: false, lost: false }));
+const drop = (goals = tasks) => ui.ride(plan, { level: card, goals, trip: leg && { far: +(q.get('way') || 5230), n: 3 } });
+// The avalanche is there as soon as the run has one.
+if (chase) { R.slide = { ...noSlide(), on: 1, gap: +(q.get('gap') || 62), d: 0 }; R.slide.d = R.d - R.slide.gap; }
 const STATES = {
-  idle() {},
+  idle() {}, slab() { bus.emit('slab', { gap: 57 }); }, outran() { bus.emit('outran', { gap: 6 }); bus.emit('trick', { name: 'Outran the avalanche', detail: 'It was 6 m behind you', points: 1200 }); run(0.3); }, buried() { STATES.chain(); bus.emit('crash', { what: 'slide' }); bus.emit('buried', { far: 4200 }); run(0.3); },
   trick() { trick(6); },
   short() { trick(2); bus.emit('land', { quality: 'clean', air: 1.5, height: 5 }); },
   long() { bus.emit('land', { quality: 'perfect', air: 2.84, height: 14.2 }); trick(4); R.combo.timer = 0.8; },
@@ -244,7 +253,7 @@ try {
     if (screen === 'moves') { ui._moves(q.get('id')); ui.book.stop(); ui.book.play(+(q.get('t') || ui.book.act.best)); } // stands still at &t= seconds, or runs with &live
     if (screen === 'moves' && q.has('live')) ui.book.open(q.get('id'));
     if (screen === 'pause') { ui.title(title); drop(); ui.pause(true); }
-    if (screen === 'results') { ui.title(title); ui.results(results, { best: +(q.get('best') || 41200), isNew: q.has('new'), photo: q.has('nophoto') ? null : snapshot(), won: PRIZES.slice(0, +(q.get('prizes') || 0)), ...outcome() }); }
+    if (screen === 'results') { ui.title(title); if (leg) ui.mountain = mountainName(seed); ui.results(results, { best: +(q.get('best') || 41200), isNew: q.has('new'), photo: q.has('nophoto') ? null : snapshot(), won: PRIZES.slice(0, +(q.get('prizes') || 0)), ...outcome() }); }
     if (screen === 'error') {
       if (q.has('long')) ui.error('This device could not run the game with these graphics. Reload to try again with lighter ones.', 'Shader "forest" failed\nVS ' + "ERROR: 0:214: 'instanceMatrixOfTheSecondBranchLevel' : undeclared identifier\n".repeat(20));
       else ui.error('This game needs WebGL 2, and this browser did not offer it. A current Chrome, Edge, Firefox or Safari will do, with hardware acceleration on.');

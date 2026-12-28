@@ -3,6 +3,7 @@
 import { joyOf } from './party.js';
 import { clamp, sat, lerp, smooth, damp, wrapPi, qrot, rng, DEG, TAU } from './math.js';
 import { PipeCam } from './pipecam.js';
+import { BackCam, reach, seated } from './backcam.js';
 
 const MODES = [
   { id: 'chase', back: 4.7, clear: 1.55, fov: 56, place: 0.40 },
@@ -27,14 +28,16 @@ const wob = (t, k) => Math.sin(t * 13.1 + k * 7.7) * 0.5 + Math.sin(t * 23.7 + k
 
 export class Chase {
   aspect = 1.78; mate = null; glance = 0; // the shape of the picture; whoever is close by and ought to be in it, { x, z }; how far to their side we look
+  turned = false; broke = false; real = null; // are they looking over their shoulder; because the slope has just broken up there; the seconds this picture took on their clock, when that is not the one of the ride
   constructor(bus) {
     this.P = [0, 0, 0]; this.mode = 0; this.t = 0; this.trauma = 0; this.cam = { pos: [0, 0, 0], dir: [0, 0, -1], up: [0, 1, 0], fov: 1, cut: true };
     bus.on('land', (e) => { this.trauma = Math.min(1, this.trauma + sat((e.impact - 2.5) / 13) * 0.8); this.dip = -sat(e.impact / 14) * 1.5; });
     bus.on('crash', (e) => { this.trauma = Math.min(1, 0.45 + e.impact / 40); });
+    bus.on('buried', () => { this.trauma = 1; });
     bus.on('pop', (e) => { this.dip = 0.35 * e.power; });
     bus.on('brush', () => { this.trauma = Math.min(1, this.trauma + 0.22); });
     bus.on('respawn', () => { this.fresh = true; });
-    this.fresh = true; this.pipe = new PipeCam(); this.dip = 0; this.sag = 0; this.sagV = 0; this.lift = this.low = this.fete = this.round = this.roundV = this.idle = this.way = this.shy = this.y = 0; this.back = MODES[0].back;
+    this.fresh = true; this.pipe = new PipeCam(); this.rear = new BackCam(); this.shake = [0, 0, 0]; this.ask = {}; this.dip = 0; this.sag = 0; this.sagV = 0; this.lift = this.low = this.near = this.fete = this.round = this.roundV = this.idle = this.way = this.shy = this.y = 0; this.back = MODES[0].back;
   }
   setWorld(world) { this.world = world; this.fresh = true; }
   // Rider and lens are x, y, z metres from where they were, on another mountain perhaps, and nobody is to see it: chain.js.
@@ -45,7 +48,8 @@ export class Chase {
   update(R, dt) {
     const { cam, world } = this, M = MODES[this.mode], cut = this.fresh, P = follow(this, R, dt, cut);
     this.t += dt;
-    const flying = R.mode === 'air', down = R.mode === 'crash', v = R.speed;
+    if (seated(R)) { this.fresh = false; const s = this.shake; s[0] = 0.004 * wob(this.t * 0.11, 1) * !this.calm; s[1] = 0.004 * wob(this.t * 0.09, 2) * !this.calm; s[2] = 0; return this.rear.sitting(cam, R, world, this.asked(0, dt), cut); }
+    const flying = R.mode === 'air', down = R.mode === 'crash', v = R.speed, { slide: S } = R, taken = S?.took > 0; // an avalanche has them: stay with them in there
 
     // Follow where the rider is going, not where the board points, so spins read as spins.
     const vh = Math.hypot(R.vel[0], R.vel[2]);
@@ -66,7 +70,7 @@ export class Chase {
     // Pull back as speed builds, further in the air so the whole trick stays in frame.
     const grindy = R.mode === 'grind' ? 1 : 0;
     const fete = this.fete = cut ? 0 : damp(this.fete, R.mode === 'finish' && R.yay >= 0 && R.speed < 3 && !this.calm ? 1 : 0, 1.8, dt); // they are the picture now
-    const wantBack = M.back - (this.floor ? 1.9 : 1.1) * fete - this.low * (0.2 + 0.9 * sat(Math.abs(this.round))) + 1.0 * smooth(8, 34, v) + (flying ? 0.5 + 1.1 * sat(R.height / 14) : 0) + (R.boosting ? 0.6 : 0) + (down ? 1.6 : 0);
+    const wantBack = M.back - (this.floor ? 1.9 : 1.1) * fete - this.low * (0.2 + 0.9 * sat(Math.abs(this.round))) + 1.0 * smooth(8, 34, v) + (flying ? 0.5 + 1.1 * sat(R.height / 14) : 0) + (R.boosting ? 0.6 : 0) + (taken ? -0.9 : down ? 1.6 : 0);
     this.back = cut ? wantBack : damp(this.back, wantBack, flying ? 1.7 : 3, dt);
     this.side = cut ? 0 : damp(this.side, grindy * 1.35, 2.5, dt);
 
@@ -131,14 +135,22 @@ export class Chase {
     const roll = -R.edge * 0.055 * sat(v / 18) * (flying ? 0.3 : 1);
     this.roll = cut ? 0 : damp(this.roll, roll, 4, dt);
     this.trauma = Math.max(0, this.trauma - dt * 1.7);
-    const s = this.calm ? 0 : this.trauma * this.trauma, buzz = this.calm ? 0 : (flying ? 0.15 : 1) * smooth(16, 40, v) * 0.0019, k = s * 0.045 + buzz, r = s * 0.05;
+    if (taken) this.trauma = Math.max(this.trauma, 0.8 * smooth(1.4, 0.2, S.took));
+    this.near = cut ? 0 : damp(this.near, S?.on && !taken ? smooth(46, 8, S.gap) * S.big : 0, 1.6, dt); // the ground trembles under something as heavy as that, long before one sees it
+    const s = this.calm ? 0 : this.trauma * this.trauma, buzz = this.calm ? 0 : (flying ? 0.15 : 1) * smooth(16, 40, v) * 0.0019 + (flying ? 0.5 : 1) * this.near * 0.0042, k = s * 0.045 + buzz, r = s * 0.05 + (this.calm ? 0 : 0.003 * this.near);
     const a = aim + wob(this.t, 1) * k, p = tilt + wob(this.t * 1.1, 2) * k, ro = this.roll + wob(this.t, 3) * r;
     aimAt(cam, a, p, ro);
     cam.fov = this.fov * DEG; cam.cut = cut;
     if (world.plan.superpipe && this.pipe.update(cam, R, P, world, dt, cut, this.aspect)) aimAt(cam, this.pipe.yaw + wob(this.t, 1) * k, this.pipe.tilt + wob(this.t * 1.1, 2) * k, ro * (1 - this.pipe.k));
+    this.look(R, P, dt, cut, ro, a - aim, p - tilt, wob(this.t, 3) * r);
     this.fresh = false;
     return cam;
   }
+  // Round to the front of them for whoever looks back: backcam.js does that, on top of what we show.
+  look(R, P, dt, cut, roll, sa, sp, sr) {
+    const { shake } = this; shake[0] = sa; shake[1] = sp; shake[2] = sr; this.rear.update(this.cam, R, P, this.world, this.asked(roll, dt), cut);
+  }
+  asked(roll, dt) { const { ask } = this; ask.turned = this.turned; ask.broke = this.broke; ask.yaw = this.yaw; ask.calm = !!this.calm; ask.aspect = this.aspect; ask.dt = this.real ?? dt; ask.shake = this.shake; ask.roll = roll; return ask; }
   // How deep the line from the rider to us would run into such a stone if we stood in that direction, in metres: below 0 it passes that far beside it, or over it. least: how big it has to be to count.
   behind(P, yaw, least = 2) {
     const { world, back } = this, D = world.rocks?.data, sx = Math.sin(yaw), cz = -Math.cos(yaw); let most = -9;
@@ -187,7 +199,7 @@ export class Chase {
   // towards it as far as the rider can spare, and open the lens a little: returns by how much. A wide picture has them both as it is.
   aside(R, px, pz, P, dt, cut) {
     const { mate } = this, half = Math.atan(Math.tan(this.fov * DEG * 0.5) * this.aspect), most = Math.min(0.6 * half, 0.2); let want = 0;
-    if (mate && R.mode !== 'air' && !cut) {
+    if (mate && R.mode !== 'air' && !cut && !this.rear.k) {
       const a = wrapPi(Math.atan2(mate.x - px, pz - mate.z) - Math.atan2(P[0] - px, pz - P[2])), over = Math.abs(a) - 0.6 * half;
       want = Math.sign(a) * clamp(over, 0, most) * smooth(0.4 * half + most + 0.25, 0.4 * half + most, over); // and not for one that would stay out of it all the same
     }
@@ -280,6 +292,7 @@ export class Cinema {
     const pipe = world.plan.superpipe, lost = pipe && this.kind && this.t > 0.5 && (this.kind !== 'gate' && this.kind !== 'orbit') && !this.jump && !this.clear(...cam.pos, R.pos); // behind the edge of a pipe
     if (this.t > this.life || !this.kind || passed || left || lost || (this.wasCrash && R.mode === 'ground')) { this.pick(R); cut = true; }
     this.wasCrash = R.mode === 'crash';
+    if (this.anew) { cut = true; this.anew = false; } // it is another place altogether, and nothing glides there from where we were
     const P = follow(this, R, dt, cut);
     const vh = Math.hypot(R.vel[0], R.vel[2]), want = vh > 1 ? Math.atan2(R.vel[0], -R.vel[2]) : this.yaw ?? 0;
     this.yaw = cut || this.yaw == null ? want : this.yaw + wrapPi(want - this.yaw) * (1 - Math.exp(-1.6 * dt));
@@ -292,10 +305,15 @@ export class Cinema {
     else if (this.kind === 'behind') { a = this.a * 0.4; back = 4.6 * this.zoom; h = 1.5; fov = 52; }
     else if (this.kind === 'drone') { a = this.a * 0.5 + this.t * 0.05 * this.sgn; back = 15 * this.zoom; h = 7.5; fov = 40; }
     else if (this.kind === 'orbit') { a = this.a0 + this.t * 0.11; back = 5.4; h = 0.95 + 0.25 * Math.sin(this.t * 0.2); fov = 38; }
+    const down = this.kind === 'orbit' && seated(R) ? 1 : 0; if (down) { a = this.a0 + 1.5 * Math.sin(this.t * 0.07) * (this.a0 > 0 ? 1 : -1); back = 4.3; h = 0.8 + 0.25 * Math.sin(this.t * 0.2); fov = 36; } // half of them is under the snow; and to and fro in front of them, for from up the hill one would only see snow
     const still = this.kind === 'fixed' || this.kind === 'stand';
     // The whole rider has to fit into the space there is: half by stepping back, half with a wider lens.
     const wide = Math.tan(fov * DEG * 0.5), tight = Math.sqrt(Math.max(1, 1.15 / (this.frame[2] || 1) / (back * wide)));
     if (tight > 1) { back *= tight; fov = 2 * Math.atan(wide * tight) / DEG; }
+    if (down) { // they sit wherever it left them, so whatever stands around there is stepped inside of, and looked over
+      const y = this.yaw + a, room = clamp(Math.min(reach(world, P[0], P[1] + 0.6, P[2], -Math.sin(y), Math.cos(y), back + 0.5, h - 0.6), reach(world, P[0], P[1] + 0.6, P[2], -Math.sin(y + 0.25), Math.cos(y + 0.25), back + 0.5, h - 0.6)), 1.7, back);
+      this.near = cut ? room : damp(this.near, room, room < this.near ? 2.5 : 0.7, dt); h += 0.35 * (back - this.near); back = this.near;
+    }
     // Keep the aim a touch behind the rider, as a person panning a camera would.
     if (this.hold && P[2] <= this.hold[2]) this.hold = null;
     const A = this.hold || P;
@@ -303,11 +321,11 @@ export class Cinema {
     if (still) { cam.pos[0] = this.spot[0]; cam.pos[1] = this.spot[1]; cam.pos[2] = this.spot[2]; }
     else {
       const y = this.yaw + a, x = P[0] - Math.sin(y) * back, z = P[2] + Math.cos(y) * back;
-      const up = Math.max(world.heightAt(x, z) + h, P[1] + (R.mode === 'air' ? 0.2 : h * 0.8));
+      const up = Math.max(world.heightAt(x, z) + h, P[1] + (R.mode === 'air' ? 0.2 : down ? -1.2 : h * 0.8));
       this.py = cut ? up : this.py + (up - this.py) * (1 - Math.exp(-7 * dt));
       cam.pos[0] = x; cam.pos[1] = Math.max(this.py, world.heightAt(x, z) + 0.6); cam.pos[2] = z;
     }
-    const dx = this.at[0] - cam.pos[0], dy = this.at[1] + 0.92 - cam.pos[1], dz = this.at[2] - cam.pos[2], dist = Math.hypot(dx, dy, dz);
+    const dx = this.at[0] - cam.pos[0], dy = this.at[1] + 0.92 - 0.44 * down - cam.pos[1], dz = this.at[2] - cam.pos[2], dist = Math.hypot(dx, dy, dz);
     if (still) fov = clamp(2 * Math.atan(2.9 / dist) / DEG, 4.5, 52);
     this.fov = cut ? fov : damp(this.fov, fov, 5, dt);
     const half = this.fov * DEG * 0.5, asp = this.aspect || 1.78, [fx, fy] = this.frame;
@@ -316,7 +334,7 @@ export class Cinema {
     cam.fov = this.fov * DEG; cam.cut = cut; this.dist = dist;
     return cam;
   }
-  orbit() { this.kind = 'orbit'; this.jump = null; this.t = 0; this.life = 1e9; this.a0 = Math.PI * 0.86 * (this.r() < 0.5 ? 1 : -1); this.yaw = null; }
+  orbit() { this.kind = 'orbit'; this.anew = true; this.wasCrash = false; this.jump = null; this.t = 0; this.life = 1e9; this.a0 = Math.PI * 0.86 * (this.r() < 0.5 ? 1 : -1); this.yaw = null; }
   // Cover a recorded jump, from a new place each time round.
   cover(replay) {
     if (this.clip !== replay.best) { this.clip = replay.best; this.turn = 0; }
@@ -334,6 +352,24 @@ export class Cinema {
       aimAt(cam, Math.atan2(dx, -dz) + 0.07 * side, Math.atan2(dy, Math.hypot(dx, dz)) + 0.02, 0.03 * side);
       if (this.open(x, z, 1.6) && this.clear(x, py, z, P)) return cam;
     }
+    return cam;
+  }
+  // The same of somebody with an avalanche behind them: from down the hill and low, so that it stands over them. Every place is asked how much of the rider one sees from
+  // there, and how much of the avalanche, and the best is taken: somewhere between trees, stones and signs there is always one.
+  flight(R) {
+    const { world } = this, P = upright(R), gap = Math.max(R.slide?.gap ?? 0, 14), d = -P[2] - gap, X = world.lineX(d), up = Math.atan2(X - P[0], -gap - 16), cam = { pos: [0, 0, 0], dir: [0, 0, 1], up: [0, 1, 0], fov: 50 * DEG, cut: true };
+    let most = -1e9, side = 1;
+    for (const far of [5.2, 4.2, 3.2]) for (const a of [0.42, -0.42, 0.75, -0.75, 0.12, -0.12, 1.1, -1.1]) for (const h of [-1.2, -0.4, 0.5, 1.3]) {
+      const y = up + a, sx = -Math.sin(y), cz = Math.cos(y), x = P[0] + sx * far, z = P[2] + cz * far, py = Math.max(P[1] + h, world.heightAt(x, z) + 0.55);
+      let s = 4 * reach(world, P[0], P[1] + 1.2, P[2], sx, cz, far, py - P[1] - 1.2) / far + 2 * reach(world, P[0], P[1] + 0.5, P[2], sx, cz, far, py - P[1] - 0.5) / far - 0.5 * Math.abs(Math.abs(a) - 0.42) - 0.35 * Math.abs(py - P[1] + 0.6) - 0.25 * (5.2 - far);
+      if (!this.open(x, z, 1.6)) s -= 0.8;
+      const near = (gx, gz) => { const l = (gz - z) * -cz - (gx - x) * sx, o = Math.abs((gx - x) * cz - (gz - z) * sx); if (l > -0.5 && l < far + 1.5 && o < 1.2 + l) s -= 1.1 * (1 - l / (far + 4)); }; // a flag or a board large in the foreground
+      for (const g of world.gates || []) if (Math.abs(g.d + z) < 9) { near(g.x - g.w / 2, -g.d); near(g.x + g.w / 2, -g.d); } for (const g of world.signs || []) if (Math.abs(g.z - z) < 9) near(g.x, g.z);
+      for (const o of [-14, 0, 14]) { const wx = X + o, wy = world.heightAt(wx, -d) + 8; let free = 1; for (let i = 1; i < 8 && free; i++) if (world.heightAt(lerp(x, wx, i / 8), lerp(z, -d, i / 8)) > lerp(py, wy, i / 8)) free = 0; s += 0.5 * free; }
+      if (s > most) { most = s; cam.pos = [x, py, z]; side = Math.sign(a); }
+    }
+    const [x, y, z] = cam.pos, dx = P[0] - x, dy = P[1] + 0.8 - y, dz = P[2] - z;
+    aimAt(cam, Math.atan2(dx, -dz) - 0.24 * side, Math.atan2(dy, Math.hypot(dx, dz)) + 0.17, 0.03 * side);
     return cam;
   }
 }

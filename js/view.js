@@ -121,7 +121,7 @@ export class View {
 
 // What has to be there before a mountain can go up: they paint the textures, the sky, the trees and the lie of the land. All the others are
 // only drawn with once it stands. One that is missing here is no harm: whoever uses it waits for it, only the loading picture stands still.
-export const FIRST = new Set(['noisetex', 'snowtex', 'rocktex', 'relief', 'skybake', 'needles', 'tree-photo', 'fx-vol', 'fx-dens', 'fx-lite', 'fx-atlas', 'region', 'gullies']);
+export const FIRST = new Set(['noisetex', 'snowtex', 'rocktex', 'relief', 'skybake', 'needles', 'tree-photo', 'fx-vol', 'fx-dens', 'fx-lite', 'fx-atlas', 'wall-vol', 'region', 'gullies']);
 
 // Every shader made so far, on its way through the compiler. `await first(tick)`, then build, then `await rest(tick)`. tick(p) hears how far it is.
 // Three kinds of browser:
@@ -132,11 +132,12 @@ export const FIRST = new Set(['noisetex', 'snowtex', 'rocktex', 'relief', 'skyba
 //   bit by bit: one that does them in turn answers only when all it was given is done, and the bar would stand still at the very start.
 // How to tell the first two apart: is a small one done before a large one that was handed over earlier?
 // spare: those that nobody has to wait for if it works on the side.
+// idle: those that nobody needs on the mountain that goes up, and that whoever does need them starts and waits for. One that works on the side has them last of all.
 // A driver may never say "done". So a lost picture ends the wait (finish() throws, and the game starts afresh), and after `patience` ms
 // without news nobody is asked any more: finish() then waits for the driver itself, for as long as it takes.
 export class Compiler {
-  constructor({ spare = [], patience = 8000, ahead = 8 } = {}) {
-    const list = pendingPrograms.splice(0), size = (p) => p.vsrc.length + p.fsrc.length;
+  constructor({ spare = [], idle = [], patience = 8000, ahead = 8 } = {}) {
+    const off = this.idle = new Set(idle), list = pendingPrograms.splice(0).filter((p) => !off.has(p)), size = (p) => p.vsrc.length + p.fsrc.length;
     Object.assign(this, { spare: new Set(spare), patience, ahead, all: list.length, done: 0, asks: true, aside: false }); this.late = list.filter((p) => !FIRST.has(p.name)); this.soon = list.filter((p) => FIRST.has(p.name));
     const by = this.late.filter((p) => !this.spare.has(p)).sort((a, b) => size(b) - size(a)); this.large = by[0]; this.small = by.at(-1);
   }
@@ -145,7 +146,7 @@ export class Compiler {
     if (large !== small) this.late = [large, small, ...this.late.filter((p) => p !== large && p !== small)];
     await this.wait(soon, tick, large !== small ? [large, small] : []);
     if (large !== small) { await this.until(() => large.compiled() || small.compiled()); this.aside = this.asks && !gl.isContextLost() && !large.compiled(); }
-    if (this.aside) for (const p of this.late) p.start(); else await this.wait(this.late.splice(0), tick);
+    if (this.aside) for (const p of [...this.late, ...this.idle]) p.start(); else await this.wait(this.late.splice(0), tick);
   }
   async rest(tick) { const { late } = this; this.late = []; await this.wait(late.filter((p) => !this.spare.has(p)), tick); }
 

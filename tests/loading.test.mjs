@@ -32,6 +32,11 @@ test('a browser that compiles on the side gets everything at once, and the mount
   setTimeout(() => ready.add('middle'), 20); await c.rest(c.tick);
   assert.deepEqual(ended(d).slice(2), ['small', 'middle', 'large']); assert.ok(rising(c.bar)); // and nobody waited for the skis
 });
+test('what this mountain does not need is not even started, unless the browser has nothing better to do', async () => {
+  const idle = (d) => { initGL({ getContext: () => d.gl }); const all = NAMES.map((name) => new Program(name, '', `// ${name}\n${' '.repeat(LIST[name])}`)), wall = new Program('wall', '', `// wall\n${' '.repeat(990)}`), c = new Compiler({ spare: [all.at(-1)], idle: [wall] }); c.tick = () => {}; return { c, wall }; };
+  for (const parallel of [true, false]) { const d = driver({ parallel }), { c } = idle(d); await c.first(c.tick); await c.rest(c.tick); assert.equal(ended(d).length, 6); assert.ok(!d.log.some((l) => l.includes('wall'))); assert.equal(c.done, c.all, 'the bar goes to its end'); }
+  const d = driver({ done: (n) => n !== 'large' }), { c, wall } = idle(d); await c.first(c.tick); assert.ok(c.aside); assert.equal(d.log.filter((l) => l.startsWith('start')).at(-1), 'start wall', 'the last of all'); assert.ok(!wall.ready);
+});
 test('one that does them in turn is through with all of them before the mountain, and the bar moves after each', async () => {
   const d = driver(), c = make(d); await c.first(c.tick); assert.deepEqual(ended(d).sort(), [...NAMES].sort()); assert.equal(c.bar.length, 6); assert.equal(c.bar.at(-1), 1); assert.ok(rising(c.bar));
   assert.deepEqual(d.log.slice(0, 6), ['start noisetex', 'finish noisetex', 'bar', 'start region', 'finish region', 'bar']);

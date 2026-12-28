@@ -6,7 +6,7 @@ import { building } from './world.js';
 import { surveying, COARSE } from './region.js';
 import { Autopilot } from './autopilot.js';
 import { CONDITIONS, lighting } from './atmosphere.js';
-import { ENDLESS } from './levels.js';
+import { ENDLESS, TRIPS } from './levels.js';
 import { mountainName } from './hud.js';
 import { Slices } from './slices.js';
 import { CLOUD, clearIn, cloudAt, legOf, seam } from './chain.js';
@@ -24,27 +24,27 @@ export class Endless {
 
   // ---- Which mountains ----------------------------------------------------------------------------
   // One object for each, because the game goes by which one stands.
-  leg(run, n, taste, first) {
-    const key = [run, n, taste, first].join(), { legs } = this;
-    if (!legs.has(key)) { if (legs.size > 60) legs.clear(); legs.set(key, { ...ENDLESS, ...legOf(run, n, { taste, light: first }), run, taste, first }); }
+  leg(run, n, taste, first, of = ENDLESS) {
+    const key = [of.id, run, n, taste, first].join(), { legs } = this;
+    if (!legs.has(key)) { if (legs.size > 60) legs.clear(); legs.set(key, { ...of, ...legOf(run, n, { taste, light: first }), id: of.id, run, taste, first, ...(of.chase && { bears: 0, company: 0 }) }); } // with an avalanche behind you there is nobody else out
     return legs.get(key);
   }
-  // What the settings ask for, or a link: ?level=endless&seed=12 is run 12.
-  first() {
-    const { query, settings } = this.game, link = query.get('level') === ENDLESS.id, light = link && CONDITIONS[query.get('cond') ?? -1]?.id;
-    return this.leg((link && +query.get('seed')) || settings.seed, 0, settings.taste, light || settings.condition);
+  // What the settings ask for, or a link: ?level=endless&seed=12 is run 12. The avalanche asks nobody what they would like.
+  first(of = ENDLESS) {
+    const { query, settings } = this.game, link = query.get('level') === of.id, light = link && CONDITIONS[query.get('cond') ?? -1]?.id;
+    return this.leg((link && +query.get('seed')) || settings.seed, 0, of.chase ? 'chase' : settings.taste, light || settings.condition, of);
   }
 
   // ---- The ride -----------------------------------------------------------------------------------
   // Somebody sets off, down the mountain that stands.
   begin() {
-    this.stop(); const { game } = this, { level, view } = game; if (level.id !== ENDLESS.id) return;
+    this.stop(); const { game } = this, { level, view } = game; if (!level.run) return;
     const { best, far = 0 } = game.entry(); this.before = { best, far };
     this.on = true; this.n = 1; this.far = 0; this.way = -this.gate; this.lost = 0;
     this.here = { cond: view.cond, light: view.light }; this.skies.set(this.here.cond.id, this.here);
     this.raise(this.after(level));
   }
-  after({ run, leg, taste, first }) { return this.leg(run, leg + 1, taste, first); }
+  after({ id, run, leg, taste, first }) { return this.leg(run, leg + 1, taste, first, TRIPS.find((t) => t.id === id)); }
   // With another mountain above it, a mountain has no gate: there a ride begins where one comes out of the cloud.
   get gate() { return this.game.world.plan.cloud?.above ? EDGE : 0; }
   raise(level) {
@@ -81,14 +81,14 @@ export class Endless {
   // After every step of the ride: is this as far as this mountain goes? If the next is not there yet, the cloud goes on.
   step() {
     if (!this.on) return;
-    const { ride, world } = this.game, { d } = ride.state, { finish } = world.plan.marks; this.far = Math.max(this.far, this.way + d);
+    const { ride, world, avalanche } = this.game, { d } = ride.state, { finish } = world.plan.marks; if (!avalanche?.took) this.far = Math.max(this.far, this.way + d); // the rest of the way one is carried
     if (d >= finish && this.next) this.over(this.next);
     else if (d >= finish + CLOUD.lap + CLOUD.land) { const by = seam(world.plan, world.plan, d); this.way += d - by.d; this.along(world, by); this.game.company.along(by); }
   }
   // Whoever rides, the camera, their tracks and what flies about them, x, y and z metres on.
   along(world, by) {
-    const { ride, rider, chase, trails, particles, view } = this.game;
-    ride.carry(world, by); rider.pose.shift(by); chase.shift(world, by); trails.shift(by); particles.shift(world, by); view.shift(by);
+    const { ride, rider, chase, trails, particles, view, avalanche } = this.game;
+    ride.carry(world, by); avalanche?.shift(by); rider.pose.shift(by); chase.shift(world, by); trails.shift(by); particles.shift(world, by); view.shift(by);
   }
   over(next) {
     const { game } = this, { view, ride } = game, { world, level, sky } = next, { d } = ride.state, by = seam(game.world.plan, world.plan, d);
@@ -126,12 +126,13 @@ export class Endless {
     const { game } = this, e = game.entry(); if (!this.on || game.bot) return;
     e.far = Math.max(e.far || 0, Math.round(this.far)); e.best = Math.max(e.best, score); game.keep('levels');
   }
-  // Enough for today. False if there is nothing to look back on.
-  leave() {
-    if (!this.on || this.far < LEAST) return false;
-    const { game, before } = this, r = game.result = { ...game.ride.tricks.results(), far: this.far, mountains: this.n };
-    this.note(r.score); game.banked = { best: before.best, isNew: r.score > before.best, far: before.far, farther: r.far > before.far }; game.bus.emit('enough', r); game.results(); return true;
+  // What it came to, for the board at the end.
+  tally() {
+    const { game, before } = this, r = game.result = { ...game.ride.tricks.results(), far: this.far, mountains: this.n, ...game.avalanche?.story };
+    this.note(r.score); game.banked = { best: before.best, isNew: r.score > before.best, far: before.far, farther: r.far > before.far }; game.bus.emit('enough', r);
   }
+  // Enough for today. False if there is nothing to look back on.
+  leave() { if (!this.on || this.far < LEAST) return false; if (!this.game.avalanche?.took) this.tally(); this.game.results(); return true; }
   // Whatever was going up beside the ride is left as it is.
   stop() {
     if (!this.on) return;

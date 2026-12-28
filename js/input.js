@@ -9,7 +9,7 @@ import { clamp } from './math.js';
 const HOLD = {
   ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right',
   ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down',
-  Space: 'jump', ShiftLeft: 'boost', ShiftRight: 'boost',
+  Space: 'jump', ShiftLeft: 'boost', ShiftRight: 'boost', KeyF: 'back',
   KeyJ: 'indy', KeyK: 'melon', KeyL: 'mute', KeyI: 'tail',
   KeyZ: 'indy', KeyX: 'melon', KeyC: 'mute', KeyV: 'tail',
   KeyY: 'indy',                  // where a German keyboard has its Z, for as long as we do not know that it is one
@@ -49,13 +49,13 @@ export class Input {
   // `target` is the element that should own the keyboard. Keys are heard on the window, but inside a page
   // embedded in another one they only arrive once something in here has been clicked, so a press takes focus.
   constructor(target = window) {
-    this.out = { steer: 0, pitch: 0, jump: false, grab: null, boost: false, pressed: new Set() };
+    this.out = { steer: 0, pitch: 0, jump: false, grab: null, boost: false, back: false, pressed: new Set() }; // back: a look over the shoulder
     this.stamp = {};             // code -> when it went down (0 = up), so the latest of two opposite keys wins
     this.count = 0;
     this.blip = { jump: false, boost: false };  // pressed since the last poll, in case it is already up again
     this.keySteer = 0; this.keyPitch = 0;
     this.taps = new Set();       // one-shots since the last poll
-    this.touch = { steer: 0, pitch: 0, jump: false, grab: null, boost: false };
+    this.touch = { steer: 0, pitch: 0, jump: false, grab: null, boost: false, back: false };
     this.pads = 0;               // connected gamepads; no polling at all until there is one
     this.padHeld = 0;            // button bits last seen
     this.padIgnore = 0;          // buttons still down from a menu: they count again once released
@@ -138,7 +138,7 @@ export class Input {
   setTouch(state, tap) {
     const t = this.touch;
     t.steer = state ? state.steer : 0; t.pitch = state ? state.pitch : 0;
-    t.jump = !!state && state.jump; t.boost = !!state && state.boost; t.grab = state ? state.grab : null;
+    t.jump = !!state && state.jump; t.boost = !!state && state.boost; t.back = !!state && !!state.back; t.grab = state ? state.grab : null;
     if (tap) this.taps.add(tap);
     if (state) this.device = 'touch';
   }
@@ -148,12 +148,12 @@ export class Input {
     this.last = now;
     out.pressed.clear();
     if (this.taps.size) { for (const t of this.taps) out.pressed.add(t); this.taps.clear(); }
-    if (this._menu) { out.steer = out.pitch = 0; out.jump = out.boost = false; out.grab = null; return out; }
+    if (this._menu) { out.steer = out.pitch = 0; out.jump = out.boost = out.back = false; out.grab = null; return out; }
 
     this.keySteer = this._ease(this.keySteer, this._pair('left', 'right'), dt);
     this.keyPitch = this._ease(this.keyPitch, this._pair('down', 'up'), dt);
     out.steer = this.keySteer; out.pitch = this.keyPitch;
-    out.jump = this._held('jump') > 0 || this.blip.jump; out.boost = this._held('boost') > 0 || this.blip.boost; out.grab = this._keyGrab();
+    out.jump = this._held('jump') > 0 || this.blip.jump; out.boost = this._held('boost') > 0 || this.blip.boost; out.grab = this._keyGrab(); out.back = this._held('back') > 0 || this.touch.back;
     this.blip.jump = this.blip.boost = false;
 
     const t = this.touch;
@@ -247,6 +247,7 @@ export class Input {
     out.pitch = larger(out.pitch, stickPitch(x, y));
     this._pull(raw); if (on(PAD.jump)) out.jump = true;
     if (on(PAD.boost)) out.boost = true;
+    if (pad.mapping === 'standard' && Math.hypot(pad.axes[2] || 0, pad.axes[3] || 0) > 0.6) out.back = true; // the other stick, any way. On a pad the browser does not know a trigger may lie there, and that rests at -1
     for (let i = 0; i < 4; i++) if (on(PAD[GRABS[i]])) out.grab = GRABS[i];
     if (fresh) for (const [i, tap] of PAD_TAP) if (fresh & (1 << i)) out.pressed.add(tap);
   }

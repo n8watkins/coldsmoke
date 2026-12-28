@@ -10,6 +10,7 @@ import {
 } from './math.js';
 import { Tricks } from './tricks.js';
 import { Rest } from './rest.js';
+import { noSlide } from './avalanche.js';
 import { WallRide } from './wallride.js';
 import { trunkRadius, TREE, besideNet } from './world.js';
 
@@ -166,6 +167,8 @@ export function blankState() {
     heading: 0, wobble: 0, immune: 0, idle: 99, hands: 0,
     gear: 'board', // or 'ski': what is under their feet. Nothing here cares, only whoever draws, names or plays it
     wave: 0, cheer: 0, look: null, // to somebody else: an arm up, both of them, and the point they look at
+    glance: 0, // 1 or -1: over the shoulder at what is behind them, on skis over the left or the right one
+    slide: noSlide(), // the avalanche behind them, see avalanche.js
   };
 }
 
@@ -256,7 +259,7 @@ export class Physics {
     this.off.t = 9; this.turning.fill(0);
     this.passed.fill(-1); this.met.clear();
     this.legs.set(0);
-    R.mode = 'ready'; R.t = R.time = 0;
+    R.mode = 'ready'; R.t = R.time = 0; Object.assign(R.slide, noSlide()); this.swept = 0;
     R.edge = R.toe = R.carve = R.slip = R.crouch = R.absorb = R.tuck = R.brake = R.wobble = R.immune = 0;
     R.isSwitch = false; R.boost = 0.3; R.boosting = false; R.zone = ''; R.idle = 99; R.hands = 0;
     this.clearAir();
@@ -1472,9 +1475,13 @@ export class Physics {
     if (R.boosting) { R.boosting = false; this.bus.emit('boostEnd', {}); }
     this.bus.emit('crash', { what, impact, why, by });
   }
+  // An avalanche going v metres a second has them: it takes them along, and nobody gets up from that by themselves.
+  sweep(v) { if (this.state.mode !== 'crash') this.crash('slide', 9); else this.state.crash.what = 'slide'; this.swept = v; this.tossed = 0; }
+  // It has gone on without them. They sit where it left them, up to the waist in snow.
+  dugOut() { this.swept = 0; this.respawn(this.state.d); this.v.fill(0); this.sit('sit'); }
 
   tumble(h) {
-    const R = this.state, { c, v, world: w, tmp: n } = this, C = R.crash;
+    const R = this.state, { c, v, world: w, tmp: n, rand: r } = this, C = R.crash;
     C.t += h;
     this.netted(c, c[1] - T.com, h);
     c[0] += v[0] * h; c[1] += v[1] * h - 0.5 * T.gravity * h * h; c[2] += v[2] * h; v[1] -= T.gravity * h;
@@ -1499,6 +1506,8 @@ export class Physics {
     R.tuck = damp(R.tuck, 0, 8, h); R.brake = damp(R.brake, 0, 8, h); R.carve = 0;
     R.slip = under > 0 ? sat(speed / 14) : damp(R.slip, 0, 8, h);
     c[0] = clamp(c[0], -236, 236);
+    if (this.swept && under > -0.1 && C.t > this.tossed) { v[1] += r.range(1.4, 3.2); v[0] += r.range(-3, 3); this.tumbling = clamp(speed * 0.55, 5, 9) * sign(this.tumbling); this.tossed = C.t + r.range(0.22, 0.42); } // it is no slide on a smooth slope: what is under them rolls over
+    if (this.swept) { v[2] += (-this.swept * 0.8 - v[2]) * ease(2.2, h); v[0] *= Math.exp(-h); return; }
     if ((this.pressed && C.t > T.skipTime) || C.t > (C.what === 'gap' ? 1.35 : T.crashTime)) this.respawn(-c[2] + 6);
   }
 

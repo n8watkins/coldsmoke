@@ -30,6 +30,7 @@ no per-frame garbage in hot loops, no `texture()` with implicit derivatives insi
 | `finals.js` | The line of jumps of a slopestyle final, each built from the speed its run-in gives |
 | `judges.js` | Marks out of 100, worked out from the events of the ride |
 | `chain.js` `endless.js` `slices.js` | The run that never ends: which mountains, and the cloud between them; how the game rides it; long work in short pieces |
+| `avalanche.js` `wall.js` `crown.js` | The avalanche: where it is and how fast it goes; the cloud, the blocks at its foot and what lies about afterwards; the crack and the slabs where it breaks loose |
 | `region.js` | 16 km of mountains around the run (GPU, read back) |
 | `world.js` | Kicker surfaces, rail lines, tree and rock placement, collision queries |
 | `physics.js` `tricks.js` `autopilot.js` | The ride, scoring, and a bot that rides it |
@@ -50,6 +51,7 @@ no per-frame garbage in hot loops, no `texture()` with implicit derivatives insi
 | `shading.js` `atmosphere.js` `terrain.js` `shadows.js` `post.js` | Lighting, sky, snow, shadows, final image |
 | `camera.js` | `Chase` follows the rider; `Cinema` picks shots for the title, the replay and the photo |
 | `pipecam.js` | The camera inside a superpipe, handed to and from by `Chase` |
+| `backcam.js` | The look over the shoulder, and the shot of whoever sits in what an avalanche has left |
 | `replay.js` | Keeps the biggest air of the run and plays it back |
 | `game.js` `main.js` | Loading, screens, the frame loop, the resolution governor |
 | `hud.js` `plates.js` `runmap.js` `ui.css` | Everything on top of the canvas; whatever is painted on its boards; the map in the briefing, drawn from the course itself |
@@ -123,7 +125,9 @@ R = {
   air:   { t, eta, apex, spin, flip, spinRate, flipRate, grab, big, now, off }, // spin/flip accumulated radians; eta = s to landing; now, off: see Levels
                         // grab: null | { id, name, t, tweak 0..1 }  id: indy melon mute tail method japan nose stale
   grind: { kind, t, style, balance },   // style: '50-50' | 'boardslide' | 'nosepress' | 'tailpress'
-  crash: { t, what, impact, spin },     // what: 'tree' | 'rock' | 'post' (a tower, a wall, the groomer) | 'ground' | 'gap'
+  crash: { t, what, impact, spin },     // what: 'tree' | 'rock' | 'post' (a tower, a wall, the groomer) | 'ground' | 'gap' | 'slide' (the avalanche has them)
+  slide: { on, t, d, v, gap, big, took, ... }, // the avalanche behind them, written by avalanche.js, see there. `on` is 0 wherever there is none
+  glance,               // -1, 0 or 1: they look round over that shoulder. Set by game.js
   boost, boosting,      // 0..1 meter, bool
   score, combo: { points, mult, timer, names },   // timer 1 -> 0, banks at 0
   zone,                 // name from plan.zones
@@ -139,6 +143,7 @@ R = {
   jump,                 // held: crouch. released: pop
   grab,                 // null | 'indy' | 'melon' | 'mute' | 'tail', held
   boost,                // held
+  back,                 // held: look over the shoulder
   pressed }             // Set of one-shot actions: 'confirm' 'pause' 'reset' 'camera' 'radio' 'wave'
 ```
 
@@ -159,7 +164,9 @@ Mute does not wait for a frame: `input.onMute` is called by the key itself, so i
 | `brush` | `x, y, z`, `strength`, `what` 'tree' 'leg' 'post': clipped the branches of a tree (also when `what` is missing), the padded leg of a sign, something hard |
 | `grindStart`, `grindEnd` | `kind`, `style`, `t` |
 | `combo`, `bank`, `comboLost` | `points`, `mult`, `total` |
-| `crash` | `what` 'tree' 'rock' 'post' 'ground' 'gap' 'bear' 'wall', `impact` |
+| `crash` | `what` 'tree' 'rock' 'post' 'ground' 'gap' 'bear' 'wall' 'slide', `impact` |
+| `slab`, `outran` | `gap` m: the avalanche has broken loose; it was that close and they are away from it again |
+| `buried`, `dugout` | `far` m: it has them, and how far they got; nothing: they sit in what it has left |
 | `boostStart`, `boostEnd`, `boostReady` | |
 | `rest` | `how` 'stand' 'sit' 'kneel', or null when they set off; `was`, the same for before. Sent at every change |
 | `plop` | `how` 'sit' 'kneel', `over` (bool, rolled over rather than let down): the body meets the snow |
@@ -211,7 +218,7 @@ Screens: `title` (choose a level) -> `brief` (what it asks, with the map of the 
 | --- | --- |
 | `gate` | `run, i, of, streak` (gates in a row without a miss), `points, x, y, z, side` (-1..1, where between the poles you crossed) |
 | `gateMiss` | `run, i, of` |
-| `trick` | also `flips` (signed whole flips, + front), `half` (half turns landed), `grab` (id or null), `isSwitch`, `kind` `'air' 'grind' 'gates'`, `style` of a grind: `'50-50' 'boardslide' 'nosepress' 'tailpress'`, `way` of a turn, see Competitions. Names differ on skis, so tell tricks apart by these and not by `name` |
+| `trick` | also `flips` (signed whole flips, + front), `half` (half turns landed), `grab` (id or null), `isSwitch`, `kind` `'air' 'grind' 'gates' 'slide'` (that one is "Outran the avalanche"), `style` of a grind: `'50-50' 'boardslide' 'nosepress' 'tailpress'`, `way` of a turn, see Competitions. Names differ on skis, so tell tricks apart by these and not by `name` |
 | `crash` | also `why`: `'sideways' 'upside' 'hard'` for a bad landing, else null; `by`: radians short (-) or past (+) |
 | `progress` | `i, at, of, lost`: goal number `i` moved on, such as 2 of 3. `lost`: out of reach for the rest of this run |
 | `goal` | `i, text, done, of`: goal number `i` is reached, the level now stands at `done` of `of` |
@@ -280,6 +287,8 @@ Elbow Room and No Elbow Room have no gates and no groomed road: the trees are th
 
 The list on the title scrolls inside itself (`_sight`, `_long` in `hud.js`), with the next level in view: levels can be added without touching the layout. `dev/hud.html?screen=title&many=12` shows it with more.
 
+The runs without a finish stand below that list, side by side.
+
 ## The run that never ends (`chain.js`, `endless.js`, `slices.js`)
 
 A course is one fixed map of 4 km, so an endless run is a row of whole mountains. At its foot each goes into a cloud, and in there the snow of all of them is the same: `CLOUD.slope` degrees,
@@ -299,6 +308,53 @@ straight, even and groomed. In the middle of it `Endless.over()` moves the rider
   the mountain needs it in both.
 - Two lights at a crossing are blended in `between()`, half on the way in and half on the way out, in steps that look alike.
 - There is no finish: `leave()` (pause, **End the run**) makes the board, and `note()` writes the distance down on every pause and every new mountain.
+
+## An avalanche behind you (`avalanche.js`, `wall.js`, `crown.js`, `backcam.js`)
+
+An endless run like the other (`Endless` rides both) on a level with `chase` (`AVALANCHE` in `levels.js`) and an order of mountains of its own (`CHASE` in `chain.js`). `chase` is what everybody asks who has to do with it. There is nobody else on the hill, no bears, and nothing to choose but the light.
+How far they get is what counts, and is remembered like the distance of the endless run. A room has neither of the two (`Together.hillOf()`).
+
+**What it is.** All there is to know about it stands in `R.slide` (`noSlide()` says what each number is): plain numbers in the state of the rider, so the replay and the picture on the results have it too. `d` is where its front is on the mountain they are on, so it has to come
+along at a crossing (`shift()`). `game.advance()` calls `step(dt, t)` after the ride and after `Endless`, with the seconds on the clock and the seconds of the ride, which differ while everything is slowed down to watch it break.
+
+**How fast it is.** It writes down how fast they came down over each metre and goes over it about as fast itself (`follow()`, `theirs()`), within shares of what somebody does there who lets it run (`paceOf()`). So it is as close behind a beginner as behind somebody good.
+`after(t)` is the distance it would like to have: it goes up and down in waves and shrinks all the while. A boost is something it does not have, so what one gains is theirs. In the cloud between two mountains it comes no closer. Every number of this is in `SLIDE`, each with what it does; `tests/avalanche.test.mjs` has riders
+of every kind go down with it.
+
+**What happens**, in this order:
+
+1. `slab`: it breaks loose above them. The first time on a visit the lens turns round to it, and time all but stands still for the ride (`looking`). A jump or Enter ends that, and with reduced motion it does not happen.
+2. `outran`, as often as they get away once it was close: points, and one more close call for the board (`story`).
+3. `buried`: it has them. `take()` adds up what the run was worth and picks the picture for the results (`Replay.keep()`). From here on `took` counts the seconds, and everything goes by it: they are swept along, it gets dark (`dark`).
+4. `dugout`: they sit in what it has left and look after it. A little later the results come up, or as soon as they press anything.
+
+**The cloud (`wall.js`)** goes by `view.slide` (that is `R.slide`), by the rider and by the lens, and remembers nothing. The jump to the next mountain changes nothing either, because all its noise is taken in metres behind the front and scrolled by `roll`.
+
+- `measure()` turns the slide into numbers for the shaders and is the place to change how it looks when; it needs no graphics (`tests/wall.test.mjs`).
+- It is marched ray by ray in a picture of 1/2, 1/3 or 1/4 of the size (high, medium, low), between ground that comes from a map of 192 by 80 points drawn once a frame, and put into the scene by depth. Outside of it a ray knows how far off the
+  cloud is at least (`env()`) and jumps. Whatever is changed there: noise must not reach further out than `REACH`, or it is cut off flat.
+- `HOLE` metres round the line from the lens to 4 m behind the rider stay clear until `took` is above 0, and are full 0.28 s later. From then on the cloud lies over the spray instead of under it (`wall.over`, last in `view.clouds`). What the spray lays on
+  the ground, its shade and the snow that blows over it, is `particles.floor` and hangs in the list before the cloud.
+- The blocks at its foot, what lies about afterwards and the hull that throws its shadow are in `view.solids` and `view.casters`. `calm` takes the snow over the rider's head away and thins what races over the ground.
+- Without an avalanche nothing is drawn, and its shaders are waited for only on a level with `chase`.
+
+**The break (`crown.js`)**: the crack, the step it leaves in the snow and the slabs that slide off below it, worked out on the graphics card by a clock of its own, because the one of the ride is slowed down just then. The dust along it and round the rider is `avalanche()` in `particles.js`.
+
+**The look back (`backcam.js`)** is for whoever holds F, the right stick or a thumb on the distance, and for the moment it breaks. F and the stick work on every level. It bends what `Chase` shows, which goes on underneath as if nothing were. `reach()` says how far a lens can go from somebody before a slope, tree, stone,
+post or flag is in the way. `sitting()` is the shot of whoever sits in what is left. The rider looks round now and then too (`wary()` in `game.js`, `R.glance`).
+
+**The signs** (`flee()` in `hud.js`): how far off it is, four times a second, with its colour from `nearBy()`, and white that comes down the map. On a phone that sign is also the button for looking back, and it stands at the height where the next trees come up: there it stays narrow, and says how close it is by its
+colour and never by its size. Once it has them all signs go (`buried()`).
+
+**The sound**: `roarOf(slide)` in `audio.js` turns the slide into how loud its three loops are, how bright, how far the music steps back, how deep somebody lies under it, and `fear`, which drives the heat of the band.
+
+- It is a function of where the avalanche is and nothing else, so a pause, a new start or the title need no clearing up: there `Rumble.update(null)` fades everything out and unplugs its nodes a second later.
+- The events fire the one-shots. The beats of the heart follow `took`, so they stop with the ride. After `buried` the song stays on its quiet page until the board comes up.
+- Everything but the buttons and what is heard inside of the helmet runs through `Mixer.over`, a low-pass that is wide open except under the snow: `Mixer.bury(deep, loud)`.
+- Its sounds take 12 MB, so `audio.expect()` makes them when somebody sets off on a run with `chase`. Phones play nothing below 200 Hz: give anything low some overtones.
+
+**To look at it and hear it:** `dev/wall.html?views=front:20,ride:12,side:20,took:0.2,gone:60,wakes:2` is the cloud from every side, and `&gpu` says what it costs. `dev/play.html?level=avalanche&film=event:slab0.5,=2,buried0.3,dugout1` is the real ride; `&gap=25` holds it that far behind them, `&back` looks round (see `dev/film.js`).
+`dev/hud.html?screen=brief|ride|pause|results&level=avalanche&gap=14&state=slab|outran|buried` has the signs without a mountain, and `dev/audio.html` a slider for the metres.
 
 ## Forward pass contract (anything drawn into the scene)
 
@@ -327,6 +383,7 @@ Nearly all of the wait is the browser compiling shaders, and the rider's is by f
   A new shader that is used in a `bake()`, `init()` or `setWorld()` belongs in `FIRST`. Without that it still works, but the loading bar stands still.
 - Browsers differ in whether they compile on the side and whether they can be asked how far they are. `Compiler` says how it deals with each.
 - The skier's shaders are not waited for when the player is on a board: `Rider.mount()` keeps somebody on a board until they are ready.
+- The shaders of the avalanche (`idle`) are not even counted on any other level. `climb()` starts them when a run with one is raised, and `warm()` waits for them: whatever only shows once the slope breaks needs a `trying` like that of `Crown`, or it is first drawn in the middle of the ride.
 - `index.html` asks for all the modules at once. After adding or removing a file in `js/`, run `node tools/preload.mjs`; a test fails until you do.
 
 ## The frame (`view.js`)
@@ -643,7 +700,7 @@ Each has a test in `tests/repairs.test.mjs` that begins with the name of the fau
 
 The rest drive headless Chromium (Playwright). Its graphics are done in software, so they are slow, and nothing they time says much about a real GPU.
 
-- `node tools/flow.mjs ride|menus|endless|gear|lessons|levels|card` uses the real page like a person: chooses a level, drops in, steers, jumps, pauses, finishes, changes everything there is to change; goes from mountain to mountain on the run that never ends; rides First Tracks as a beginner who only does what the boards say; rides every level to its end.
+- `node tools/flow.mjs ride|menus|endless|avalanche|gear|lessons|levels|card` uses the real page like a person: chooses a level, drops in, steers, jumps, pauses, finishes, changes everything there is to change; goes from mountain to mountain on the run that never ends, and with an avalanche behind it until that has them; rides First Tracks as a beginner who only does what the boards say; rides every level to its end.
 - `node tools/together.mjs run|end|lost|doors|open|voice|crowd [port]` needs `npx wrangler dev` running: two browsers in one room over a line that is slow and stalls, and how far what each sees of the other is from what happened; `voice` has them talk to each other through a made-up microphone and listens to what comes out; `crowd` is one browser among forty simulated riders.
 - `node tools/crowd.mjs [people] [seconds] [port] [together|spread|open]`: so many riders without browsers. How long a state is on the way by distance, and what the server has to work for it. `VOICES=8` has eight of them talk all the time.
 - `node tools/shot.mjs 'dev/x.html?a=1' out.png 1280 720` serves the folder, opens the page, waits for `window.__ready`, prints console errors and

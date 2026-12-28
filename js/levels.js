@@ -112,7 +112,10 @@ export const LEVELS = [
 export const FULL = LEVELS.find((l) => l.id === 'top-to-bottom');
 // Not one of them: it has no end, so nothing to reach either. Its mountains come out of chain.js one after another, see endless.js.
 export const ENDLESS = { id: 'endless', n: '', name: 'Endless', grade: 'endless', about: 'Mountain after mountain, no finish line', seed: 0, light: null, goals: [] };
-export const levelOf = (id) => (id === ENDLESS.id ? ENDLESS : LEVELS.find((l) => l.id === id) || LEVELS[0]);
+// The same mountains, with an avalanche behind you (avalanche.js).
+export const AVALANCHE = { id: 'avalanche', n: '', name: 'Avalanche', grade: 'avalanche', about: 'Outrun it. How far can you get?', seed: 0, light: null, goals: [], chase: true };
+export const TRIPS = [ENDLESS, AVALANCHE]; // no finish line: how far somebody gets is what counts
+export const levelOf = (id) => TRIPS.find((l) => l.id === id) || LEVELS.find((l) => l.id === id) || LEVELS[0];
 
 // The kinds of country a run goes through. Names are keys: the music, the signs and the HUD all go by them.
 // `code` is the trail marking, `tip` what to do there.

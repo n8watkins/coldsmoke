@@ -1,0 +1,36 @@
+<!DOCTYPE html><meta charset="utf-8"><title>Avalanche</title>
+<style>html,body{margin:0;height:100%;background:#000;overflow:hidden}#c{width:100%;height:100%;display:block}</style>
+<canvas id="c"></canvas>
+<script type="module">
+// The avalanche by itself on the bare mountain, from wherever one likes.  ?views=front:25,side:0,…  &d=150 (where the rider stands) &roll=120 &cond=0..2 &q= &w=640&h=360&cols=2 &gpu (what it costs)
+//   front:gap   uphill over the rider's shoulder        ride:gap   down the hill, as one rides
+//   side:gap    from the edge of the slope              took:t     t seconds after it has them
+//   gone:gap    it has gone on, and is so far down      wakes:t    t seconds after it broke, looking back
+//   high:gap    from above
+import { stage, query, num } from './stage.js';
+import { Wall } from '../js/wall.js';
+import { gl } from '../js/gl.js';
+import { noSlide } from '../js/avalanche.js';
+import { AVALANCHE } from '../js/levels.js';
+import { legOf } from '../js/chain.js';
+import { CONDITIONS } from '../js/atmosphere.js';
+import { DEG, clamp, smooth, norm } from '../js/math.js';
+try {
+  const q = query.get('q') || 'high', leg = legOf(num('seed', 1), num('leg', 0), { taste: 'chase', light: CONDITIONS[num('cond', 0)].id }), st = await stage(c, { quality: q, level: { ...AVALANCHE, ...leg }, seed: leg.seed, setup: () => new Wall({ quality: q }) }), { view, plan, mine: wall } = st;
+  wall.bake(view.tex); view.casters.push(wall); view.solids.push(wall); view.clouds.push(wall, wall.over);
+  const D = num('d', 150), ROLL = num('roll', 120), px = new Uint8Array(4), log = [], sync = () => { gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); };
+  if (query.has('gpu')) { const f = wall.draw.bind(wall); wall.draw = (pass, post, over) => { if (pass !== 'fx') return f(pass, post); const r = gl.getParameter(gl.FRAMEBUFFER_BINDING); sync(); const t = performance.now(); f(pass, post, over); sync(); gl.bindFramebuffer(gl.FRAMEBUFFER, r); log.push((performance.now() - t).toFixed(1) + ' ms'); }; }
+  const views = (query.get('views') || 'front:25,front:60,ride:15,side:20,took:0.2,gone:60').split(',').map((v) => {
+    const [kind, a] = v.split(':'), n = +a, S = noSlide(); let gap = n, x = plan.at(plan.cx, D), at = (dx, dd, h) => { const X = x + dx, Z = -(D + dd); return [X, st.yAt(X, Z) + h, Z]; }; const R = at(0, 0, 0);
+    Object.assign(S, { on: 1, t: 30, v: 22, big: 1, roll: ROLL });
+    let pos = at(-2.2, 6.6, 0.9), to = at(1.5, -8, 5.5), fov = 62;
+    if (kind === 'ride') { pos = at(0.6, -7, 2.9); to = at(0, 9, 0.6); } else if (kind === 'side') { pos = at(-46, 14, 6); to = at(6, -20, 5); } else if (kind === 'high') { pos = at(0, 60, 40); to = at(0, -20, 0); }
+    else if (kind === 'took') { gap = 0; S.took = n; pos = at(0.6, -7, 2.9); to = at(0, 9, 0.6); if (n > 1.4) gap = -34 - 27 * (n - 1.4); } else if (kind === 'gone') { gap = -n; S.took = 1.4 + (n - 34) / 27; pos = at(1.8, -5.5, 1.9); to = at(0, 12, -0.3); }
+    else if (kind === 'wakes') { S.t = n; S.big = smooth(0, 9, n) ** 0.6; gap = 57 - 2 * n; S.roll = n * n * 2; S.edge = D - 57; gap = 57 - n * n * 2; }
+    if (query.has('fov')) fov = num('fov'); S.gap = gap; S.d = D - gap; S.arms = S.took ? 0.6 * Math.exp(-1.5 * S.took) : smooth(62, 20, gap);
+    return { pos, dir: norm([to[0] - pos[0], to[1] - pos[1], to[2] - pos[2]]), fov: fov * DEG, keepRider: true, before() { view.slide = S; view.rider = R; } };
+  });
+  await st.sheet(views, { cols: num('cols', 2), w: num('w', 640), h: num('h', 360), scale: num('scale', 1) }); window.__log = log.join(', ');
+} catch (e) { window.__error = e.stack || String(e); }
+window.__ready = true;
+</script>

@@ -33,8 +33,9 @@ const CODE_SHAPE = {
   green: '<circle cx="20" cy="20" r="16"/>', blue: '<path d="M5 5h30v30H5z"/>', black: '<path d="M20 1l17 19-17 19L3 20z"/>',
   double: '<path d="M18 1l16 19-16 19L2 20zM50 1l16 19-16 19-16-19z"/>', park: '<ellipse cx="27" cy="20" rx="25" ry="15"/>',
   endless: '<path fill="none" stroke="#0b211b" stroke-width="8" d="M34 20C27 10 22 7 17 7a13 13 0 1 0 0 26c5 0 10-3 17-13s12-13 17-13a13 13 0 1 1 0 26c-5 0-10-3-17-13z"/>', // all of them, one after the other
+  avalanche: `<path fill="#0b211b" d="M2 0h4.5v40H2z"/><path fill="#ffc21a" stroke="#0b211b" stroke-width="2" d="M6 2h38v27H6z"/><path fill="#0b211b" d="${[0, 1, 2].flatMap((y) => [0, 1].map((x) => `M${6 + 9.5 * (2 * x + y % 2)} ${2 + 9 * y}h9.5v9h-9.5z`)).join('')}"/>`, // the flag that is put up at a lift when it is best to stay in the valley
 };
-const CODE_WIDTH = { double: 68, park: 54, endless: 68 };
+const CODE_WIDTH = { double: 68, park: 54, endless: 68, avalanche: 46 };
 export const GRADE = { green: 'Easy', blue: 'Medium', black: 'Hard', double: 'Very hard' };
 export const codeSvg = (c) => `<svg viewBox="0 0 ${CODE_WIDTH[c] || 40} 40" fill="${CODE_COLOUR[c]}" aria-hidden="true">${CODE_SHAPE[c]}</svg>`;
 export const codeOf = (zone) => ZONES[zone]?.code || 'blue';
@@ -82,8 +83,8 @@ export const ARROWS = ['left', 'right', 'up', 'down'];
 // Where each control is. A stick, on a pad or under a thumb, is drawn as one that is pushed that way.
 export const LEFT_HAND = { left: 'A', right: 'D', up: 'W', down: 'S', indy: 'J', melon: 'K', mute: 'L', tail: 'I' };
 export const ON_ARROWS = { indy: 'Z', melon: 'X', mute: 'C', tail: 'V' };
-export const ON_PAD = { jump: 'A', boost: 'RT', indy: 'X', melon: 'RB', mute: 'B', tail: 'Y' };
-export const UNDER_THUMB = { jump: 'Jump', boost: 'Boost', indy: 'left', melon: 'down', mute: 'right', tail: 'up' };
+export const ON_PAD = { jump: 'A', boost: 'RT', back: 'Right stick', indy: 'X', melon: 'RB', mute: 'B', tail: 'Y' };
+export const UNDER_THUMB = { jump: 'Jump', boost: 'Boost', back: 'Distance', indy: 'left', melon: 'down', mute: 'right', tail: 'up' };
 export const PUSH = { left: [-4.5, 0, 0], right: [4.5, 0, 180], up: [0, -4.5, 90], down: [0, 4.5, 270] };
 export const stickCap = (way) => { const [x, y, turn] = PUSH[way]; return h('kbd', 'stick-cap', picture(`<svg viewBox="-11 -11 22 22" role="img" aria-label="stick ${way}"><circle r="11"/><circle cx="${x}" cy="${y}" r="6"/><path transform="translate(${x} ${y}) rotate(${turn})" d="M2-3.4v6.8L-3.6 0z"/></svg>`)); };
 

@@ -4,7 +4,7 @@ import { DEPTH_GLSL } from './post.js';
 import { shared } from './shading.js';
 import { SKY_MAP_GLSL } from './atmosphere.js';
 import { MAP_W, MAP_H, X0, D0 } from './course.js';
-import { sat, clamp, smooth } from './math.js';
+import { sat, clamp, smooth, rng } from './math.js';
 import { Ground, Snow, falling, glitter } from './snows.js';
 import { Chunks, TINT_GLSL } from './chunks.js';
 import { Sluff } from './sluff.js';
@@ -98,8 +98,8 @@ void main(){
   oA=vec4(S.x,S.z,B.x,W); oB=vec4(S.y,S.w,B.y,clamp(total*0.5,0.0,1.0)); }`;
 
 // gl.js does not know 3D textures, so these are bound by hand on units no program here uses otherwise.
-const bind3 = (prog, name, tex, unit) => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_3D, tex); if (prog.u[name]) gl.uniform1i(prog.u[name].loc, unit); };
-function tex3(w, h, d, ifmt, wrap) {
+export const bind3 = (prog, name, tex, unit) => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_3D, tex); if (prog.u[name]) gl.uniform1i(prog.u[name].loc, unit); };
+export function tex3(w, h, d, ifmt, wrap) {
   const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE15); gl.bindTexture(gl.TEXTURE_3D, t); gl.texStorage3D(gl.TEXTURE_3D, 1, ifmt, w, h, d);
   for (const p of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_3D, p, gl.LINEAR);
   for (const p of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T, gl.TEXTURE_WRAP_R]) gl.texParameteri(gl.TEXTURE_3D, p, wrap);
@@ -139,7 +139,7 @@ export class Billows {
 }
 
 // ---- Light on things that float -------------------------------------------------------------------
-const FX_GLSL = FRAME_GLSL + DEPTH_GLSL + `
+export const FX_GLSL = FRAME_GLSL + DEPTH_GLSL + `
 uniform sampler2DArrayShadow uShadowTex; uniform sampler2D uCourseM;
 // Sun reaching a point in the air: the cascades for trees and rider, the baked map for the mountain itself.
 // lo is what is left inside a thing's shadow: snow in a bright cloud is lit from all round.
@@ -424,6 +424,7 @@ const OWN = ['lp', 'lv', 'X', 'Z', 'N', 'O', 'acc', 'side', 'plough', 'stream', 
 export class Particles {
   constructor({ quality = 'high' } = {}) {
     const q = this.q = QUAL[quality] || QUAL.high;
+    this.floor = { draw: (pass, post) => this.low(pass, post) };
     this.big = Math.pow(q.rate, -0.4); // fewer puffs, so each covers more
     this.billows = new Billows(quality);
     this.prog = {
@@ -581,6 +582,7 @@ export class Particles {
     this.aloft = R.mode === 'air'; if (this.stream > 0) { this.stream -= dt; if (this.aloft) this.shed(R, dt); }
     this.mine = this.chunks.mine = false; // what falls off a bough or slides down the gully is white
     this.boughs(R, sp, dt);
+    if (R.slide?.on) this.avalanche(R, dt); else this.quake = 0;
     this.sluff.step(dt, world, R); this.tongue(dt); this.chunks.step(dt, world);
     const H = this.heard, { K } = this; H.ice = sat(K.chip / 300); H.wet = K.wet; H.slide = this.sluff.load; H.pan = this.sluff.pan;
     this.weather(R, dt, world, view);
@@ -680,6 +682,30 @@ export class Particles {
     const { O, chunks, world } = this, P = R.pos, v = R.vel, sp = Math.hypot(v[0], v[2]) || 1, fx = v[0] / sp, fz = v[2] / sp, w = rr(0.42, 0.62), n = this.q.rate < 0.5 ? 2 : 3;
     for (let i = 0; i < n + 1; i++) for (let j = 0; j < n; j++) { const a = (i - 0.8) * w * 1.5 + sr(0.12), b = 1.0 + j * w * 1.5 + sr(0.12), x = P[0] + fx * a + O[0] * b, z = P[2] + fz * a + O[2] * b; chunks.plate(x, world.heightAt(x, z) + 0.05, z, v[0] * 0.30 + O[0] * rr(1.2, 2.2), 0.4, v[2] * 0.30 + O[2] * rr(1.2, 2.2), w, (n - 1 - j) * 0.09 + rnd() * 0.05); }
     for (let i = (14 * this.q.rate) | 0; i > 0; i--) { const a = rr(-1, 2), b = rr(0.6, 2.6); this.puff(4 + (rnd() * 2 | 0), P[0] + fx * a + O[0] * b, P[1] + 0.1, P[2] + fz * a + O[2] * b, v[0] * 0.3 + O[0], rr(0.4, 1.8), v[2] * 0.3 + O[2], 0.25, rr(0.6, 1.3), rr(0.6, 1.4), rr(1.6, 3.6), 2, 0.8, 0.6); }
+  }
+  // An avalanche, as far as it concerns the snow round them: dust below the crack once that has run past and one has seen it, by its own clock, for the ride all but stands still then, and later the
+  // blocks that outrun it and come bounding past on both sides, more of them the closer it is. Never straight at them, and never into the lens: chunks.js fades those out.
+  avalanche(R, dt) {
+    const S = R.slide, W = this.world, was = this.quake || 0, { chunks } = this; this.quake = S.t; if (S.took) return;
+    if (S.t < 3.2 && S.t > was) {
+      const x0 = W.lineX(S.edge), run = clamp((S.t - 0.8) * 62, 0, 46), n = (S.t - was) * 105 * this.q.rate * smooth(0.8, 1.0, S.t) * smooth(3.2, 1.6, S.t); this.dusty = (this.dusty || 0) + n;
+      for (; this.dusty > 1; this.dusty--) { const front = run < 46 && rnd() < 0.6, u = (rnd() < 0.5 ? -1 : 1) * run * (front ? rr(0.85, 1) : Math.sqrt(rnd())), d = S.edge + rr(12, 15 + 13 * sat(S.t / 2)), x = x0 + u, z = -d, y = W.heightAt(x, z) + 0.2; this.puff((rnd() * (rnd() < 0.4 ? 6 : 4)) | 0, x, y, z, sr(3), rr(1.5, 6), -rr(3, 12), rr(0.9, 2.2), rr(3, 6.5) * (0.7 + 0.5 * sat(S.t)), rr(1.2, 2.6), rr(0.9, 2.2), rr(1, 1.8), rr(0, 0.4), rr(0, 0.4)); }
+    }
+    const near = smooth(48, 9, S.gap) * smooth(5, 9, S.t); if (near <= 0 || R.speed < 2 || W.plan.superpipe && R.pipe?.on) return;
+    for (let i = this.due(52, (0.8 + 8 * near * near) * near * (this.calm ? 0.35 : 1) / Math.max(this.q.rate, 0.3), dt); i > 0; i--) {
+      const h = Math.hypot(R.vel[0], R.vel[2]) || 1, fx = R.vel[0] / h, fz = R.vel[2] / h, s = rnd() < 0.5 ? -1 : 1, off = s * (3.1 + 9 * Math.pow(rnd(), 1.5)), back = Math.min(rr(6, 11), Math.max(S.gap, 3)), x = R.pos[0] - fx * back - fz * off, z = R.pos[2] - fz * back + fx * off, y = W.heightAt(x, z), t = rnd(), w = 0.13 + 0.42 * t * t * (0.5 + 0.5 * near), v = h * rr(1.12, 1.4) + rr(2, 6), out = s * rr(0.2, 1.6);
+      W.normalAt(x, z, this.nn ||= [0, 1, 0]); const vx = fx * v - fz * out, vz = fz * v + fx * out, up = -(vx * this.nn[0] + vz * this.nn[2]) / this.nn[1] + rr(1, 4.5), k = rnd() < 0.4 + w ? chunks.plate(x, y + 0.3, z, vx, up, vz, w * 1.3) : chunks.lump(x, y + 0.3, z, vx, up, vz, w * 0.8); /* what is large is a piece of the slab: a large lump is an egg */ chunks.life[k] = rr(2.2, 3.6); if (chunks.kind[k] === 0) { chunks.h[k] = w * rr(0.4, 0.8); chunks.spin[k] = sr(9); }
+      for (let j = 0; j < 2; j++) this.puff(4 + (rnd() * 2 | 0), x, y + 0.2, z, vx * 0.7 + sr(1), chunks.vy[k] * 0.6 + rr(0.3, 1.5), vz * 0.7 + sr(1), 0.25, rr(0.6, 1.2) * (0.6 + w), rr(0.6, 1.3), rr(1.5, 3), 1.6, 0.6, 0.8);
+    }
+  }
+  // What it leaves round them: blocks lying in the snow, and staying there. The same ones every time, for the lens cuts to them more than once.
+  rubble(R, world) {
+    const { chunks } = this, r = rng(Math.round(Math.abs(R.pos[2]) * 10) + 3), [x0, , z0] = R.pos, n = chunks.low ? 26 : 46, mine = chunks.mine; chunks.mine = false; world.normalAt(x0, z0, this.nn ||= [0, 1, 0]); const h = Math.hypot(this.nn[0], this.nn[2]) || 1, sx = -this.nn[0] / h * smooth(0.02, 0.1, h), sz = -this.nn[2] / h * smooth(0.02, 0.1, h); // up the hill from the board is where they sit
+    for (let i = 0; i < n; i++) {
+      const close = i < n * 0.28, a = close ? (i / (n * 0.28)) * 6.283 + r.range(-0.35, 0.35) : r() * 6.283, q = close ? r.range(0.52, 1.15) : 1.1 + 11 * r() * r(), x = x0 + sx * 0.55 + Math.cos(a) * q, z = z0 + sz * 0.55 + Math.sin(a) * q, w = close ? 0.06 + 0.2 * r() * r() : r.range(0.1, 0.24) + 0.4 * r() ** 4 * Math.min(1, q / 4);
+      const flat = r() < 0.7, k = flat ? chunks.plate(x, 0, z, 0, 0, 0, w * 1.5) : chunks.lump(x, 0, z, 0, 0, 0, w); if (flat) chunks.h[k] = w * r.range(0.35, 0.8); chunks.y[k] = world.heightAt(x, z) + chunks.h[k] * r.range(-0.2, 0.45); chunks.lie(k, world, r());
+    }
+    chunks.mine = mine;
   }
   // What a landing sends up besides the ring. k: how hard, m: with how much snow, deep: how much of it is powder.
   blast(R, k, m, deep) {
@@ -974,7 +1000,7 @@ export class Particles {
     }
     for (let b = 0; b < NB; b++) count[b + 1] += count[b];
     for (let i = 0; i < n; i++) if (keys[i] < NB) order[count[keys[i]]++] = i;
-    const back = this.fly(view); this.thicken(cam, F, m); this.lay(back, m); // the ridge plumes are behind everything else
+    const back = this.fly(view); this.thicken(cam, F, m); this.swallow(view.slide, m, view.fwd[2]); this.lay(back, m); // the ridge plumes are behind everything else
     this.cover = cover; this.drawn = m + back; const full = this.q.cover; if (all > full) this.soft = true; else if (all < full * 0.6) this.soft = false;
     let b = 0; for (let a = 0; b < NB - 1 && (a += fill[b]) < full * 3; b++); const want = clamp(((NB - 1 - b) / 16) ** 2, 1.3, 5);
     this.near += (want - near) * (settle ? 1 : 1 - Math.exp(-(want > near ? 24 : 5) * dt));
@@ -991,6 +1017,12 @@ export class Particles {
       const wide = P.cell[i] < 6 ? smooth(0.105, 0.23, (r + 0.25) / d) : 0, crowd = P.crowd[i], top = P.top[i] + (FULL - P.top[i]) * crowd;
       P.den[i] = Math.min(Math.min(FULL * Math.pow((0.8 + 5.2 * crowd) / FULL, wide), top) / (big + (1 - big) * crowd), P.mass[i] / (r * r + 0.02)); P.tear[i] = (0.32 * wide + 0.3 * (1 - top / FULL)) * (1 - 0.7 * crowd / big);
     }
+  }
+  // What the avalanche has run over is in it. It has no depth that the spray could be held against, so what they threw up further back would be painted onto its face.
+  // back: how far the lens looks up the hill. From in front a sheet of spray is a scrap of paper that hangs over the track, so then there is little of it.
+  swallow(S, m, back = 0) {
+    if (!S || !S.on || S.took >= 1.2) return; const { P, order } = this, thin = 1 - 0.7 * smooth(0.1, 0.5, back);
+    for (let j = 0; j < m; j++) { const i = order[j]; P.dim[i] *= (1 - smooth(-2, 3, S.d + P.z[i])) * (P.cell[i] >= 6 ? thin : 1); }
   }
   // Into the list that is drawn, behind the first `back`.
   lay(back, m) {
@@ -1023,12 +1055,18 @@ export class Particles {
     if (this.half) this.half.free();
     return (this.half = new Target(w, h, { color: [fmtHDR()] }));
   }
+  begin(post) {
+    const S = shared(), { U } = this; U.uShadowTex = S.uShadowTex; U.uCourseM = this.courseM || this.white; U.uDepth = post.scene.depth; U.uProj = post.proj; U.uNoiseTex = this.tex.noise;
+    gl.enable(gl.BLEND); gl.blendEquation(gl.FUNC_ADD); gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE); gl.disable(gl.CULL_FACE); gl.disable(gl.DEPTH_TEST); return S;
+  }
+  // What lies on the ground, the shade of the clouds and the snow that runs over it: on its own (`floor`, hangs in view.clouds before all this), for a cloud as large as the avalanche comes between the two.
+  low(pass, post) {
+    if (pass !== 'fx' || !this.tex || !(this.shade > 0.3 || this.veil > 0.02)) return; const { prog: p, U, uGround: g } = this; this.begin(post);
+    g.uScene = post.scene.tex; g.uGridK[2] = this.shade > 0.3 ? 0.8 : 0; g.uVeil[2] = this.veil; p.ground.use().set(U).set(g); fullscreen(); gl.disable(gl.BLEND);
+  }
   draw(pass, post) {
     if (pass !== 'fx' || !this.tex) return;
-    const S = shared(), { prog: p, U, uPuff: a, uGround: g, uSnow: f, uDust: d, uLit: lit } = this;
-    U.uShadowTex = S.uShadowTex; U.uCourseM = this.courseM || this.white; U.uDepth = post.scene.depth; U.uProj = post.proj; U.uNoiseTex = this.tex.noise;
-    gl.enable(gl.BLEND); gl.blendEquation(gl.FUNC_ADD); gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE); gl.disable(gl.CULL_FACE); gl.disable(gl.DEPTH_TEST);
-    if (this.shade > 0.3 || this.veil > 0.02) { g.uScene = post.scene.tex; g.uGridK[2] = this.shade > 0.3 ? 0.8 : 0; g.uVeil[2] = this.veil; p.ground.use().set(U).set(g); fullscreen(); }
+    const S = this.begin(post), { prog: p, U, uPuff: a, uSnow: f, uDust: d, uLit: lit } = this;
     if (this.drawn) {
       a.uA = this.billows.a; a.uB = this.billows.b; a.uGlow = this.glow; a.uSkyTex = S.uSkyTex; const T = this.soft ? this.small(post) : null; a.uPx[0] = T ? post.w / T.w : 1; a.uPx[1] = T ? post.h / T.h : 1;
       if (T) { T.bind(); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); }
