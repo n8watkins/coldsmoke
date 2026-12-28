@@ -6,7 +6,28 @@
 <meta name="claude:search" content="Coldsmoke: a 3D snowboarding and skiing game in raw WebGL2 and WebAudio, with no engine, libraries or asset files. Ride a 3.4 km run from a summit above the clouds: couloir, tree glades, terrain park, a jump over a crevasse. Flips, spins, grabs, rail slides, near misses, combos and medals. Three conditions: first light, bluebird, northern lights. Every mountain is generated from a seed. Keyboard, gamepad and touch.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#16302a">
+<style>
+  html, body { height: 100%; margin: 0; background: #16302a; overflow: hidden; overscroll-behavior: none; }
+  #view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+  #ui { position: fixed; inset: 0; z-index: 2; }
+  /* Until the first picture is drawn, and where none can be: that sky, that slope, and two of us over that jump. A hundred --m are as wide as the scene, which covers the page. */
+  #film { position: fixed; inset: 0; z-index: 1; overflow: hidden; pointer-events: none; background: linear-gradient(210deg, #6c9fd8, #c3d0e4 46%, #e6e2df 70%); }
+  #film[hidden] { display: none; }
+  .dawn { --m: max(1vw, 1.7778vh); position: absolute; left: 50%; top: 50%; width: calc(100 * var(--m)); height: calc(56.25 * var(--m)); transform: translate(-50%, -50%); }
+  .dawn svg { position: absolute; width: 100%; height: 100%; }
+  .dawn .us { left: 0; top: 0; width: calc(5.2 * var(--m)); height: calc(5.2 * var(--m)); animation: us 3s linear -1.2s infinite; will-change: transform; }
+  .dawn .two { animation-delay: -2.62s; }
+  @keyframes us { 0% { transform: translate(calc(-7 * var(--m)), calc(8.6 * var(--m))) rotate(9deg); } 21% { transform: translate(calc(11.5 * var(--m)), calc(12.4 * var(--m))) rotate(10deg); } 32% { transform: translate(calc(23 * var(--m)), calc(9.6 * var(--m))) rotate(-22deg); } 42% { transform: translate(calc(34 * var(--m)), calc(9.8 * var(--m))) rotate(-30deg); } 53% { transform: translate(calc(46 * var(--m)), calc(14.6 * var(--m))) rotate(-14deg); } 65% { transform: translate(calc(59 * var(--m)), calc(24.6 * var(--m))) rotate(8deg); } 71% { transform: translate(calc(66 * var(--m)), calc(33.8 * var(--m))) rotate(16deg); } 100% { transform: translate(calc(103 * var(--m)), calc(44.6 * var(--m))) rotate(16deg); } }
+  @media (prefers-reduced-motion: reduce) { .dawn .us { animation: none; transform: translate(calc(46 * var(--m)), calc(12 * var(--m))) rotate(-20deg); } .dawn .two { display: none; } }
+  #film canvas { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; transition: opacity .25s; }
+  #film[data-up] canvas { opacity: 1; }
+</style>
+</head>
+<body>
+<!-- Somebody riding, before anything else is asked for. The style sheet comes after it, or the page would stay empty until that is here. -->
+<div id="film" aria-hidden="true"><div class="dawn"><svg viewBox="0 0 100 56.25"><defs><path id="t" d="M0-1 .1-.72H.05L.15-.45H.08L.2-.14H.03V.02H-.03V-.14H-.2L-.08-.45H-.15L-.05-.72H-.1Z"/><linearGradient id="h" x2="0" y2="1"><stop stop-color="#8f9ac0"/><stop offset=".7" stop-color="#d9d9e2"/></linearGradient><linearGradient id="s" x2=".3" y2="1"><stop stop-color="#dfe7f3"/><stop offset=".5" stop-color="#f5f4f2"/></linearGradient><linearGradient id="k" x2="0" y2="1"><stop stop-color="#9fb4d8"/><stop offset="1" stop-color="#d3def0"/></linearGradient></defs><path fill="url(#h)" d="M44 32 49 24.5 53 23 56 26 60 23.5 65 26 71 21.5 75.5 18.5 79 21.5 84 20 87.5 18.8 91 22 97 19.5 100 22V50H44Z"/><path fill="#eceef6" d="M53 23 51 24.4 52 26 53.2 25 54.6 26.8 55 25ZM60 23.5 58 25.4 59.4 26 60.4 25.2 61.6 26.8 62.4 25ZM75.5 18.5 72 20.8 70.4 23.6 73 22.6 74 25 75.6 22.4 77.4 24.6 78 20.8ZM87.5 18.8 84.6 19.8 83 22.4 85.6 21.6 87 24.4 88.4 21.8 90 23.4 89.6 20.8ZM97 19.5 94 20.8 93 23 95.4 22.2 97 24 98.4 21.8 100 22.8V22Z"/><path fill="url(#s)" d="M0 24 22 27 47 33 100 48V57H0Z"/><path fill="url(#k)" d="M0 15 14 17.6 21 27 0 24Z"/><g fill="#546c78"><use href="#t" transform="translate(22.5 27) scale(8)"/><use href="#t" transform="translate(24.6 27.5) scale(9.5)"/><use href="#t" transform="translate(29.5 30) scale(8.5)"/><use href="#t" transform="translate(33.5 31.2) scale(13)"/><use href="#t" transform="translate(36.5 31) scale(9)"/><use href="#t" transform="translate(44 32) scale(7)"/><use href="#t" transform="translate(56.5 35.6) scale(10.5)"/><use href="#t" transform="translate(66.5 39) scale(14)"/><use href="#t" transform="translate(73 41) scale(9.5)"/><use href="#t" transform="translate(76 41.5) scale(13)"/><use href="#t" transform="translate(83 43.5) scale(9)"/><use href="#t" transform="translate(86.5 44.5) scale(14)"/><use href="#t" transform="translate(94.5 46.6) scale(9)"/><use href="#t" transform="translate(98 47.5) scale(12)"/></g></svg><svg class="us" viewBox="0 0 40 40" fill="none" stroke="#27354b" stroke-linecap="round" stroke-linejoin="round"><g id="u"><path stroke-width="2.2" d="M4 34.5Q20 38.5 37 33"/><path stroke-width="4.6" d="M13 35 11 28 17 22 28 27 27 34"/><path stroke-width="7.6" d="M17 21 22 13"/><path stroke-width="3.2" d="M35 10 30 15 22 13 14 14 8 9"/><path stroke-width="7.4" d="M25 7h.01"/></g></svg><svg class="us two" viewBox="0 0 40 40" fill="none" stroke="#3f4f6a" stroke-linecap="round" stroke-linejoin="round"><use href="#u"/></svg></div></div>
 <link rel="stylesheet" href="js/ui.css">
+<script type="module" async fetchpriority="high" src="js/opening.js"></script>
 <!-- modules: node tools/preload.mjs -->
 <link rel="modulepreload" href="js/bus.js">
 <link rel="modulepreload" href="js/hud.js">
@@ -27,6 +48,7 @@
 <link rel="modulepreload" href="js/daily.js">
 <link rel="modulepreload" href="js/talk.js">
 <link rel="modulepreload" href="js/wardrobe.js">
+<link rel="modulepreload" href="js/opening.js">
 <link rel="modulepreload" href="js/swatches.js">
 <link rel="modulepreload" href="js/looks.js">
 <link rel="modulepreload" href="js/plates.js">
@@ -105,13 +127,6 @@
 <link rel="modulepreload" href="js/speech.js">
 <link rel="modulepreload" href="js/skiparty.js">
 <!-- /modules -->
-<style>
-  html, body { height: 100%; margin: 0; background: #16302a; overflow: hidden; overscroll-behavior: none; }
-  #view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
-  #ui { position: fixed; inset: 0; }
-</style>
-</head>
-<body>
 <canvas id="view" aria-label="A rider on a mountain"></canvas>
 <div id="ui"></div>
 <script type="module" src="js/main.js"></script>

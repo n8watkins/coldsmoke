@@ -319,14 +319,26 @@ kbd.thumb { padding-inline: .8em; border-radius: 9em; gap: .35em; }
 .trouble summary { margin-top: calc(10 * var(--u)); width: max-content; font-size: max(13px, 15 * var(--u)); text-decoration: underline; text-underline-offset: .2em; cursor: pointer; }
 .trouble pre { margin: calc(8 * var(--u)) 0 0; font: max(11px, 12 * var(--u))/1.45 ui-monospace, Menlo, Consolas, monospace; white-space: pre-wrap; }
 
-/* Loading: a trail-map painting, with the run drawn down it as the work gets done. The reveal is two opposing
-   transforms, so it keeps moving on the compositor while the main thread is busy building the mountain. */
+/* Loading: somebody rides behind the boards, see opening.js. Whatever moves there on the page itself does so by transforms alone, so on the compositor,
+   while the main thread is busy building the mountain. */
+#film .stage { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); overflow: hidden; }
+#film .take { position: absolute; inset: 0; }
+#film .who { position: absolute; left: 0; top: 0; overflow: hidden; transform-origin: 0 0; will-change: transform; }
+#film .who canvas { inset: auto; left: 0; top: 0; width: auto; height: auto; transition: none; }
+.blow { position: absolute; inset: -420px; --d: #fff 0 1.4px, #fff0 2.6px; background: radial-gradient(circle at 12% 23%, var(--d)), radial-gradient(circle at 71% 9%, var(--d)), radial-gradient(circle at 38% 61%, var(--d)), radial-gradient(circle at 90% 47%, var(--d)), radial-gradient(circle at 55% 88%, var(--d)), radial-gradient(circle at 24% 95%, var(--d)), radial-gradient(circle at 5% 70%, var(--d)); background-size: 420px 420px; animation: blow 2.6s linear infinite; }
+.blow.far { opacity: .7; animation-duration: 5.7s; rotate: 74deg; scale: .6; }
+#film[data-slow] .blow { animation-timing-function: steps(39); }
+#film[data-slow] .far { display: none; }
+@keyframes blow { to { transform: translate(420px, 420px); } }
+
+/* Behind bad news, and on a page without a ride: a trail map. */
 .painting { position: absolute; inset: 0; background: #8fb7dc; }
 .painting svg { position: absolute; inset: 0; width: 100%; height: 100%; }
 .reveal, .reveal > * { position: absolute; inset: 0; transition: transform .35s linear; }
 .reveal { overflow: hidden; transform: translateY(calc((var(--p) - 1) * 100%)); }
 .reveal > * { transform: translateY(calc((1 - var(--p)) * 100%)); }
 .step { display: flex; justify-content: space-between; gap: 1em; }
+.step::after { content: ''; position: absolute; inset: auto 0 0; height: calc(4 * var(--u)); background: var(--yellow); transform: scaleX(var(--p, 0)); transform-origin: 0 0; transition: transform .4s linear; }
 .step b { font-variant-numeric: tabular-nums; }
 
 /* ---- Riding ------------------------------------------------------------------------------------ */

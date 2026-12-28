@@ -18,12 +18,12 @@ import { Today, fits, leaf, made, note, onward, where } from './today.js';
 import { dayLevel } from './daily.js';
 import { Talk } from './talk.js';
 import { Closet } from './wardrobe.js';
+import { film, formOf, typeface } from './opening.js';
 import { pictureOf, outfitVars } from './swatches.js';
 import { READY, dress, putOn, readLook, readyOf, same } from './looks.js';
 import { h, picture, flag, num, clock, count, away, units, CODE_COLOUR, GRADE, codeSvg, codeOf, viewOf, countryOf, bust, medalDisc, tick, ARROW, ARROWS, key, stickCap, LEFT_HAND, ON_ARROWS, ON_PAD, UNDER_THUMB, PUSH,
   LIGHTS, lamp, POSTER, trail, trailMap } from './plates.js';
 
-const FONTS = 'https://fonts.googleapis.com/css2?family=Anybody:wdth,wght@50..150,800&family=Overpass:wght@600..700&display=swap';
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
 // ---- Small helpers ------------------------------------------------------------------------------
@@ -242,7 +242,7 @@ export class UI {
     // Cut the lettering again once the real typeface is here. If it never comes, the fallback is already up. (Asked for by name:
     // Safari never fires `loadingdone`.)
     const recut = () => { if (document.fonts) for (const f of ['800 50px Anybody', '600 16px Overpass', '700 16px Overpass']) document.fonts.load(f).then((got) => { if (!got.length) return; if (/Any/.test(f)) this.letters.recut(); this.map.drawn = 0; this._settle(); }, () => {}); };
-    if (!document.querySelector(`link[href="${FONTS}"]`)) document.head.append(h('link', '', { rel: 'stylesheet', href: FONTS, onload: recut })); else recut();
+    const type = typeface(); if (type.sheet) recut(); else type.addEventListener('load', recut);
     // Room for lettering on a signpost board, in sign units.
     this.column = () => ({ wide: 440, short: 420, tall: this.room, pane: (this.room - 12) / 2 })[this.form] - 40;
     this.broad = (half) => ({ wide: 500, short: 460, tall: this.room, pane: half ? (this.room - 12) / 2 : this.room })[this.form]; // on the title, and on the briefing (half)
@@ -284,16 +284,16 @@ export class UI {
     if (this.screen !== 'loading') {
       this._clear();
       this.screen = 'loading';
-      this.painting.hidden = false;
+      film.start(this.settings); this.painting.hidden = film.on;
       for (const a of this.painting.getAnimations()) a.cancel();
-      this._raise('title', { only: [this.mark, this.step] });
+      const boards = [this.mark, this.step]; this._raise('title', { only: boards, keep: film.handOver() ? boards : [] });
       this._menu();
     }
     p = clamp(p, 0, 1);
     // The run is drawn from y = 190 to 845 of a 1600 x 900 picture that covers the page from the bottom up.
     const scale = Math.max(this.width / 1600, this.height / 900);
     this.painting.style.setProperty('--p', clamp(1 - (710 - 655 * p) * scale / this.height, 0, 1).toFixed(4));
-    this.stepName.data = label || 'Loading';
+    this.step.style.setProperty('--p', p); this.stepName.data = label || 'Loading';
     this.stepDone.data = `${Math.round(p * 100)}%`;
   }
 
@@ -310,6 +310,7 @@ export class UI {
     const opening = from === 'loading', chosen = from === 'brief' && this._run(this.level.id);
     this._clear(opening);
     this.screen = 'title';
+    film.end(500);
     if (opening) {
       const fade = this.painting.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 500, fill: 'forwards' });
       fade.onfinish = () => { this.painting.hidden = true; };
@@ -514,7 +515,7 @@ export class UI {
   // `message` is for the player. `log`, folded away under it, is for whoever has to fix it.
   error(message, log) {
     this._clear();
-    this.screen = 'error';
+    this.screen = 'error'; film.end();
     this.painting.hidden = false;
     this.trouble.replaceChildren(h('p', null, message), ...(log ? [h('details', null, h('summary', null, 'What went wrong'), h('pre', null, log))] : []));
     this._raise('error');
@@ -883,7 +884,7 @@ export class UI {
   _clear(keepPainting) {
     this.rideHud.el.hidden = true;
     this.resultsEl.hidden = true; this.closet.close();
-    if (!keepPainting) this.painting.hidden = true;
+    if (!keepPainting) { this.painting.hidden = true; if (this.screen) film.end(); }
     this._shut();
     if (this.screen === 'title' || this.screen === 'brief' || this.screen === 'pause' || this.lobby.mine) { this.open = null; this._lower(); } else if (!keepPainting) this.sign.hidden = true;
   }
@@ -954,21 +955,12 @@ export class UI {
 
   // ---- Fitting the page ---------------------------------------------------------------
 
-  // Four forms: wide, pane (upright but roomy, like a window beside a chat or a tablet), tall (a phone held upright)
-  // and short (a phone on its side). The size of a sign unit follows from what each layout has to fit in.
+  // Which of the four forms it is, see formOf.
   fitTo(w, h) {
     if (!w || !h || (w === this.width && h === this.height)) return;
     this.width = w; this.height = h;
-    const form = this.form = w > h && h < 560 && w > 560 ? 'short' : w < 640 ? 'tall' : h > w * 1.05 ? 'pane' : 'wide';
-    const u = {
-      wide: () => clamp(Math.min(w / 1280, h / 720), 0.78, 1.7),
-      pane: () => clamp(w / 810, 0.8, 1.5),
-      tall: () => clamp(Math.min(w / 430, Math.max(h / 820, 0.84)), 0.74, 1.2),
-      short: () => clamp(Math.min(h / 480, (w - 28) / 815), 0.66, 1),
-    }[form]();
-    // A menu may be a little larger than the ride's signs, and the two columns of the results a little smaller.
-    const menu = form === 'wide' ? Math.min(h / 720, clamp(w / 1060, 0.86, 1.7)) : u, sums = form === 'wide' ? Math.min(menu, (w - 56 * u) / 988) : u;
-    this.room = (w - (form === 'tall' ? 24 : 44)) / u; this.unit = u;
+    const { form, u, menu, room } = formOf(w, h), sums = form === 'wide' ? Math.min(menu, (w - 56 * u) / 988) : u; // the two columns of the results are a little smaller than a menu
+    this.form = form; this.room = room; this.unit = u;
     this.root.dataset.form = form;
     flag(this.root, 'narrow', w < 820);
     for (const [el, size] of [[this.root, u], [this.sign, menu], [this.resultsEl, sums], [this.closet.el, menu]]) el.style.setProperty('--u', `${size.toFixed(4)}px`);

@@ -1,4 +1,5 @@
 // The game itself: builds a mountain, runs the title, the ride and the results, and keeps the frame rate up.
+import { film } from './opening.js';
 import { gl, initGL, caps } from './gl.js';
 import { planCourse, sculpt, D0 } from './course.js';
 import { makeRegionProgram, generateRegion, COARSE } from './region.js';
@@ -287,7 +288,7 @@ export class Game {
   async load() {
     const { ui } = this, say = (p, label) => this.step(p, label);
     this.busy = true; this.loaded = this.dead = false;
-    await say(0.02, 'Waking the mountain');
+    await say(0.02, 'Waking the mountain'); await film.soon();
     if (!initGL(this.canvas)) throw Object.assign(new Error('This game needs WebGL 2, and this browser did not offer it. A current Chrome, Edge, Firefox or Safari will do, with hardware acceleration on.'), { plain: true });
     this.lost = new AbortController();
     this.canvas.addEventListener('webglcontextlost', () => this.dropped(), { signal: this.lost.signal });

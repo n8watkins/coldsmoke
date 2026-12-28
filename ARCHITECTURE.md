@@ -57,6 +57,7 @@ no per-frame garbage in hot loops, no `texture()` with implicit derivatives insi
 | `backcam.js` | The look over the shoulder, and the shot of whoever sits in what an avalanche has left |
 | `replay.js` | Keeps the biggest air of the run and plays it back |
 | `game.js` `main.js` | Loading, screens, the frame loop, the resolution governor |
+| `opening.js` `opening-worker.js` `opening-ride.js` `opening-scene.js` `opening-figure.js` | The loading picture: on the page; on its own thread; the hill, the rider's way and the cameras; its small renderer; the rider painted without a graphics card |
 | `hud.js` `plates.js` `runmap.js` `ui.css` | Everything on top of the canvas; whatever is painted on its boards; the map in the briefing, drawn from the course itself |
 | `moves.js` `input.js` | The moves and how to do them; keyboard, gamepad, touch |
 | `audio.js` | Music and sound, all synthesised: the band, the desk, the first station's song |
@@ -421,6 +422,14 @@ Nearly all of the wait is the browser compiling shaders, and the rider's is by f
 - Browsers differ in whether they compile on the side and whether they can be asked how far they are. `Compiler` says how it deals with each.
 - The skier's shaders are not waited for when the player is on a board: `Rider.mount()` keeps somebody on a board until they are ready.
 - The shaders of the avalanche (`idle`) are not even counted on any other level. `climb()` starts them when a run with one is raised, and `warm()` waits for them: whatever only shows once the slope breaks needs a `trying` like that of `Crown`, or it is first drawn in the middle of the ride.
+- Behind the boards somebody rides, in the clothes and on the board the player has chosen (`opening*.js`). It comes in three steps, each over the one before:
+  1. `index.html` itself holds a drawing with two riders in outline, moved by CSS. It is there with the first paint.
+  2. `opening.js` comes before all other modules and imports nothing. It hangs up the wordmark and the board with the number, exactly where `hud.js` will hang its own.
+  3. `opening-worker.js` draws the real thing on another thread, with the body from `rider.js` but a small renderer of its own (`Show`).
+  Where the graphics card is only a program (`slow()`), nothing a thread paints reaches the screen while the game keeps the driver busy, up to 7 s at a time. There, and where a
+  thread is not allowed, it is a flip book (`reel()`): stills of the slope, and sheets of small pictures of the rider that CSS transforms move about. Transforms go on whatever the page does.
+  `load()` waits for the first of those sheets (`film.soon()`, 2.5 s at most, and only on such machines), or it would come after everything it is there to hide.
+  With `prefers-reduced-motion` it is one still. `film.end()` takes it all down again, thread and graphics memory included. By itself: `dev/opening.html`.
 - `index.html` asks for all the modules at once. After adding or removing a file in `js/`, run `node tools/preload.mjs`; a test fails until you do.
 
 ## The frame (`view.js`)

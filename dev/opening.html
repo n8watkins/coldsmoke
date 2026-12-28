@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<meta charset="utf-8"><title>The show behind the loading boards</title>
+<style>html, body { margin: 0; height: 100%; background: #16302a; overflow: hidden; } canvas { width: 100%; height: 100%; display: block; }</style>
+<canvas id="c"></canvas>
+<script type="module">
+// The loading picture by itself, on the page and by a clock of its own: ?t=5.2 stands still there, ?gear=ski, ?look=<packed>, ?scale=0.5 for fewer pixels, ?s=170 starts that far down.
+// window.film(t) goes on to that second and paints it, so that a clip can be made picture by picture.
+import { Show } from '../js/opening-worker.js';
+import { placeIn } from '../js/opening.js';
+const q = new URLSearchParams(location.search), size = () => ({ w: innerWidth, h: innerHeight, ratio: devicePixelRatio, at: placeIn(innerWidth, innerHeight) });
+const show = window.show = new Show(document.getElementById('c'), { look: q.get('look') ?? 0, gear: q.get('gear') || 'board', still: q.has('still'), size: size() }); show.scale = +(q.get('scale') || 1);
+await show.ready.catch((e) => { window.__error = String(e.stack || e); });
+show.there = 1; let at = 0; if (q.has('s')) show.ride.at(+q.get('s'));
+window.film = (t) => { for (; at < t - 1e-6; at += 1 / 60) show.ride.step(1 / 60); show.paint(); };
+if (q.has('t')) film(+q.get('t')); else if (q.has('still')) show.paint(); else if (!q.has('hold')) show.run();
+window.__ready = true;
+</script>
