@@ -25,15 +25,46 @@ export class Shelf {
   // Some browsers have no file chooser to offer, and then there is no such station.
   static get works() { try { const i = document.createElement('input'); i.type = 'file'; return i.type === 'file' && !i.disabled && !!URL.createObjectURL; } catch { return false; } }
 
-  constructor() { this.songs = []; this.order = []; this.at = 0; this.shuffle = false; this.playing = false; this.loud = 0; this.count = this.last = 0; this.onChange = null; }
+  static takes(f) { return /^(audio|video)\//.test(f.type) || /\.(mp3|m4a|aac|ogg|oga|opus|wav|flac|weba|webm)$/i.test(f.name); }
+
+  constructor() { this.songs = []; this.order = []; this.bad = new Set(); this.at = 0; this.shuffle = false; this.playing = false; this.loud = 0; this.count = this.last = 0; this.onChange = null; }
   get now() { return this.songs[this.order[this.at]] || null; }
-  get title() { return this.now ? this.now.name.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').trim() : ''; }
+  get title() { return this.now ? nameOf(this.now) : ''; }
+  get names() { return this.songs.map(nameOf); }
+  get on() { return this.order.length ? this.order[this.at] : -1; } // which of `songs` it is
 
   fill(files) {
     this.stop();
-    this.songs = [...files].filter((f) => /^(audio|video)\//.test(f.type) || /\.(mp3|m4a|aac|ogg|oga|opus|wav|flac|weba|webm)$/i.test(f.name));
+    this.songs = [...files].filter(Shelf.takes);
     this.bad = new Set(); this.at = 0; this.sort();
     return this.songs.length;
+  }
+  // More on top of what is there. What is playing plays on; shuffled, the new ones are mixed in among what has yet to come.
+  add(files) {
+    const more = [...files].filter(Shelf.takes), from = this.songs.length;
+    this.songs.push(...more);
+    more.forEach((_, i) => this.order.splice(this.shuffle && this.order.length ? this.at + 1 + Math.floor(Math.random() * (this.order.length - this.at)) : this.order.length, 0, from + i));
+    return more.length;
+  }
+  // One taken down again, by its place in `songs`. If it was the one playing, the one after it comes on.
+  drop(i) {
+    const at = this.order.indexOf(i), was = i === this.on;
+    if (at < 0) return;
+    this.songs.splice(i, 1);
+    this.order = this.order.filter((k) => k !== i).map((k) => (k > i ? k - 1 : k));
+    if (at < this.at) this.at--;
+    if (this.at >= this.order.length) this.at = 0;
+    if (!was || !this.playing) return;
+    this.halt();
+    if (this.songs.length) return this.play();
+    this.playing = false; this.onChange?.();
+  }
+  // To one that somebody points out in the list.
+  jump(i) {
+    const at = this.order.indexOf(i);
+    if (at < 0) return;
+    this.at = at; this.bad.delete(this.now);
+    if (this.playing) this.play();
   }
   // Shuffled or not, what is playing plays on.
   sort() {
@@ -79,6 +110,7 @@ export class Shelf {
     if (this.bad.size >= this.songs.length) { this.stop(); this.onChange?.('none'); return; }
     this.at += by;
     if (this.at >= this.order.length) { this.at = 0; if (this.shuffle) { this.playing = false; this.sort(); this.playing = true; } }
+    if (this.at < 0) this.at = this.order.length - 1;
     if (this.bad.has(this.now)) return this.next(by);
     this.play();
   }
@@ -106,4 +138,5 @@ export class Shelf {
     g.setTargetAtTime(want, now, want < g.value ? 0.15 : 0.8);
   }
 }
+const nameOf = (song) => song.name.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').trim();
 const LEVEL = 0.145; // station one, recorded and played from the shelf, comes out 0.9 dB quieter than when the band plays it: measured

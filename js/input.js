@@ -14,7 +14,7 @@ const HOLD = {
   KeyZ: 'indy', KeyX: 'melon', KeyC: 'mute', KeyV: 'tail',
   KeyY: 'indy',                  // where a German keyboard has its Z, for as long as we do not know that it is one
 };
-const TAP = { Enter: 'confirm', NumpadEnter: 'confirm', Escape: 'pause', KeyP: 'pause', KeyR: 'reset', KeyQ: 'camera', KeyT: 'radio', KeyG: 'wave', KeyH: 'moves' };
+const TAP = { Enter: 'confirm', NumpadEnter: 'confirm', Escape: 'pause', KeyP: 'pause', KeyR: 'reset', KeyQ: 'camera', KeyG: 'wave', KeyH: 'moves' };
 const MENU = {
   ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down',
   Enter: 'confirm', NumpadEnter: 'confirm', Space: 'confirm', Escape: 'back', KeyP: 'back', KeyH: 'moves', KeyQ: 'turnleft', KeyE: 'turnright',
@@ -29,8 +29,9 @@ const LAYOUTS = [
 
 // Standard gamepad mapping.
 const PAD = { jump: 0, mute: 1, indy: 2, tail: 3, melon: 5, talk: 6, boost: 7, up: 12, down: 13, left: 14, right: 15 };
-const PAD_TAP = [[0, 'confirm'], [9, 'pause'], [8, 'reset'], [4, 'camera'], [10, 'wave'], [11, 'radio']];
-const PAD_MENU = [[0, 'confirm'], [9, 'start'], [1, 'back'], [12, 'up'], [13, 'down'], [14, 'left'], [15, 'right'], [4, 'turnleft'], [5, 'turnright']];
+const PAD_TAP = [[0, 'confirm'], [9, 'pause'], [8, 'reset'], [4, 'camera'], [10, 'wave']];
+const PAD_MENU = [[0, 'confirm'], [9, 'start'], [1, 'back'], [12, 'up'], [13, 'down'], [14, 'left'], [15, 'right'], [4, 'turnleft'], [5, 'turnright'], [11, 'radio']];
+const PAD_DIAL = 11, HELD = 300; // the radio's button, and how long it is down before that is a hold and not a press
 
 // Keyboard steering: full lock in about a tenth of a second, let go in half that.
 const ATTACK = 9, RELEASE = 17;
@@ -69,7 +70,11 @@ export class Input {
     this.letters = LAYOUTS.find((l) => l.speak.test(navigator.language))?.keys || {};
     navigator.keyboard?.getLayoutMap?.().then((map) => { this.letters = {}; for (const [code, key] of [...map, ...map]) this._learn(code, key); this.onDevice?.(this._device); }, () => {});
     this.onMute = null;          // called when the key for it goes down, whatever the game is busy with
-    this.onTalk = null;          // called with true when the key for talking goes down and with false when it comes up, in menus as well; and with the time of the key, by the clock of the page
+    this.onDial = null;          // called with true when the radio's button has been held, and with false when it comes up after that
+    this.dial = null;            // the radio's button while it is down: { by, held, timer }
+    this.aim = null;             // for a menu that is pointed at: it gets the stick's x and y, in place of 'up' 'down' 'left' 'right'
+    this.stick = [0, 0];         // the other stick, which points at a station while a pad's radio button is held on the ride
+    this.onTalk = null;          //called with true when the key for talking goes down and with false when it comes up, in menus as well; and with the time of the key, by the clock of the page
     this.talk = { key: false, pad: false }; // what holds it down at the moment
 
     const on = (name, fn, opts) => addEventListener(name, fn, opts);
@@ -111,7 +116,7 @@ export class Input {
   get menu() { return this._menu; }
   set menu(fn) {
     this.release();
-    this._menu = fn;
+    this._menu = fn; this.aim = null;
     this.padIgnore = this.padHeld;
     this.padNav.wait = true;     // a stick that was still steering has to come to rest before it chooses anything
     if (fn) this._watchPad();
@@ -121,7 +126,18 @@ export class Input {
 
   // The key for talking is not one of the ride: it stays down when a menu opens or closes. Who looks at another page has let go of it.
   _talk(by, down, when) { const { talk } = this, was = talk.key || talk.pad; talk[by] = down; const is = talk.key || talk.pad; if (is !== was) this.onTalk?.(is, when); }
-  hush() { this.stale ||= this.talk.pad || document.hidden; this.talk.key = this.talk.pad = false; this.onTalk?.(false); } // whatever it was that held it: a button on the page does not come by here
+  // The radio: a press goes on to the next station when the button comes up, and held it brings up the whole dial. Menus come and go
+  // under a button that is down, so only letting go of it, or of the page, ends it.
+  _press(by) { if (this.dial) return; const dial = this.dial = { by, held: false }; dial.timer = setTimeout(() => { dial.held = true; this.onDial?.(true, by); }, HELD); }
+  _let(by, meant = true) {
+    const { dial } = this;
+    if (!dial || (by && dial.by !== by)) return;
+    clearTimeout(dial.timer); this.dial = null;
+    if (dial.held) this.onDial?.(false, dial.by, meant);
+    else if (meant) this.taps.add('radio');
+  }
+
+  hush() { this._let(null, false); this.stale ||= this.talk.pad || document.hidden; this.talk.key = this.talk.pad = false; this.onTalk?.(false); } // whatever it was that held it: a button on the page does not come by here
   // A gamepad is told to every page that can be seen, also while it plays another game in another window. That one does not open the microphone here.
   // Nor does it when somebody comes back to this page with the trigger still down (`stale`): it has to come up first.
   _pull(raw) { const down = !!(raw >> PAD.talk & 1); if (!down) this.stale = false; else if (!(document.hasFocus?.() ?? true)) this.stale = true; this._talk('pad', down && !this.stale); }
@@ -174,6 +190,7 @@ export class Input {
     if (document.activeElement?.type === 'text' && !/^(Enter|NumpadEnter|Escape|ArrowUp|ArrowDown)$/.test(e.code)) return; // somebody is writing their name, and there may be an M in it
     if (e.code === 'KeyM') { e.preventDefault(); if (!e.repeat) this.onMute?.(); return; }
     if (e.code === 'KeyB') { if (!e.repeat) { this.device = 'keyboard'; this._talk('key', true, e.timeStamp); } return; }
+    if (e.code === 'KeyT') { e.preventDefault(); this.device = 'keyboard'; if (!e.repeat) this._press('key'); return; }
     if (this._menu) return this._menuKey(e);
     this._shift(e);
     const hold = HOLD[e.code], tap = TAP[e.code];
@@ -189,6 +206,7 @@ export class Input {
 
   _up(e) {
     this._shift(e); if (e.code === 'KeyB') this._talk('key', false);
+    if (e.code === 'KeyT') this._let('key');
     // macOS sends no keyup for anything released while Command is down.
     if (e.key === 'Meta') { this._talk('key', false); return this.release(); }
     // With both Shifts down, Windows reports only one of them coming up.
@@ -201,7 +219,7 @@ export class Input {
 
   _menuKey(e) {
     const cmd = MENU[e.code];
-    if (!cmd) { if (e.code === 'KeyT' && !e.repeat) this.taps.add(TAP[e.code]); return; }
+    if (!cmd) return;
     e.preventDefault();
     this.device = 'keyboard';
     if (e.repeat && !(cmd in STEER)) return;
@@ -245,9 +263,11 @@ export class Input {
     y = on(PAD.down) ? -1 : on(PAD.up) ? 1 : y;
     out.steer = larger(out.steer, stickSteer(x));
     out.pitch = larger(out.pitch, stickPitch(x, y));
+    if (fresh >> PAD_DIAL & 1) this._press('pad'); else if (!(raw >> PAD_DIAL & 1)) { this._let('pad'); if (this.taps.delete('radio')) out.pressed.add('radio'); } // let go: in this frame
+    this.stick = [pad.axes[2] || 0, pad.axes[3] || 0];
     this._pull(raw); if (on(PAD.jump)) out.jump = true;
     if (on(PAD.boost)) out.boost = true;
-    if (pad.mapping === 'standard' && Math.hypot(pad.axes[2] || 0, pad.axes[3] || 0) > 0.6) out.back = true; // the other stick, any way. On a pad the browser does not know a trigger may lie there, and that rests at -1
+    if (this.dial?.by !== 'pad' && pad.mapping === 'standard' && Math.hypot(pad.axes[2] || 0, pad.axes[3] || 0) > 0.6) out.back = true; // the other stick, any way. On a pad the browser does not know a trigger may lie there, and that rests at -1
     for (let i = 0; i < 4; i++) if (on(PAD[GRABS[i]])) out.grab = GRABS[i];
     if (fresh) for (const [i, tap] of PAD_TAP) if (fresh & (1 << i)) out.pressed.add(tap);
   }
@@ -269,12 +289,14 @@ export class Input {
   _padMenu(pad) {
     const raw = this._bits(pad), fresh = raw & ~this.padHeld, nav = this.padNav, now = performance.now();
     this.padHeld = raw; if (fresh >> PAD.talk & 1) this.device = 'gamepad'; this._pull(raw);
+    if (!(raw >> PAD_DIAL & 1)) this._let('pad'); // it went down in the ride, and a menu has come up since
     let cmd = null;
     for (const [i, c] of PAD_MENU) if (fresh & (1 << i)) cmd = c;
     // The stick, and a held direction, repeat like a held key.
     const x = pad.axes[0] || 0, y = pad.axes[1] || 0, far = Math.max(Math.abs(x), Math.abs(y));
     if (far < 0.4) nav.wait = false;
-    const lean = nav.wait || far < 0.55 ? null : Math.abs(x) > Math.abs(y) ? (x > 0 ? 'right' : 'left') : (y > 0 ? 'down' : 'up');
+    if (this.aim && !nav.wait && far >= 0.55) { this.device = 'gamepad'; this.aim(x, y); }
+    const lean = this.aim || nav.wait || far < 0.55 ? null : Math.abs(x) > Math.abs(y) ? (x > 0 ? 'right' : 'left') : (y > 0 ? 'down' : 'up');
     if (lean !== nav.cmd) { nav.cmd = lean; nav.at = now + 380; if (lean) cmd = lean; }
     else if (lean && now > nav.at) { nav.at = now + 130; cmd = lean; }
     if (!cmd) return;
