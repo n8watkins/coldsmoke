@@ -69,7 +69,7 @@ test('the ride comes before everything else, and asks for nothing', () => {
 test('the drawing in index.html is them, at the moment the film begins', async () => {
   const page = file('../index.html'), [, there] = page.match(/<!-- dawn: node tools\/dawn\.mjs -->\n([^]*?)<!-- \/dawn -->/), now = await drawing(), parts = (d) => [...d.matchAll(/ d="M(-?\d+)[ ,]?(-?\d+)/g)].map(([, x, y]) => [+x, +y]), a = parts(there), b = parts(now);
   assert(Math.abs(there.length / now.length - 1) < 0.03 && a.length === b.length && a.every(([x, y], i) => Math.hypot(x - b[i][0], y - b[i][1]) < 4), 'they look different by now: node tools/dawn.mjs');
-  assert(page.length < 26e3, `${page.length} bytes before anything is to be seen`);
+  const first = page.indexOf('js/ui.css'); assert(first < 22e3, `${first} bytes before anything is to be seen`);
   for (const gear of ['board', 'ski']) { const ride = new Ride({ gear }); ride.pose = gear === 'ski' ? new SkiPose() : new Pose(); upTo(ride); assert.equal(ride.R.mode, 'air'); assert(Math.abs(ride.s - DAWN) < 0.3); }
 });
 
