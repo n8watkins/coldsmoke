@@ -193,3 +193,21 @@ test('names over heads that are close together can all be read', () => {
   assert.deepEqual(stack([tag(0, 0), tag(0.5, 0), tag(0, 0.2)]).map((t) => t.want), [0, 0, 0], 'who has room stays put');
   assert.equal(stack([tag(0, 0), tag(0.21, 0)])[1].want, 0); assert.ok(stack([tag(0, 0), tag(0.21, 0, 0.08)])[1].want > 0, 'and nobody hops up and down at the edge');
 });
+
+test('of a crowd the nearest are posed in every frame and the rest in turns, nobody is forgotten, and a few are treated as ever', async () => {
+  const world = await worldOf(LEVELS[1]), body = new Rider({ quality: 'low' }), me = new Physics(world, new Bus()).state, run = (many, frames) => {
+    const others = new Others({ body, quality: 'low' }); others.setWorld(world); const all = Array.from({ length: many }, (_, i) => others.add({ id: 'p' + i, solid: false })), n = new Map(all.map((p) => [p, 0])); let most = 0;
+    for (const [i, p] of all.entries()) { const u = p.rider.update; p.rider.update = function (...a) { n.set(p, n.get(p) + 1); return u.apply(this, a); }; p.R.pos[0] = (i % 7) - 3; p.R.pos[1] = me.pos[1]; p.R.pos[2] = -4 - i * 1.5; p.seen = i % 3 !== 2; p.R.mode = 'ground'; }
+    for (let f = 0; f < frames; f++) { const was = [...n.values()].reduce((a, b) => a + b, 0); others.step(DT, me, null); if (f) most = Math.max(most, [...n.values()].reduce((a, b) => a + b, 0) - was); } return { all, n: all.map((p) => n.get(p)), most };
+  };
+  const few = run(4, 48); assert(few.n.every((k) => k === 48), few.n.join(' ')); const { all, n, most } = run(63, 48); assert(most <= 22, `${most} poses in one frame`); assert(n.every((k) => k >= 3), `one of them was posed ${Math.min(...n)} times in 48 frames`); assert.equal(n[0], 48); assert.equal(all[0].rank, 0);
+  for (const p of all) assert(Math.abs(p.rider.pose.origin[2]) >= 0);
+});
+test('whoever is between the camera and the player is seen through, and whoever stands beside them is not', () => {
+  const o = new Others({ body: new Rider({ quality: 'low' }), quality: 'low' }), c = [0, 2, 6]; o.me = [0, 0, 0]; assert(o.before([0, 0, 3], c) > 0.95); assert(o.before([0.3, 0, 1.6], c) > 0.8); assert.equal(o.before([2.5, 0, 3], c), 0); assert.equal(o.before([0, 0, -3], c), 0); assert.equal(o.before([0, 0, 8], c), 0); assert(o.before([1.9, 0, 0.2], c) < 0.05, 'the next one at the gate');
+});
+
+test('riders with the same board share its picture, and it goes with the last of them', () => {
+  const body = new Rider({ quality: 'low' }), o = new Others({ body, quality: 'low' }), many = Array.from({ length: 40 }, (_, i) => o.add({ id: 'p' + i, outfit: i % 4, solid: false })), pictures = body.decks; assert.equal(pictures.size, 8, 'four finely painted, four not'); assert.equal(many[0].rider.art, many[4].rider.art); assert.notEqual(many[0].rider.art, many[1].rider.art); assert.notEqual(many[0].rider.art, many[20].rider.art);
+  many[0].dress(1); assert.equal(many[0].rider.art, many[1].rider.art); many[0].dress(1); assert.equal([...pictures.values()].reduce((n, d) => n + d.n, 0), 40); for (const p of many.slice(1)) o.remove(p.id); assert.equal(pictures.size, 1); o.remove('p0'); assert.equal(pictures.size, 0); o.remove('p0');
+});

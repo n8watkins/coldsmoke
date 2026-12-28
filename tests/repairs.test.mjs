@@ -316,6 +316,12 @@ test('new graphics leave somebody who is reading a briefing where they were', as
     const { g } = await game('', drawer()); let after = null; Object.assign(g, { recanvas() {}, boot: async () => { g.state = 'title'; g.busy = false; }, brief() { after = 'brief'; } });
     g.state = from; await g.rebuild(); assert.equal(after, from === 'brief' ? 'brief' : null);
   }
+  // In a room that has ended meanwhile, or that they have left, there is no briefing to go back to: whatever is said about it would be gone at once.
+  const { g } = await game('', drawer()); let after = null; Object.assign(g, { recanvas() {}, boot: async () => { g.together.net = null; g.state = 'title'; g.busy = false; }, brief() { after = 'brief'; } }); g.together.net = { on: true, room: { people: [] } }; g.state = 'brief'; await g.rebuild(); assert.equal(after, null);
+});
+test('while a picture is built the boards of a room still tell the room what is pressed on them, and nothing else does anything', async () => {
+  const { g } = await game('', drawer()), did = []; g.together.act = (name) => { did.push(name); return true; }; g.busy = true; const all = async () => { for (const name of ['voice', 'ready', 'quit', 'go', 'join', 'start', 'restart', 'hill']) await g.action(name, ['press', [false]]); return did.splice(0); };
+  assert.deepEqual(await all(), []); g.together.net = { on: true, room: { people: [] } }; assert.deepEqual(await all(), ['voice', 'ready', 'quit']);
 });
 test('riding again and again on a machine that is too slow, the graphics are turned down as well', async () => {
   const { g } = await game('', drawer()), done = []; Object.assign(g, { gov: { stuck: 0 }, lighten: () => { done.push('lighter'); return true; }, requality: async () => { done.push('built'); }, drop: () => { done.push('off'); } });

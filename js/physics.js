@@ -98,6 +98,7 @@ export const RIDE = {
   peel: 0.1, under: 0.3, sinking: 1.5, // so long after a takeoff, this deep in the snow and going down into it at so many m/s, it was none
   crashTime: 1.85, skipTime: 0.9, respawnSpeed: 9, immunity: 2,
   stopTime: 1.7,                   // metres to a standstill after the line, per m/s
+  rolling: 0.25,                   // s: whoever starts further back comes past the first row on the roll already, and that is what it saves them
 
   // Instinct: steering the rider adds unasked, rad/s, see instinct(). A full turn of the stick is worth 0.75 to 1.5.
   wary: 0.7, waryIdle: 1.1,        // seconds ahead they watch for trouble while you are steering, and while you are not
@@ -203,7 +204,7 @@ export class Physics {
     this.ago = [0, 0, 0]; // where we were a quarter of a second ago, see stranded()
     this.hit = { kind: null, x: 0, z: 0, deep: 0, who: null };
     this.net = { by: null, side: 0, deep: 0, off: 0, nx: 0, nz: 0, x: 0, z: 0, past: false }; // the safety net we are next to, see netted()
-    this.aside = 0; // metres to the right of the middle, at the gate and where they stop: with company, everybody has a place of their own
+    this.aside = this.back = 0; // metres to the right of the middle, at the gate and where they stop, and metres further up the hill at the gate: with company, everybody has a place of their own
     this.self = null; // which of world.movers we are, if we are one: nobody runs into themselves
     this.ahead = { vh: 0, turn: 0, secs: 0, t: 0, need: 0 }; this.nudge = 0; // see instinct()
     this.settle(world);
@@ -241,13 +242,13 @@ export class Physics {
     this.state.d = -this.state.pos[2]; this.state.groundY += y;
   }
   reset() {
-    const R = this.state, d = -6;
+    const R = this.state, d = -6 - this.back;
     this.rand = rng(this.world.plan.seed * 17 + 1);
     this.tricks.reset();
     Object.assign(this, {
       yaw: 0, shift: 0, nudge: 0, slide: -Math.PI / 2, side: -1,               // heading; the leading end's angle off it; which way a skid turns
       charge: 0, loading: false, carried: 0, queued: null, coyote: 0, lateRelease: 9, wasJump: false, pressed: false,
-      vyPeak: 0, kick: 0, press: 0, brushT: 0, stuckD: d, stuckT: 0, clockOn: false,
+      vyPeak: 0, kick: 0, press: 0, brushT: 0, stuckD: d, stuckT: 0, clockOn: false, late: this.back ? T.rolling : 0,
       asked: false, spin0: 0, wasSwitch: false, cork: 0, cleared: false, scraped: false, caught: false, realLip: false, sinceLook: 0,
       rail: null, railA: 0, railSpeed: 0, noRail: null, noRailT: 0, slideTo: 0, slideV: 0, jolt: 0, lineD: 0, stopD: 0, pushing: 0,
     });
@@ -345,7 +346,7 @@ export class Physics {
     const R = this.state;
     if (R.mode === 'ready') return;
     R.t += h;
-    if (this.clockOn) R.time += h;
+    if (this.clockOn && (!this.back || -(R.mode === 'air' || R.mode === 'crash' ? this.c : this.p)[2] >= -6)) { R.time += h + this.late; this.late = 0; } // for whoever starts from further back it runs from where the first row stands
     R.immune = Math.max(0, R.immune - h);
     this.noRailT -= h; this.brushT -= h; this.lateRelease += h;
     this.burn(h);

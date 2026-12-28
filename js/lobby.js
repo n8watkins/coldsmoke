@@ -3,13 +3,17 @@
 // Names come from other people. They only ever get onto a board as text.
 import { h, picture, flag, num, clock, codeSvg, viewOf, GRADE, key } from './plates.js';
 import { LETTERS, MOST, NAME, cleanName, cleanCode } from './wire.js';
-import { anyName } from './net.js';
+import { anyName, reopens } from './net.js';
+import { says } from './talk.js';
 
 const WHY = {
-  full: 'That room is full. Four can ride together.', none: 'There is no room with that code. Look at it once more.', over: 'That room has closed. You can make a new one.',
-  old: 'This page is older than the one your friends have. Load it again.', day: 'That was a lot of riding for one day. Rooms open again tomorrow.', dead: 'No way through to the room. Try once more in a moment.',
+  full: `That room is full: ${MOST} are in it. Try again in a while, or make a new one.`, none: 'There is no room with that code. Look at it once more.', over: 'That room has closed. You can make a new one.',
+  old: 'This page is older than the one your friends have. Load it again.', dead: 'No way through to the room. Try once more in a moment.',
   taken: 'You are in that room in another window.', fast: 'That was a bit much at once. Wait a few minutes, then try again.', bad: 'The room let go of you. Come in again.',
+  get day() { return `The rooms are used up for today: there is a limit for everybody together. They open again at ${reopens()}.`; },
 };
+const PLACES = 4, CROWD = 12;         // rows in a small room, taken or free, and names on the board at the bottom
+const missing = (n) => `${n > 1 ? n : 'One'} still riding would miss the start`; // nobody is pulled off the hill for it
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const west = '<svg viewBox="0 0 10 10" aria-hidden="true"><path fill="currentColor" d="M7.5 0 2 5l5.5 5z"/></svg>', east = '<svg viewBox="0 0 10 10" aria-hidden="true"><path fill="currentColor" d="M2.5 0 8 5l-5.5 5z"/></svg>';
 
@@ -44,16 +48,18 @@ export class Lobby {
     this.wild = h('div', 'wild', h('div', 'row', h('p', 'board snow name', this.peak), this.fresh), this.lights);
     this.codeText = h('b', 'let'); this.link = h('input', '', { type: 'text', readOnly: true, 'aria-label': 'Link to this room', hidden: true });
     this.invite = h('button', 'board small yellow', { type: 'button', onclick: () => this._send() });
-    this.card = h('div', 'board snow room', h('span', '', 'Room'), this.codeText, this.invite, this.link);
-    this.people = h('ul', 'people', { 'aria-label': 'Who is here' }); this.rows = Array.from({ length: MOST }, () => { const dot = h('i'), name = h('span', 'who'), note = h('b'), el = h('li', 'board', dot, name, note); this.people.append(el); return { el, dot, name, note }; });
-    this.odd = h('p', 'board red small', { hidden: true }, 'Somebody here has another version of the game, so you may see them ride through trees. Loading both pages again helps.');
+    this.many = new Text('Room'); this.ways = h('div', 'ways', { role: 'radiogroup', 'aria-label': 'How it starts' }, ...[['Start together', false], ['Open mountain', true]].map(([text, on]) => h('button', 'board small', { type: 'button', role: 'radio', value: String(on), onclick: send('open', on) }, text)));
+    this.card = h('div', 'board snow room', h('span', '', this.many), this.codeText, this.invite, this.link);
+    this.people = h('ul', 'people', { 'aria-label': 'Who is here', tabIndex: -1, onscroll: () => this._long() }); this.rows = [];
+    this.odd = h('p', 'board red small', { hidden: true }, 'Somebody here has another version of the game, so you may see them ride through trees. Load this page again. If that changes nothing, theirs is the older one.');
     this.mainText = h('span', 'let'); this.mainNote = new Text(); this.mainKey = h('span', 'cap');
     this.main = h('button', 'finger go drop', { type: 'button', onclick: () => this.press() }, h('i'), h('span', 'word', this.mainText, h('span', 'under', this.mainNote)), this.mainKey);
     this.follow = small('Go after them', send('join', undefined, 'start'));
-    this.hall = h('section', 'sheet hall', { 'aria-label': 'Your room' }, this.plate, this.wild, this.card, this.people, this.odd, this.main,
+    this.hall = h('section', 'sheet hall', { 'aria-label': 'Your room' }, this.plate, this.wild, this.card, this.ways, ui.talk.row(), this.people, this.odd, this.main,
       h('div', 'row more four', small('Leave', send('quit', undefined, 'back')), this.follow, learn('Moves'), ui.dressing(), small('Settings', (e) => ui._settings(e))));
 
-    for (const el of [this.why, this.coder, this.odd]) this._out(el, true);
+    for (const el of [this.why, this.coder, this.odd, this.ways]) this._out(el, true);
+    this.push = h('div', 'board'); this.waits = h('div', 'coach waits', { hidden: true }, this.push);
     this.table_ = h('div', 'board mates-table', { hidden: true }); this.counter = h('div', 'count let', { hidden: true, 'aria-live': 'assertive' });
     return { door: this.door, hall: this.hall };
   }
@@ -80,7 +86,7 @@ export class Lobby {
     const start = why === 'none' && this.typed ? this.codeIn : ui.input.device === 'keyboard' && !why ? this.name : this.enter; ui._menu(ui.sign, start); if (start !== this.enter) start.select();
   }
   _door() {
-    const { ui, code, typed } = this; this.hello.textContent = code ? `You are invited to room ${code}.` : typed ? 'Your friend sees the code in their room.' : 'Up to four friends on one mountain, each on their own screen.';
+    const { ui, code, typed } = this; this.hello.textContent = code ? `You are invited to room ${code}.` : typed ? 'Your friend sees the code in their room.' : `Up to ${MOST} people on one mountain, each on their own screen.`;
     this._out(this.coder, !typed); if (typed && !this.codeIn.value) this._typed(); this.other.textContent = typed || code ? 'Make a new room' : 'I have a code'; this.other.hidden = this.busy;
     ui.letters.paint(this.enterText, this.busy ? 'One moment' : this.old ? 'Load it again' : code || typed ? 'Join' : 'Make a room', this.enterWidth, () => (ui.form === 'short' ? 40 : 54), { max: 128 }); flag(this.enter, 'busy', this.busy); if (ui.screen === 'door') ui._settle();
   }
@@ -108,24 +114,47 @@ export class Lobby {
     }
     if (this.codeText.textContent !== room.code) { L.paint(this.codeText, room.code, () => 150, () => (short() ? 34 : 44), { max: 110 }); this.link.hidden = true; }
     this.link.value = v.link; this.invite.textContent = this.share() ? 'Send link' : 'Copy link';
-    const list = [...room.people].sort((a, b) => a.slot - b.slot);
-    this.rows.forEach((r, i) => {
-      const p = list[i], mine = p?.id === v.me; r.el.dataset.is = p ? (p.here ? 'here' : 'away') : 'free'; r.el.style.setProperty('--dot', p ? (mine ? 'var(--yellow)' : v.colours[p.slot]) : 'transparent');
-      r.name.textContent = p ? p.name : i === 1 && list.length === 1 ? 'Waiting for friends' : 'Free place'; flag(r.el, 'ready', !!p?.ready && p.here && p.id !== room.host);
-      r.note.textContent = !p ? '' : !p.here ? 'Lost the connection' : p.on ? 'On the mountain' : p.id === room.host ? (mine ? 'You pick the level' : 'Picks the level') : p.ready ? 'Ready' : mine ? 'You' : 'Not ready yet';
-    });
+    this._out(this.ways, !host); for (const t of this.ways.children) t.setAttribute('aria-checked', t.value === String(!!room.open));
+    this._people(v);
     this._out(this.odd, !room.people.some((p) => p.odd && p.here));
     // The one thing to do now.
-    const boss = room.people.find((p) => p.id === room.host), here = room.people.filter((p) => p.here && p.id !== room.host), ready = here.filter((p) => p.ready).length;
+    const boss = room.people.find((p) => p.id === room.host), here = room.people.filter((p) => p.here && p.id !== room.host), ready = here.filter((p) => p.ready).length, riding = room.people.filter((p) => p.on && p.here && p.id !== v.me).length;
     const [text, note, name, value] = !v.live ? ['One moment', 'Lost the connection. Trying again', null] : v.eager ? ['Dropping in', v.up ? 'Here we go' : 'As soon as the mountain is up', null]
-      : host ? ['Go', !here.length ? 'Alone for now. Friends can join later' : v.late ? 'Everybody starts again at the top' : ready === here.length ? 'Everybody is ready' : `${ready} of ${here.length} ready`, 'go']
+      : room.open ? ['Drop in', riding ? `${riding} on the mountain right now` : 'Whenever you like', 'join']
+      : host ? ['Go', !here.length ? 'Alone for now. Friends can join later' : v.late ? missing(riding) : ready === here.length ? 'Everybody is ready' : `${ready} of ${here.length} ready`, 'go']
       : v.late ? ['Drop in', 'The others are on the way down', 'join'] : me?.ready ? ['Ready', `Waiting for ${boss?.name || 'the others'}`, 'ready', false] : ["I'm ready", `${boss?.name || 'Somebody'} says when`, 'ready', true];
     this.does = name && (() => { ui.sound(name === 'go' || name === 'join' ? 'start' : 'click'); ui.fn(name, value); });
     this.follow.hidden = !(host && v.late); flag(this.main, 'wait', !v.up && (v.eager || !host)); flag(this.main, 'eager', v.eager); flag(this.main, 'idle', name === 'ready' && value === false); if (v.up) this.main.style.setProperty('--p', 1);
     const tight = () => (ui.input.device === 'touch' ? 74 : 150); L.paint(this.mainText, text, () => (short() ? 420 : wide()) - tight(), () => (short() ? 38 : 46), { max: 118 }); this.mainNote.data = note;
-    this.mainKey.replaceChildren(...{ keyboard: [key('Enter')], gamepad: [h('kbd', 'round', 'A')], touch: [] }[ui.input.device]);
+    if (this.signed !== ui.input.device) this.mainKey.replaceChildren(...{ keyboard: [key('Enter')], gamepad: [h('kbd', 'round', 'A')], touch: [] }[this.signed = ui.input.device]); // a sign made anew under the mouse takes the click with it
     if (first && ui.aside && this.mine) return; if (!first) return ui.aside ? undefined : ui._settle();
     ui._clear(); ui.screen = 'hall'; ui._raise('hall'); ui._menu(ui.sign, host && !here.length ? this.invite : this.main); ui._deaf(400);
+  }
+  // Who is here: with a few of them a row each and the places that are free, with many a list in two columns to scroll through, the host and
+  // oneself on top. Only what has changed is touched: in a big room there is news five times a second.
+  _people({ me, colours, room }) {
+    const { rows, people: el, ui } = this, order = (p) => (p.id === room.host ? -2 : p.id === me ? -1 : p.slot), list = room.people.length > PLACES ? [...room.people].sort((a, b) => order(a) - order(b)) : [...room.people].sort((a, b) => a.slot - b.slot), many = list.length > PLACES, need = Math.max(list.length, PLACES), own = room.people.find((p) => p.id === me)?.voice;
+    this.fresher = true; if (this.crowd !== many) { this.crowd = many; flag(el, 'many', many); el.tabIndex = many ? 0 : -1; } const n = many ? `${list.filter((p) => p.here).length} here` : 'Room'; if (this.many.data !== n) this.many.data = n;
+    while (rows.length < need) { const name = h('span', 'who'), note = h('b'), li = h('li', 'board', h('i'), name, ...says(), note); el.append(li); rows.push({ el: li, name, note, was: '' }); }
+    rows.forEach((r, i) => {
+      const p = list[i], mine = p?.id === me, boss = p?.id === room.host, is = !p ? (i < need ? 'free' : 'none') : p.here ? 'here' : 'away', ready = !!p?.ready && p.here && !boss && !room.open;
+      const note = !p ? '' : many ? (!p.here ? 'Away' : p.on ? 'Riding' : boss ? 'Host' : ready ? 'Ready' : mine ? 'You' : '') : !p.here ? 'Lost the connection' : p.on ? 'On the mountain' : boss ? (mine ? 'You pick the level' : 'Picks the level') : ready ? 'Ready' : mine ? 'You' : room.open ? 'Not riding' : 'Not ready yet';
+      const name = p ? p.name : i === 1 && list.length === 1 ? 'Waiting for friends' : 'Free place', dot = p ? (mine ? 'var(--yellow)' : colours[p.slot]) : 'transparent', talks = !!p?.here && p.voice > 0 && (mine || !own || (p.voice & own) > 0), now = /* with ours on, those we share one with */ [is, ready, note, name, dot, talks, p?.id].join(); if (now === r.was) return; r.was = now;
+      r.el.hidden = is === 'none'; r.el.dataset.is = is; r.el.style.setProperty('--dot', dot); r.name.textContent = name; r.note.textContent = note; flag(r.el, 'ready', ready); flag(r.el, 'voice', talks); r.el.who = p?.id;
+    });
+    this.mouths(ui.talk.v); this._long();
+  }
+  // It goes on below, or above: the edge fades there.
+  _long() { const { people: el, ui } = this; for (const [name, way] of [['more', 1], ['less', -1]]) flag(el, name, !!this.crowd && ui._scrolls(el, way)); }
+  // Whoever is talking right now, wherever their name stands: in the room and on the table at the bottom. v: see talk.js.
+  mouths(v) {
+    const now = new Set(v?.on ? v.people.filter((p) => p.talks && !p.shut).map((p) => p.id) : []); if (v?.talking && !v.late) now.add(v.me); const is = [...now].join();
+    if (is === this.loud && !this.fresher) return; this.loud = is; this.fresher = false; for (const el of [...this.rows.map((r) => r.el), ...this.table_.querySelectorAll('dl > div')]) {
+      const on = now.has(el.who), word = on ? 'Talking' : 'voice' in el.dataset ? 'Voice on' : '', aloud = el.querySelector('.aloud'); flag(el, 'talks', on); if (aloud.textContent !== word) aloud.textContent = word;
+    }
+    // Of a crowd only the best have a row on the table. The rest are named in its last line.
+    const foot = this.table_.querySelector('.fast span'), rows = foot && [...this.table_.querySelectorAll('dl > div')].map((e) => e.who), far = foot && v?.on ? v.people.filter((p) => now.has(p.id) && !rows.includes(p.id)) : [];
+    if (foot) { foot.was ??= foot.textContent; const s = far.length ? `Talking: ${far.map((p) => p.name).join(', ')}` : foot.was; if (foot.textContent !== s) foot.textContent = s; }
   }
   press() { this.does?.(); }
   // The mountain goes up behind the boards. True when they are showing, so that no loading picture is put in front of them.
@@ -141,12 +170,18 @@ export class Lobby {
   // ---- On the hill ------------------------------------------------------------------------------------------------------------------------
   // Three, two, one. `s` is how long it still is.
   count(s) {
-    const { ui, counter } = this, n = Math.ceil(s); if (n === this.at) return; this.at = n; if (!counter.isConnected) ui.rideHud.el.append(counter);
+    const { ui, counter } = this; if (s === Infinity) return this._waits(true); if (this.waiting) { this._waits(false); if (s <= 0) return; }
+    const n = Math.ceil(s); if (n === this.at) return; this.at = n; if (!counter.isConnected) ui.rideHud.el.append(counter);
     counter.hidden = false; counter.textContent = n > 0 ? String(Math.min(n, 3)) : 'Go'; ui.sound(n > 0 ? 'hover' : 'start');
     const [big, small] = calm.matches ? ['none', 'none'] : ['scale(1.5)', 'scale(.9)'], a = counter.animate([{ opacity: 0, transform: big }, { opacity: 1, transform: 'none', offset: 0.18 }, { opacity: 1, transform: 'none', offset: 0.7 }, { opacity: 0, transform: small }], { duration: n > 0 ? 960 : 800, fill: 'forwards' });
     if (n <= 0) a.onfinish = () => { counter.hidden = true; this.at = -1; };
   }
-  uncount() { this.at = -1; this.counter.hidden = true; }
+  uncount() { this.at = -1; this.counter.hidden = true; this._waits(false); }
+  // On an open mountain: up at the gate until one pushes off.
+  _waits(on) {
+    const { ui, waits } = this, { device } = ui.input; if (on === !!this.waiting && (!on || this.waiting === device)) return; this.waiting = on && device; waits.hidden = !on; if (!on) return;
+    this.push.replaceChildren(h('p', '', ...ui.words(device === 'touch' ? 'Tap {jump} to drop in' : '{jump} Drop in').map((w) => (typeof w === 'string' ? h('span', '', w.trim()) : w))), h('small', '', 'Whenever you like')); if (!waits.isConnected) ui.rideHud.el.append(waits);
+  }
   // Where somebody else is on the little map. With no `d` they are not on it.
   dot(id, d, colour) {
     const hud = this.ui.rideHud; let el = this.dots.get(id); if (d == null) { if (el && !el.hidden) el.hidden = true; return; }
@@ -158,19 +193,21 @@ export class Lobby {
   // ---- At the bottom ------------------------------------------------------------------------------------------------------------------------
   // `b` as Together.board() has it, or null after a run on one's own.
   table(b) {
-    const { ui, table_: el } = this; el.hidden = !b || !(b.rows.length + b.still.length); if (!b) return; if (el.parentNode !== ui.tally) ui.tally.prepend(el);
+    const { ui, table_: el } = this; el.hidden = !b || !(b.rows.length + b.still.length || b.gone); if (!b) return; if (el.parentNode !== ui.tally) ui.tally.prepend(el);
     const dot = (p, you) => { const i = h('i'); i.style.setProperty('--dot', you ? 'var(--yellow)' : b.colours[p.slot]); return i; }, multi = b.rows.length > 1;
-    el.replaceChildren(h('p', '', h('span', '', 'Your room'), h('span', '', multi ? 'Most points first' : '')), h('dl', '', ...b.rows.map((r, i) => {
-      const row = h('div', '', h('dt', '', h('b', '', String(i + 1)), dot(r, r.you), h('span', 'who', r.name)), h('dd', '', h('b', '', num(r.score)), b.judged && r.marks != null ? h('span', '', `${r.marks} marks`) : null, h('span', r.first ? 'first' : '', clock(r.time)))); flag(row, 'you', r.you); return row;
-    }), ...b.still.map((p) => { const row = h('div', '', h('dt', '', h('b', '', ''), dot(p, false), h('span', 'who', p.name)), h('dd', '', h('span', '', 'Still riding'))); flag(row, 'still', true); return row; })),
-    ...(multi ? [h('p', 'fast', h('span', '', `Fastest: ${b.rows.find((r) => r.first)?.name || ''}`))] : []));
-    if (b.on) this._onward(b); ui._more();
+    const mine = b.rows.findIndex((r) => r.you), top = b.rows.length <= CROWD ? b.rows : [...b.rows.slice(0, CROWD - (mine >= CROWD)), ...(mine >= CROWD ? [b.rows[mine]] : [])], left = b.rows.length - top.length, crowd = b.still.length > PLACES, still = crowd || b.gone ? [] : b.still; // of a crowd the best, and oneself
+    flag(el, 'many', b.rows.length > 9); el.replaceChildren(h('p', '', h('span', '', 'Your room'), h('span', '', multi ? 'Most points first' : '')), h('dl', '', ...top.map((r) => {
+      const row = h('div', '', h('dt', '', h('b', '', String(r.place)), dot(r, r.you), h('span', 'who', r.name), ...says()), h('dd', '', h('b', '', num(r.score)), b.judged && r.marks != null ? h('span', '', `${r.marks} marks`) : null, h('span', r.first ? 'first' : '', clock(r.time)))); flag(row, 'you', r.you); row.who = r.id; return row;
+    }), ...still.map((p) => { const row = h('div', '', h('dt', '', h('b', '', ''), dot(p, false), h('span', 'who', p.name), ...says()), h('dd', '', h('span', '', 'Still riding'))); flag(row, 'still', true); row.who = p.id; return row; })),
+    ...(b.gone ? [h('p', 'fast', b.moved ? 'The room has gone on to another mountain' : 'The others have started again, so this run is not on the table')]
+      : multi || crowd ? [h('p', 'fast', h('span', '', multi ? `Fastest: ${b.quick.name}, ${clock(b.quick.time)}` : ''), h('span', '', [left && `${left} more`, crowd && `${b.still.length} still riding`].filter(Boolean).join(', ')))] : []));
+    this.fresher = true; this.mouths(ui.talk.v); if (b.on) this._onward(b); ui._more();
   }
   _onward(b) {
-    const { ui } = this, L = ui.letters, [text, note] = b.host ? ['Again', b.still.length ? 'Everybody starts again at the top' : 'The same run, all together'] : ['Ready again', 'Back to your room'];
+    const { ui } = this, L = ui.letters, [text, note] = b.open ? ['Again', b.moved ? `The room is on ${b.moved} now` : 'Straight back up to the gate'] : b.host ? ['Again', b.still.length ? missing(b.still.length) : 'The same run, all together'] : ['Ready again', 'Back to your room'];
     L.paint(ui.onwardText, text, () => ui.wing(ui.broad(true)) - (ui.input.device === 'touch' ? 74 : 150), () => (ui.form === 'short' ? 40 : 46), { max: 118 }); ui.onwardNote.data = note;
-    ui.onward.onclick = () => { ui.sound(b.host ? 'start' : 'click'); ui.fn('again'); };
-    if (this.others && this.others === ui.others.firstChild && this.boss === b.host) return; this.boss = b.host; const button = (label, name) => h('button', 'board small', { type: 'button', onclick: () => { ui.sound('back'); ui.fn(name); } }, label);
-    ui.others.replaceChildren(this.others = button(b.host ? 'Another level' : 'Back to the room', 'lobby'), ui.dressing());
+    ui.onward.onclick = () => { ui.sound(b.host || b.open ? 'start' : 'click'); ui.fn('again'); };
+    const way = this.others ||= h('button', 'board small', { type: 'button', onclick: () => { ui.sound('back'); ui.fn('lobby'); } }), says = b.host ? 'Another level' : 'Back to the room'; if (way.textContent !== says) way.textContent = says;
+    if (way.parentNode !== ui.others) ui.others.replaceChildren(way, ui.dressing(), ui.talk.below); // once, and then they stay: somebody may be holding the button to talk with when the host changes
   }
 }

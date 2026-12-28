@@ -14,6 +14,7 @@ import { GEARS, NAMES, known, said } from './gear.js';
 import { RunMap } from './runmap.js';
 import { Dial, radioMark } from './dial.js';
 import { Lobby } from './lobby.js';
+import { Talk } from './talk.js';
 import { Closet } from './wardrobe.js';
 import { pictureOf, outfitVars } from './swatches.js';
 import { READY, dress, putOn, readLook, readyOf, same } from './looks.js';
@@ -240,13 +241,14 @@ export class UI {
     // On a phone on its side the two columns of the results share what the notches leave of the width.
     this.wing = (full) => { if (this.form !== 'short') return full; const s = getComputedStyle(this.resultsEl); return Math.min(full, ((this.width - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight)) / this.unit - 12) / 2); };
 
-    this.dial = new Dial(this); this.lobby = new Lobby(this);
+    this.dial = new Dial(this); this.lobby = new Lobby(this); this.talk = new Talk(this);
     this._sheets();
     this.rideHud = new Ride(this);
     this.thumbs = new Thumbs(this);
     this.closet = new Closet(this);
     this.news = h('div', 'board');
     root.append(this.painting, this.rideHud.el, this.thumbs.el, this.sign, this.resultsEl, this.closet.el, h('div', 'note', this.news), this.dial.board);
+    this.talk.mark(...root.querySelectorAll('.sheet:is(.halted, .tuning, .book, .voicing) > .go'), this.closet.done);
 
     this.fitTo(root.clientWidth || innerWidth, root.clientHeight || innerHeight);
     new ResizeObserver(([e]) => this.fitTo(e.contentRect.width, e.contentRect.height)).observe(root);
@@ -496,7 +498,7 @@ export class UI {
   // Keep the switches honest when something else changes a setting, such as the M key.
   setSettings(s) {
     const { gear: was } = this.settings, { quality, music, effects, muted, look, keys } = Object.assign(this.settings, s), gear = this.settings.gear = known(this.settings.gear), check = (buttons, value) => { for (const b of buttons) b.setAttribute('aria-checked', b.value === value); };
-    check(this.qualities, quality); check(this.sounds, muted ? 'off' : 'on'); check(this.airKeys, keys === false ? 'off' : 'on');
+    check(this.qualities, quality); check(this.sounds, muted ? 'off' : 'on'); check(this.airKeys, keys === false ? 'off' : 'on'); this.talk.show();
     for (const [el, v] of [[this.music, music], [this.effects, effects]]) { el.value = Math.round(v * 100); el.style.setProperty('--at', v); }
     check(this.gears.children, gear); this.under.textContent = GEARS.find((g) => g.id === gear).name; if (gear !== was) this._shod(gear);
     // The rider on the plates wears what the player wears.
@@ -528,7 +530,7 @@ export class UI {
     this._later = [];
     const button = (cls, text, onclick) => h('button', `board small ${cls}`, { type: 'button', onclick }, text);
     const cut = (size, low) => () => (this.form === 'short' ? low : size);  // lettering is lower where the page is
-    const go = (text, onclick, width = this.column) => { const t = h('span', 'let'); this._later.push(() => L.paint(t, text, () => width() - 24, cut(54, 48), { max: 128 })); return h('button', 'finger go', { type: 'button', onclick }, t); };
+    const go = (text, onclick, width = this.column) => { const t = h('span', 'let'); this._later.push(() => L.paint(t, text, () => width() - (this.talk.v?.on ? 60 : 24), cut(54, 48), { max: 128 })); return h('button', 'finger go', { type: 'button', onclick }, t); };
     const act = (name, value, sound = 'click') => () => { this.sound(sound); this.fn(name, value); };
     const gap = () => h('div', 'gap');
     const dressing = () => button('dress', 'Wardrobe', act('wardrobe')); this.dressing = dressing;
@@ -568,7 +570,7 @@ export class UI {
     this.allControls = h('dl', 'board keys');
     this.pauseHead = h('p', 'board snow small tallied'); this.pauseAims = h('div', 'aims', { role: 'group', 'aria-label': 'Goals' });
     const pause = h('section', 'sheet halted', { 'aria-label': 'Paused' }, mark('h2', 'mark', 'Paused', cut(74, 52), { max: 120 }), gap(), this.resume, gap(), h('div', 'stand', this.pauseHead, this.pauseAims), gap(),
-      h('div', 'row more', button('', 'Restart', act('restart', 'pause')), button('', 'Settings', (e) => this._settings(e)), this.enough = button('', 'Leave the run', act('quit', 'pause', 'back'))),
+      h('div', 'row more four', button('', 'Restart', act('restart', 'pause')), button('', 'Settings', (e) => this._settings(e)), this.talk.open({ button }), this.enough = button('', 'Leave the run', act('quit', 'pause', 'back'))),
       h('div', 'aid', learn('How to do every move'), this.allControls));
 
     const settings = h('section', 'sheet tuning', { 'aria-label': 'Settings' }, mark('h2', 'mark', 'Settings', cut(74, 60), { max: 120 }), gap(), ...this._options(), gap(), go('Done', () => this._return()));
@@ -577,11 +579,13 @@ export class UI {
     const beside = () => (this.form === 'pane' ? 250 : this.column()); // the plates are a narrower column there
     const moves = h('section', 'sheet book', { 'aria-label': 'Moves' }, mark('h2', 'mark', 'Moves', () => (this.form === 'short' || this.form === 'tall' ? 52 : 74), { max: 120 }, beside), gap(), this.book.plates, gap(), go('Done', () => this._return(), beside), this.book.page);
 
+    const voice = this.talk.sheet({ mark, go, cut });
+
     this.trouble = h('div', 'board');
     this.reload = go('Reload', () => location.reload());
     const error = h('section', 'sheet trouble', { 'aria-label': 'Problem', role: 'alert' }, mark('h1', 'mark red', 'Game stopped', cut(74, 60), { max: 120 }), this.trouble, gap(), this.reload);
 
-    this.sheets = { title, brief, pause, settings, moves, error, ...together };
+    this.sheets = { title, brief, pause, settings, moves, voice, error, ...together };
     this.absent = { title: [this.step], brief: [] }; // boards that are not wanted at the moment
     this.sign = h('div', 'sign', h('div', 'post'), ...Object.values(this.sheets));
     this.painting = h('div', 'painting', picture(trailMap()), h('div', 'reveal', h('div', '', picture(trail))));
@@ -761,6 +765,7 @@ export class UI {
       touch: [[['Left thumb'], 'Up to tuck. Down to brake, stop, sit down'], [['Top right'], 'Pause, next radio station, wave']],
     }[d];
     const fill = (el, list, foot) => el.replaceChildren(...list.flatMap(([k, text]) => [h('dt', '', ...k.map(key)), h('dd', '', text)]), foot ? h('p', '', foot) : '');
+    if (this.talk.v?.on) more.splice(-1, 0, [{ keyboard: keys('B'), gamepad: ['LT'], touch: ['Microphone'] }[d], this.talk.v.how === 'free' ? 'Microphone off and on' : 'Hold to talk']);
     fill(this.allControls, [...rows, ...more]);
     for (const k of this.helpKeys) k.textContent = this.input.printed('H');
     for (const el of [this.dropKey, this.onwardKey]) el.replaceChildren(...{ keyboard: [key('Enter')], gamepad: [h('kbd', 'round', 'A')], touch: [] }[d]);
@@ -782,6 +787,9 @@ export class UI {
     this._settle(); // before they are thrown: a board in the air reaches over the edge of its sheet
     parts.filter((p) => !p.hidden && p.className !== 'gap' && !keep.includes(p)).forEach((p, i) => slam(p, i * 38, i ? 0.3 : 0.5, i % 2 ? -1 : 1));
   }
+
+  // A board that has nothing to say at the moment, or has again. It has to be one that hangs on the sheet itself.
+  _absent(name, el, gone) { el.hidden = gone; this.absent[name] = (this.absent[name] || []).filter((o) => o !== el); if (gone) this.absent[name].push(el); }
 
   // After anything that moves boards about. Every form has room for its boards, but for a page smaller than any of them the
   // sheet scrolls. This is also the moment to see what is left uncovered.
@@ -805,7 +813,7 @@ export class UI {
       this.map.place();
       const top = Math.min(...[this.map.el, this.goals, this.wild].filter((b) => !b.hidden).map(over));
       this.opening = upright ? band(0, under(this.levelCode.closest('.plate')), top) : band(past(this.goals.hidden ? this.tastes : this.goals), 0, over(this.map.el));
-    } else if (this.lobby.mine) this.opening = this.lobby.opening({ upright, band, under, over, past });
+    } else if (this.lobby.mine) { this.lobby._long(); this.opening = this.lobby.opening({ upright, band, under, over, past }); }
   }
 
   // The results: between their two columns, above them in a narrow window, below the left one on a phone on its side. Upright phones have
@@ -874,7 +882,7 @@ export class UI {
     if (!at) return this.first?.focus();
     const across = cmd === 'left' || cmd === 'right', way = cmd === 'right' || cmd === 'down' ? 1 : -1;
     if (across && at.type === 'range') { at.value = +at.value + 5 * way; at.dispatchEvent(new Event('input')); at.dispatchEvent(new Event('change')); return; }
-    if (!across && at === this.tricks && this._scrolls(at, way)) return at.scrollBy({ top: way * 90 });
+    if (!across && (at === this.tricks || at === this.lobby.people) && this._scrolls(at, way)) return at.scrollBy({ top: way * 90 });
     // The first press only shows where you are.
     if (!seen && !across) return;
     const from = at.getBoundingClientRect(), mid = (r) => [(r.left + r.right) / 2, (r.top + r.bottom) / 2], [x, y] = mid(from);
@@ -942,7 +950,7 @@ export class UI {
     this.root.dataset.device = this.input.device;
     this.airWord.data = touch ? 'Hints in the air' : 'Keys in the air';
     if (this.thumbs) this.thumbs.show(touch && riding);
-    this._explain();
+    this._explain(); if (this.thumbs) this.talk.show();
     this.rideHud?.coach.reword(); this.rideHud?.lesson.reword();
     this.rideHud?.hands.label();
     if (this.aside === 'moves') this.book.reword();
@@ -983,7 +991,7 @@ class Ride {
     this.el = h('div', '', { hidden: true }, this.lesson.shade, h('div', 'hud',
       h('div', 'earn', this.score, this.pot, this.nowBox, this.past), h('div', 'gantry', this.zoneSign), this.flags, this.cheers, this.map, this.list,
       h('div', 'motion', this.speedBoard, h('div', 'stake', this.level), this.ready),
-      ...this.nears.flatMap((n) => n.slots.map((s) => s.el)), this.hands.el, this.coachBox, this.lesson.el));
+      ...this.nears.flatMap((n) => n.slots.map((s) => s.el)), this.hands.el, this.coachBox, this.lesson.el, ui.talk.edge()));
     this.coach = new Coach(ui, this.coachBox);
 
     const on = (name, fn) => ui.bus.on(name, (e) => { if (ui.screen === 'ride') fn.call(this, e || {}); });
@@ -1693,10 +1701,11 @@ class Thumbs {
       jump: h('div', 'pad jump', h('span', '', 'Jump')),
       boost: h('div', 'pad boost', this.level, h('span', '', 'Boost')),
       grab: h('div', 'pad grab', h('span', '', 'Grab')),
+      talk: ui.talk.pad(), // only while there are voices, see talk.js
     };
     this.picks = [['tail', 'Tail'], ['indy', 'Indy'], ['mute', 'Mute'], ['melon', 'Melon']].map(([id, name]) => h('span', '', { 'data-grab': id }, name));
     this.grabs = h('div', 'grabs', ...this.picks);
-    this.el = h('div', 'touch', { hidden: true }, this.stick, this.pads.grab, this.pads.boost, this.pads.jump, this.grabs,
+    this.el = h('div', 'touch', { hidden: true }, this.stick, this.pads.grab, this.pads.boost, this.pads.jump, this.pads.talk, this.grabs,
       h('button', 'halt', { type: 'button', 'aria-label': 'Pause' }), h('button', 'tuner', { type: 'button', 'aria-label': 'Next radio station' }, radioMark()),
       h('button', 'hail', { type: 'button', 'aria-label': 'Wave' }, picture('<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.6 21.5C6.4 19.4 4 17 3 15c-.6-1.3 1-2.3 2-1.300l2.2 2V7.300c0-1.7 2.500-1.7 2.5 0V5.400c0-1.7 2.500-1.7 2.5 0v1.500c0-1.7 2.500-1.7 2.5 0v1.900c0-1.6 2.400-1.6 2.4 0V15c0 3-1 4.700-2 6.500zM19.5 2.500l2-1 .8 1.600-2 1zM1.5 5.500l2-1.2 1 1.500-2 1.200z"/></svg>')));
     const on = (type, fn) => this.el.addEventListener(type, fn, { passive: false });
@@ -1712,7 +1721,7 @@ class Thumbs {
   show(on) {
     if (this.el.hidden !== on) return;
     this.el.hidden = !on;
-    this.place();
+    this.place(); if (!on && [...this.holds.values()].includes('talk')) this.mouth(false);
     this.holds.clear();
     Object.assign(this.state, { steer: 0, pitch: 0, jump: false, grab: null, boost: false });
     for (const k in this.pads) flag(this.pads[k], 'on', false);
@@ -1724,7 +1733,7 @@ class Thumbs {
   // Where the buttons are, read once so that a touch can be matched to the nearest.
   place() {
     if (this.el.hidden) return;
-    this.spots = Object.entries(this.pads).map(([kind, el]) => { const r = el.getBoundingClientRect(); return { kind, x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2, r: r.width / 2 }; });
+    this.spots = Object.entries(this.pads).filter(([, el]) => !el.hidden).map(([kind, el]) => { const r = el.getBoundingClientRect(); return { kind, x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2, r: r.width / 2 }; });
     if (![...this.holds.values()].includes('stick')) this.rest();
   }
 
@@ -1751,6 +1760,7 @@ class Thumbs {
     if (!kind || [...this.holds.values()].includes(kind)) return;
     this.holds.set(e.pointerId, kind);
     try { this.el.setPointerCapture(e.pointerId); } catch { /* already lifted */ }
+    if (kind === 'talk') return this.mouth(true);
     const s = this.state;
     if (kind === 'stick') { this.ox = e.clientX; this.oy = e.clientY; flag(this.stick, 'rest', false); this.lean(e.clientX, e.clientY); }
     else {
@@ -1776,13 +1786,15 @@ class Thumbs {
   lift(e) {
     const kind = this.holds.get(e.pointerId), s = this.state;
     if (!kind) return;
-    this.holds.delete(e.pointerId);
+    this.holds.delete(e.pointerId); if (kind === 'talk') return this.mouth(false);
     if (kind === 'stick') { s.steer = s.pitch = 0; this.rest(); } else flag(this.pads[kind], 'on', false);
     if (kind === 'jump') s.jump = false;
     if (kind === 'boost') s.boost = false;
     if (kind === 'grab') { this.pick(null); flag(this.grabs, 'on', false); }
     this.send();
   }
+
+  mouth(open) { flag(this.pads.talk, 'on', open); this.ui.talk.send('press', [open], ''); }
 
   // The stick appears under the thumb and is dragged along by it, so turning back always answers at once.
   lean(x, y) {

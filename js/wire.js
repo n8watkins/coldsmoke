@@ -1,10 +1,12 @@
 // What goes over the wire on a shared run, for both ends of it: js/net.js in the browser and worker/ on the server read and write it with
 // this one file, so neither knows anything the other does not. No page and no network in here: it runs in Node as well.
 //
-// How a rider is right now goes ten times a second as SIZE bytes, always the same numbers in the same order (FIELDS). Everything else, who
-// is there and what they are up to, are short lists in JSON, see room-logic.js. Whatever arrives is checked here before anybody uses it.
-export const WIRE = 1;            // goes up whenever two versions of the game could not play together any more
-export const MOST = 4;            // people in one room
+// How a rider is right now goes ten times a second as SIZE bytes, always the same numbers in the same order (FIELDS), and what somebody says as
+// pieces of a tenth of a second (`say`). Everything else, who is there and what they are up to, are short lists in JSON, see room-logic.js.
+// Whatever arrives is checked here before anybody uses it.
+export const WIRE = 2;            // goes up whenever two versions of the game could not play together any more
+export const MOST = 64;           // people in one room
+export const ROWS = 100;          // on the table of how it went: in a room where people come and go the lowest drop off
 export const LONGEST = 600;       // bytes in any message a browser may send
 export const LETTERS = 'BCDFGHJKMNPQRSTVWXZ23456789'; // of a room code: nothing that looks like something else, and no vowels, so no words
 export const NAME = 12;           // letters in a name
@@ -72,18 +74,30 @@ export function read(D, V) {
   }
   const l = Math.hypot(V[P.q0], V[P.q1], V[P.q2], V[P.q3]); return l > 0.8 && l < 1.2;
 }
+// What a room sends in one go: the states of any number of riders, one behind the other. Calls fn with each of them, a DataView.
+export function unpack(data, fn) { const kind = new Uint8Array(data); for (let o = 0; o + SIZE <= kind.length && kind[o] === 1; o += SIZE) fn(new DataView(data, o, SIZE)); }
 export const headOf = (D) => ({ who: D.getUint8(1), run: D.getUint8(2), rate: D.getUint8(3) / 100, at: D.getUint32(4, true) });
+
+// ---- A voice ------------------------------------------------------------------------------------------------------------------------------
+// 2, who, a count that goes round, and NEAR or ALL or both, for whom it is, with FIRST where a sentence begins. Then the sound, see speech.js.
+export const NEAR = 1, ALL = 2, FIRST = 4, EARSHOT = 75; // and how many metres somebody is heard who talks to those around them
+export const VOICES = 6, PAUSE = 700; // how many somebody hears at once, whoever began first, and ms of silence after which a voice makes room for another
+const SAY = 4, MOUTHFUL = 1000;   // bytes before the sound, and the most that one message can be
+export function say(bits, count, sound) { const B = new Uint8Array(SAY + sound.length); B[0] = 2; B[2] = count; B[3] = bits; B.set(sound, SAY); return B; }
+export const isSaid = (B) => B[0] === 2 && B.length > SAY + 3 && B.length <= MOUTHFUL && B[3] < 8 && (B[3] & 3) > 0;
+export const said = (B) => ({ who: B[1], count: B[2], bits: B[3], sound: B.subarray(SAY) });
 
 // ---- Playing it back ----------------------------------------------------------------------------------------------------------------
 // States arrive late, bunched up, or not at all. So everybody is shown a little in the past, where the state before and the one after are
 // both known, and glides from one to the other. When nothing comes for a moment they are taken to keep going; after that they stand still
-// where they are, and whoever draws them lets them fade (see `quiet`). now is always our own clock, in ms.
-const KEEP = 24, LEAST = 150, LONG = 420, GAP = 100, GUESS = 280, JUMP = 8; // states kept; ms behind: at least and at most; ms between two; ms to guess ahead; metres beyond what speed explains
+// where they are, and whoever draws them lets them fade (see `quiet`). In a crowd the room passes on fewer states of those who are far off, and they
+// are shown that much later (`gap`). now is always our own clock, in ms.
+const KEEP = 24, LEAST = 150, LONG = 420, GAP = 100, GUESS = 280, JUMP = 8; // states kept; ms behind: at least and at most, besides the gap; ms between two; ms to guess ahead; metres beyond what speed explains
 const wrap = (a) => a - Math.PI * 2 * Math.round(a / (Math.PI * 2));
 const G = 9.8;
 export class Track {
   constructor() { this.ring = Array.from({ length: KEEP }, () => ({ at: 0, rate: 1, V: new Float64Array(N) })); this.out = new Float64Array(N); this.scratch = new Float64Array(N); this.clear(); }
-  clear() { this.n = 0; this.base = Infinity; this.next = Infinity; this.turn = 0; this.behind = LEAST; this.shake = 0; this.play = null; this.heard = -Infinity; this.last = null; this.cut = true; }
+  clear() { this.n = 0; this.base = Infinity; this.next = Infinity; this.turn = 0; this.behind = LEAST; this.shake = 0; this.play = null; this.heard = -Infinity; this.last = null; this.cut = true; this.gap = this.gone = GAP; }
   // A state has come in: how it reads in their time (at), and when it got here. D: a DataView.
   take(D, got) {
     if (!read(D, this.scratch)) return false;
@@ -94,6 +108,7 @@ export class Track {
     this.shake = Math.max(lag - this.base, this.shake * 0.985); this.heard = got;
     let i = this.n; while (i > 0 && this.ring[i - 1].at > when) i--;
     if (i > 0 && this.ring[i - 1].at === when) return true; // twice the same
+    if (i > 0 && i === this.n) { const g = Math.min(when - newest, 1200), V = this.ring[i - 1].V, moving = (A) => A[3] * A[3] + A[4] * A[4] + A[5] * A[5] > 1; if (moving(V) && moving(this.scratch)) { this.gap += (Math.max(GAP, Math.min(g, this.gone)) - this.gap) * 0.4; this.gone = g; } } // one that is lost is no wider gap yet
     if (this.n === KEEP) { if (i === 0) return true; this.ring.push(this.ring.shift()); i--; this.n--; } // the oldest makes room
     const s = this.ring.splice(this.n, 1)[0]; s.at = when; s.rate = D.getUint8(3) / 100 || 1; s.V.set(this.scratch); this.ring.splice(i, 0, s); this.n++;
     return true;
@@ -107,8 +122,8 @@ export class Track {
     this.cut = !were || Math.hypot(O[0] - x, O[1] - y, O[2] - z) > JUMP + dt / 1000 * 1.6 * Math.hypot(O[3], O[4], O[5]); return true; // set down somewhere else since last time?
   }
   find(now, dt) {
-    const want = Math.min(LONG, Math.max(LEAST, this.shake + GAP + 25));
-    this.behind += Math.min(dt * 0.06, Math.max(-dt * 0.04, want - this.behind)); // stretched so gently that nobody sees it
+    const want = Math.min(LONG, Math.max(LEAST, this.shake + GAP + 25)) + this.gap - GAP, more = want - this.behind;
+    this.behind += Math.min(dt * (more > 120 ? 0.25 : 0.06), Math.max(-dt * 0.04, more)); // stretched so gently that nobody sees it, and faster only for somebody who is getting far away
     let t = now - this.base - this.behind; const { ring, n } = this, first = ring[0].at;
     if (this.play !== null && t < this.play && this.play - t < 1000) t = this.play; // never backwards
     this.play = t;

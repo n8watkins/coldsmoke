@@ -28,7 +28,7 @@ const LAYOUTS = [
 ];
 
 // Standard gamepad mapping.
-const PAD = { jump: 0, mute: 1, indy: 2, tail: 3, melon: 5, boost: 7, up: 12, down: 13, left: 14, right: 15 };
+const PAD = { jump: 0, mute: 1, indy: 2, tail: 3, melon: 5, talk: 6, boost: 7, up: 12, down: 13, left: 14, right: 15 };
 const PAD_TAP = [[0, 'confirm'], [9, 'pause'], [8, 'reset'], [4, 'camera'], [10, 'wave'], [11, 'radio']];
 const PAD_MENU = [[0, 'confirm'], [9, 'start'], [1, 'back'], [12, 'up'], [13, 'down'], [14, 'left'], [15, 'right'], [4, 'turnleft'], [5, 'turnright']];
 
@@ -69,19 +69,23 @@ export class Input {
     this.letters = LAYOUTS.find((l) => l.speak.test(navigator.language))?.keys || {};
     navigator.keyboard?.getLayoutMap?.().then((map) => { this.letters = {}; for (const [code, key] of [...map, ...map]) this._learn(code, key); this.onDevice?.(this._device); }, () => {});
     this.onMute = null;          // called when the key for it goes down, whatever the game is busy with
+    this.onTalk = null;          // called with true when the key for talking goes down and with false when it comes up, in menus as well; and with the time of the key, by the clock of the page
+    this.talk = { key: false, pad: false }; // what holds it down at the moment
 
     const on = (name, fn, opts) => addEventListener(name, fn, opts);
     on('keydown', (e) => this._down(e));
     on('keyup', (e) => this._up(e));
     // Keys released while the page is not looking never send keyup. And nobody can ride without looking, so ask for a pause.
     on('blur', () => this.away());
-    on('pagehide', () => this.release());
-    document.addEventListener('visibilitychange', () => { if (document.hidden) this.release(); });
+    on('pagehide', () => { this.release(); this.hush(); });
+    // The menu of the right mouse button takes the keyup for itself as well, and the page is told nothing. A finger that rests somewhere has none that does.
+    on('contextmenu', (e) => { if (!e.defaultPrevented && this.device !== 'touch') { this.release(); this.hush(); } });
+    document.addEventListener('visibilitychange', () => { if (document.hidden) { this.release(); this.hush(); } });
     on('pointerdown', (e) => { this.device = e.pointerType === 'touch' ? 'touch' : 'keyboard'; }, { capture: true, passive: true });
     target.addEventListener('pointerdown', () => { if (!document.hasFocus()) window.focus(); });
     const count = () => { this.pads = this._list().filter(Boolean).length; if (this._menu) this._watchPad(); };
     on('gamepadconnected', count);
-    on('gamepaddisconnected', () => { count(); if (this.device === 'gamepad') this.away(); });
+    on('gamepaddisconnected', () => { count(); this._talk('pad', false); if (this.device === 'gamepad') this.away(); });
     count();
   }
 
@@ -113,7 +117,14 @@ export class Input {
     if (fn) this._watchPad();
   }
 
-  away() { this.release(); if (!this._menu) this.taps.add('pause'); }
+  away() { this.release(); this.hush(); if (!this._menu) this.taps.add('pause'); }
+
+  // The key for talking is not one of the ride: it stays down when a menu opens or closes. Who looks at another page has let go of it.
+  _talk(by, down, when) { const { talk } = this, was = talk.key || talk.pad; talk[by] = down; const is = talk.key || talk.pad; if (is !== was) this.onTalk?.(is, when); }
+  hush() { this.stale ||= this.talk.pad || document.hidden; this.talk.key = this.talk.pad = false; this.onTalk?.(false); } // whatever it was that held it: a button on the page does not come by here
+  // A gamepad is told to every page that can be seen, also while it plays another game in another window. That one does not open the microphone here.
+  // Nor does it when somebody comes back to this page with the trigger still down (`stale`): it has to come up first.
+  _pull(raw) { const down = !!(raw >> PAD.talk & 1); if (!down) this.stale = false; else if (!(document.hasFocus?.() ?? true)) this.stale = true; this._talk('pad', down && !this.stale); }
 
   release() {
     for (const code in this.stamp) this.stamp[code] = 0;
@@ -162,6 +173,7 @@ export class Input {
     this._learn(e.code, e.key, e.shiftKey);
     if (document.activeElement?.type === 'text' && !/^(Enter|NumpadEnter|Escape|ArrowUp|ArrowDown)$/.test(e.code)) return; // somebody is writing their name, and there may be an M in it
     if (e.code === 'KeyM') { e.preventDefault(); if (!e.repeat) this.onMute?.(); return; }
+    if (e.code === 'KeyB') { if (!e.repeat) { this.device = 'keyboard'; this._talk('key', true, e.timeStamp); } return; }
     if (this._menu) return this._menuKey(e);
     this._shift(e);
     const hold = HOLD[e.code], tap = TAP[e.code];
@@ -176,9 +188,9 @@ export class Input {
   }
 
   _up(e) {
-    this._shift(e);
+    this._shift(e); if (e.code === 'KeyB') this._talk('key', false);
     // macOS sends no keyup for anything released while Command is down.
-    if (e.key === 'Meta') return this.release();
+    if (e.key === 'Meta') { this._talk('key', false); return this.release(); }
     // With both Shifts down, Windows reports only one of them coming up.
     if (e.key === 'Shift') this.stamp.ShiftLeft = this.stamp.ShiftRight = 0;
     if (e.code in this.stamp) this.stamp[e.code] = 0;
@@ -233,7 +245,7 @@ export class Input {
     y = on(PAD.down) ? -1 : on(PAD.up) ? 1 : y;
     out.steer = larger(out.steer, stickSteer(x));
     out.pitch = larger(out.pitch, stickPitch(x, y));
-    if (on(PAD.jump)) out.jump = true;
+    this._pull(raw); if (on(PAD.jump)) out.jump = true;
     if (on(PAD.boost)) out.boost = true;
     for (let i = 0; i < 4; i++) if (on(PAD[GRABS[i]])) out.grab = GRABS[i];
     if (fresh) for (const [i, tap] of PAD_TAP) if (fresh & (1 << i)) out.pressed.add(tap);
@@ -255,7 +267,7 @@ export class Input {
 
   _padMenu(pad) {
     const raw = this._bits(pad), fresh = raw & ~this.padHeld, nav = this.padNav, now = performance.now();
-    this.padHeld = raw;
+    this.padHeld = raw; if (fresh >> PAD.talk & 1) this.device = 'gamepad'; this._pull(raw);
     let cmd = null;
     for (const [i, c] of PAD_MENU) if (fresh & (1 << i)) cmd = c;
     // The stick, and a held direction, repeat like a held key.

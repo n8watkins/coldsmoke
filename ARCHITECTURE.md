@@ -42,6 +42,7 @@ no per-frame garbage in hot loops, no `texture()` with implicit derivatives insi
 | `bears.js` `bear.js` `bearpose.js` | Bears: where they live and what they make of you; body and coat; skeleton, gaits and poses |
 | `others.js` `company.js` | Everybody else on the hill: drawing them, whoever steers them; and the ones the computer steers |
 | `together.js` `net.js` `wire.js` `lobby.js` | Riding with friends: what the game makes of a room; the line to it; what goes over the line and how it is played back; the boards |
+| `voice.js` `speech.js` `mic.js` `talk.js` | Voice chat: who is heard, and what the microphone does; sound into bytes and back, when to send and when to play; the microphone on its own thread; switches and signs |
 | `../worker/` | The server the rooms live on. The game rides without it |
 | `forest.js` `props.js` `signs.js` `particles.js` `trails.js` | Trees, man-made things, gates and signs, spray, tracks in the snow |
 | `pipework.js` `dress.js` | What the superpipe looks like; flags, nets, tents, crowd, height poles and the judges' stand of a competition |
@@ -459,12 +460,12 @@ the swinging) and `every` (seconds between two looks around) to be changed on th
 
 ## Riding together (`together.js`, `net.js`, `wire.js`, `lobby.js`, `worker/`)
 
-Up to four people in a room with a code of four characters. Alone none of it runs: no line is opened and nothing is asked for before somebody presses
+Up to 64 people in a room with a code of four characters. Alone none of it runs: no line is opened and nothing is asked for before somebody presses
 "Ride together", and where there are no rooms (`roomsAt()` in `net.js`: any address but the owner's two and `wrangler dev`) that button never comes up.
 
 - `wire.js` is shared by the page, the server and the tests: the messages, what is allowed in them, a state as 76 bytes, numbers in a fixed order
-  (`FIELDS`), and `Track`, which plays somebody back from their states: at least 150 ms late, more on a line that shakes, gliding from one to the next, going
-  on by themselves for 280 ms when nothing comes. `WIRE` goes up when two versions could not play together any more.
+  (`FIELDS`), and `Track`, which plays somebody back from their states: at least 150 ms late, more on a line that shakes and as much more as their states are
+  further apart than 100 ms, gliding from one to the next, going on by themselves for 280 ms when nothing comes. `WIRE` goes up when two versions could not play together any more.
 - `net.js` keeps the line: says hello, asks "are you there" every 10 s, tries again after 0.4 to 8 s with the same key, so that it is the same place in the room.
 - `together.js` is the only one who knows both the game and the room. The lobby is the briefing (`state 'brief'`) with other boards. A press goes to its `act()` first.
   `at(level)` gives the mountain and the light of the room to `Game.choose`; `gate()` says in `Game.drop` whether three seconds are to be counted, `left()` how many
@@ -472,42 +473,84 @@ Up to four people in a room with a code of four characters. Alone none of it run
   A result is owed (`owed`) until our name is on the table of the room, because a line can be dead without knowing it. Starting over goes to the run that the others are on, and waits with them while it is counted down.
   When the graphics are lost in a room, `off()` tells the others at once that we ride no more. While the picture is built afresh (`shut`) what the room says is only written down, and
   `home()` goes by it. After `Game.fail()` the line is closed (`stop()`) without a goodbye, so that a page loaded again gets the same place back. The name is kept under `name` in the store.
-- `lobby.js` draws the door, the room, the count, the dots on the map and the table. Names are only ever set as text.
+- `lobby.js` draws the door, the room, the count, the dots on the map and the table. Names are only ever set as text. Up to four people have a line each, more stand in two columns
+  that scroll, with the host and oneself on top; the table shows the best twelve, and oneself below them if one is further down.
 - `worker/room-logic.js` is a room as plain logic, tested without a server; `room.js` gives it sockets that hibernate, storage and an alarm (`tests/room.test.mjs` has stand-ins for those); `limits.js` counts;
   `day.js` is the account of all rooms for the day; `index.js` lets in whoever comes from the game.
 
 Browser to room, all JSON but the states: `hello {v, name, look, gear, hill, key}` (`look` as `packLook` writes it; the browser makes up its own key, so a hello said twice is one person), `me`, `ready {on}`, `hill {level, seed, light}` and `go` (the host; a second one within the count is the other half of a double click and does nothing), `print {n, p}`,
 `on {n}`, `down {n, score, time, marks}`, `off`, `bye`. Room to browser: `in {id, key, code}`, `room {code, host, hill, run, table, people}`, whole, after every change,
-`go {n, in}`, and the states of the others as they came, with who it is in the second byte.
+`go {n, in}`, `some {…}`, only what has changed in a big room (`join()` in `net.js` puts it in its place), and states: one, or as many as there are one behind the other, 76 bytes each, with who it is in the second byte (`unpack()`).
+
+**Many of them.** With four people every state went on to everybody at once. With 64 that would be 40,000 messages a second, so:
+
+- The room collects and sends everybody one bundle in 95 ms (`TICK`, `flush()`; no clock runs for it, the next state that comes in sets it off), with those states in it that are new and due: of whoever is within 120 m every one, up to 250 m every other, up to 600 m
+  every fourth, beyond that one a second (`REACH`). Up to six people (`FEW`) still get each state as it comes. Only who rides gets any, and only of their own run.
+- A browser sends less while nobody is near: 10 a second, 5 when the nearest is over 130 m away, 2.5 over 260 m (`REACH` in `together.js`).
+- Who comes, goes or is ready goes out as `some`, at most every 200 ms (`HUSH`, `release()`); everything is said again to whoever comes in or back.
+- Whoever stops the game on the hill sends nothing any more, but they are still there to talk to. So they say once more where they stand as they stop, and whoever comes onto the hill or goes on is told where everybody on their run is
+  (`around()`). A room that nobody sends anything to is put to sleep and forgets all of it: the last state of each is kept with their line (`serializeAttachment()`, four times a second at most) and read back when it wakes up (`recall()`).
+- Drawn is everybody, but in `others.js` rank counts (`byRank`: those in the picture first, then the nearest): the first 5 to 8 (`CLOSE`) are posed in every frame, the next every other, then every fourth and eighth; the full body for
+  the first four at most, lighter ones for the rest; names over the seven nearest. Whoever is between the camera and the player is seen through (`before()`). With no more of them than `CLOSE` nothing is any different from riding alone with `company.js`.
+- Everybody has a place at the gate (`placeOf(slot)`): eleven to a pair of rows, 1.9 m apart, up to 22 m back. For whoever starts further back the clock runs from where the front row stands, and has a quarter of a second on it then (`T.rolling`), because they come past there on the roll. So it is fair to a few tenths.
+  At the bottom one pulls up at the nearest spot where nobody stands (`berth()`), and whoever comes to a halt inside somebody else all the same is shown a step or two away from it (`apart()`).
+
+**An open mountain.** The host says how it goes (`open {on}`): everybody together after three seconds, or nobody waits for anybody. Then the run is there for as long as the hill is, one drops in from the lobby, stands at the gate
+until one pushes off (`left()` is `Infinity` until then), and goes straight back up from the results. The table keeps the best ride of each, up to 100 (`ROWS`), also of those who have left, and beside it their time on another one if that was less (`fast`).
+A result is owed (`Together.owed`) until it is on the room's table, whatever one does meanwhile: whoever comes down while the line is dead and goes up again at once does not lose it.
+A host who drops in on what they have just picked waits for the room to say which run that is (`Together.after`). While the host looks at other mountains the run on the last one goes on (`S.before`): whoever comes down it meanwhile is still written on its table, and back there everything is as it was, unless somebody has ridden another one by then.
+When the host goes back to starting together, whoever still stands at the gate goes along. Together or not: a level that the host has already looked at is the same mountain in the same light when they come back to it (`Together.been`).
+
+**Voices.** Two switches, `near` and `all`: whoever is within 75 metres (`EARSHOT`), and the whole room. Each works both ways: whoever has one on hears the others who have it on, and is heard by them. So nobody
+is listened to by somebody they do not know of. They are off at the start of every visit, and while both are off the microphone is off as well; only how one talks and how loud the others are is remembered (`settings.talk`, `settings.voices`).
+Whoever listens hears everybody about equally loud, whatever their microphone (`Even` in `speech.js`), and well above the music, which steps back while there is a voice loud enough to be understood.
+
+- The way of a word: `mic.js` hands over the microphone from its own thread → `Voice.take()` → `Gate` (with an open microphone: is anybody saying anything?) → `Talker`, pieces of a tenth of a second that begin a moment before the word → `Packer`, 16,000 samples a
+  second at four bits each (IMA ADPCM) → 807 bytes over the line that is there anyway → `Party.talk()` in the room, straight on to everybody who may hear it → `Voice.hear()` → `Line`, which says when each piece is to be played so that there are
+  no gaps → a panner and a filter for each voice, by where they are (`Together.where()`).
+- The room looks at who it is from and who has which switch on, and neither at the sound nor back at it: nothing that is said is kept anywhere. In the room everybody who is not on the hill counts as near, on the hill it goes by metres on the same run.
+  Nobody hears more than six at once (`VOICES` in `wire.js`), whoever began first: with sixty microphones open there is no more to understand, and only so does it stay cheap. The room does not tell a seventh that they are too late; their page
+  sees it by itself, from how many it hears as they begin (`Voice.late`).
+- A line that is behind drops words, never a rider: `Net.talk()` sends nothing while more than 5000 bytes are waiting.
+- `Together.reach()` says for whom there is any point in talking. When nobody can hear us nothing is sent, and the sign at the edge of the ride and the button in the room say so: with a key held down at once, with an open microphone after a second (`Voice.vain`).
+- The microphone button is held down with the mouse or a finger. The page listens for the moment they let go, not the button: one that has been moved or taken away meanwhile hears nothing of it, and the microphone would stay open. Enter and A cannot hold it: they open nothing, and a note says which key to hold. The key for it (B, LT, the microphone button) is no key of the ride: `Input` keeps it apart (`onTalk`, `hush()`), so it stays down when a menu opens and goes up when the page loses the player. A gamepad tells every page that can be seen what is pressed on it: the trigger counts only while ours has the focus. M silences voices with everything else.
+- Off is off, also in the middle of a word and while the picture is built anew after the graphics card was lost: the boards of a room work then too. An open microphone that has been turned off (`still`) stays off when a headset is unplugged and another microphone takes over. What was said before the key went down goes nowhere, also when the page was building a mountain and gets to
+  listen only afterwards: every block says when it was recorded, by the clock of the sound card, and `Voice.begin()` works out from the moment of the press which of them were before it. Only the lead-in of 60 ms goes along. `tests/microphone.test.mjs` sees to all that.
+- For nine seconds after a microphone opens (`SETTLE`) the game is all but silent. The browser's echo canceller has to get to know the room first, and until then it takes the music for an echo of itself and cuts our words out together with it.
+- `talk.js` has everything that is to be seen of it: the row in the room, the board "Voice chat", the button in the pause, the names at the edge of the ride and the button for the thumb; where there is none of that, a small microphone on the big yellow button (`data-mic` on the root) says that ours is open. "Whom you hear" has everybody with a voice on, in grey those who have only the other switch on; while the board is up everybody
+  keeps their button, so nobody else is silenced than the one aimed at. The marks beside the names are `Lobby.mouths()`. In a crowd the names of those who talk go to the top of the list (`order` in `ui.css`) for as long as they do and four seconds more, and on
+  the table at the bottom, which has room for twelve, its last line names the others. The green sign over somebody's head is `sign()` in `others.js`. The music goes down a little while somebody talks (`GameAudio.duck()`).
 
 What to know about it:
 
 - **Nothing waits for the line.** When it is down the run goes on, and the others see a rider fade away (1.5 s without a word) and come back. Their place is theirs for ten minutes;
   only in a full room somebody new gets it, and not in the first minute (`HOLD`).
 - On a shared run time never slows down (`pace` is 1), First Tracks does not stop for lessons, `company.js` casts nobody, and nobody bumps into anybody
-  (`others.add({ solid: false, colour, name })`). Everybody has a place of their own at the gate and at the bottom (`Physics.aside`).
+  (`others.add({ solid: false, colour, name })`). Everybody has a place of their own at the gate (`Physics.aside`, `Physics.back`) and at the bottom.
 - The mountain is made by every browser for itself, so it has to be the same one. `printOf()` is a short sum over its trees and posts, sent once for each mountain;
   whoever differs from the host is marked, and everybody is told.
 - **Bears** are played by every browser for itself too, from the same riders. A bear minds whoever is nearest, and once it is after somebody it stays with them
   (`Bears.whose`). So all see it run after the same person, but only that one can be caught, shoved or paid for it. The others hear a growl over there.
 - **The room believes what it is told.** It does not know the mountain, so whoever changes their game can claim any score. That is all right among friends with a
   link, and why there is no list of the best of all people. Own medals and best scores are kept by each browser, as alone.
-- Nobody is asked for a name of their own: one is lent, and what is typed is up to 12 characters of plain text. There is no chat. Addresses are never kept: the account of the day counts them for ten minutes under
+- Nobody is asked for a name of their own: one is lent, and what is typed is up to 12 characters of plain text. Nobody can write to anybody. Addresses are never kept: the account of the day counts them for ten minutes under
   a number made with a salt of that day.
 
 What it costs. A visit is only files and free: `run_worker_first` in `wrangler.jsonc` sends the server nothing but `/room/*`. One person riding sends 10 states a
 second (2 standing still, none paused), and Cloudflare counts 20 of those as one request; what goes out is free. Four people who ride for an hour without a break are
 144,000 messages, 7,200 requests. The room was measured here at about 0.5 ms of work a message: 72 s, 9 GB-s an hour, if Cloudflare only counts that. If it counts the room as awake
 all the time, because there is never a quiet moment, it is 450. The free plan has 100,000 requests and 13,000 GB-s a day, so 13 hours of four people by requests; paid, an hour is
-less than a cent. `limits.js` stops at 1,000,000 messages a day (50,000 requests, about 7 hours of four people), 400 new rooms a day, 8 for one address in ten minutes. The free plan also ends at 100,000 rows written
+less than a cent. Fifty people who ride close together all the time send 1,800,000 messages an hour, 90,000 requests: about two cents, and the free plan's day is over after 67 minutes. The room of 64 took 11 to 15 % of one core here (`node tools/crowd.mjs`).
+Who talks sends ten more a second for as long as they talk, so an hour of somebody who never stops costs as much as an hour of somebody who never stops riding. With eight of the 64 talking all the time the room took 19 %.
+`limits.js` stops at 1,000,000 messages a day (50,000 requests: about 7 hours of four people, or 33 minutes of fifty; a variable `MESSAGES` in `wrangler.jsonc` sets another number), 400 new rooms a day, 8 for one address in ten minutes. The free plan also ends at 100,000 rows written
 a day, for everything the owner has there: a room writes a row for every change of who is there, ready or down, up to 60 at once and then ten a minute (`ink`), one to three more a minute while somebody is in,
 and all rooms together stop at 60,000. The counts are stored, not held in memory: an object that hears nothing for ten seconds forgets.
-What there is no limit to for one address alone is messages: whoever fills all the rooms they may open and sends as fast as they are let comes to 26,000 a minute (measured here) and has used up the
-day for everybody in about 40 minutes. Then nobody rides together until midnight UTC, and riding alone goes on. It costs hardly anything more: `close()` does not end a line whose other end does not
+What there is no limit to for one address alone is messages, because a whole school class may sit behind one: whoever opens as many lines as they are let and sends on every one as fast as they are let
+has used up the day for everybody in a few minutes (284,000 messages a minute on 150 lines, measured here). Then nobody rides together until midnight UTC, and riding alone goes on. It costs hardly anything more: `close()` does not end a line whose other end does not
 answer, but after 1,000 more messages (`DEAF`) the room ends itself with `ctx.abort()`, which does. Everybody else in it is back in their place a second later.
 A room closes ten minutes after the last one has left and after four hours at the latest.
 
-To try it: `npx wrangler dev`, then http://localhost:8787 in two windows, or `node tools/together.mjs run`.
+To try it: `npx wrangler dev`, then http://localhost:8787 in two windows, or `node tools/together.mjs run`. With a crowd: `node tools/crowd.mjs 40 600 8787 open` fills an open mountain with simulated riders for ten minutes and prints a link to it.
 To put it on the web: push to `main`. Cloudflare runs `node --test` and, if all of it passes, `npx wrangler deploy`. The same command does it by hand.
 Its Node may be newer than yours. What passes here and fails there can be tried with `npx -y node@24 --test`.
 
@@ -601,7 +644,8 @@ Each has a test in `tests/repairs.test.mjs` that begins with the name of the fau
 The rest drive headless Chromium (Playwright). Its graphics are done in software, so they are slow, and nothing they time says much about a real GPU.
 
 - `node tools/flow.mjs ride|menus|endless|gear|lessons|levels|card` uses the real page like a person: chooses a level, drops in, steers, jumps, pauses, finishes, changes everything there is to change; goes from mountain to mountain on the run that never ends; rides First Tracks as a beginner who only does what the boards say; rides every level to its end.
-- `node tools/together.mjs run|end|lost|doors [port]` needs `npx wrangler dev` running: two browsers in one room over a line that is slow and stalls, and how far what each sees of the other is from what happened.
+- `node tools/together.mjs run|end|lost|doors|open|voice|crowd [port]` needs `npx wrangler dev` running: two browsers in one room over a line that is slow and stalls, and how far what each sees of the other is from what happened; `voice` has them talk to each other through a made-up microphone and listens to what comes out; `crowd` is one browser among forty simulated riders.
+- `node tools/crowd.mjs [people] [seconds] [port] [together|spread|open]`: so many riders without browsers. How long a state is on the way by distance, and what the server has to work for it. `VOICES=8` has eight of them talk all the time.
 - `node tools/shot.mjs 'dev/x.html?a=1' out.png 1280 720` serves the folder, opens the page, waits for `window.__ready`, prints console errors and
   `window.__log`, and saves a screenshot.
 - `dev/play.html?film=...` rides the real game with the autopilot at a fixed 60 Hz and paints only the moments asked for: course distances

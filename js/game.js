@@ -158,6 +158,7 @@ export class Game {
     for (const b of [bus, this.demoBus]) b.on('brush', (e) => { if ((e.what || 'tree') === 'tree') this.forest.shake(e.x, e.y, e.z, e.strength); });
     input.onMute = () => this.mute();
     this.together = new Together(this); // with friends, see there. Alone it does nothing
+    input.onTalk = (down, when) => this.together.hold(down, when);
     this.taps = [];
     // Whatever else lives on the hill. Each of them may have: setWorld(world, level) when a mountain has been raised, reset(R) when somebody new
     // sets off down it or the picture cuts elsewhere, step(dt, R, game) every frame, and warm(R) to stand in front of the camera once before
@@ -171,8 +172,8 @@ export class Game {
   // Whatever the storage holds, made into settings. What this version does not know stays in there.
   tidy(saved) {
     const loud = (v) => v >= 0 && v <= 1, tier = (v) => Object.hasOwn(TIERS, v);
-    const s = settingsFrom(saved, { quality: 'auto', music: 0.7, effects: 0.8, muted: false, station: 'front', gear: 'board', keys: true, seed: 7, condition: 'bluebird', taste: 'mix' },
-      { quality: (v) => v === 'auto' || tier(v), auto: tier, music: loud, effects: loud, own: (v) => readyOf(readLook(v)) < 0, seed: (v) => Number.isInteger(v) && v > 0, condition: (v) => CONDITIONS.some((c) => c.id === v), taste: (v) => TASTES.some((t) => t.id === v) });
+    const s = settingsFrom(saved, { quality: 'auto', music: 0.7, effects: 0.8, muted: false, station: 'front', gear: 'board', keys: true, seed: 7, condition: 'bluebird', taste: 'mix', talk: 'push', voices: 0.8 }, // talk: how, see voice.js. What is on is asked for anew on every visit
+      { quality: (v) => v === 'auto' || tier(v), auto: tier, music: loud, effects: loud, voices: loud, talk: (v) => v === 'push' || v === 'free', own: (v) => readyOf(readLook(v)) < 0, seed: (v) => Number.isInteger(v) && v > 0, condition: (v) => CONDITIONS.some((c) => c.id === v), taste: (v) => TASTES.some((t) => t.id === v) });
     s.look = readLook(s.look ?? s.outfit); delete s.outfit; // it used to be the number of one of four
     return s;
   }
@@ -390,7 +391,7 @@ export class Game {
   drop() {
     const { ride, goals, lessons, level, world } = this; this.endless.stop(); // while it is still known what the last one was worth
     this.audio.unlock(); this.asked = null;
-    const wait = this.together.gate(), alone = !this.together.n; ride.aside = this.together.aside;
+    const wait = this.together.gate(), alone = !this.together.n; Object.assign(ride, this.together.place);
     this.state = 'run'; this.R = ride.state; this.R.gear = this.settings.gear; ride.reset(); this.pilot.reset(); this.replay.reset(); this.fresh(); this.forest.reset();
     this.judges.start(level.judged ? world.plan : null);
     const { done } = this.entry(), all = level.goals.findIndex((g) => g.kind === 'moves'); // whoever still has to try all the moves is told when for each, known or not
@@ -473,7 +474,7 @@ export class Game {
 
   async action(name, value) {
     if (this.stopped) return; this.audio.unlock();
-    if (this.busy && !this.raising && !['mute', 'volume', 'keys', 'station', 'songs', 'shuffle'].includes(name)) return; // the loading picture has no other buttons
+    if (this.busy && !this.raising && !['mute', 'volume', 'keys', 'station', 'songs', 'shuffle', ...(this.together.on ? ['voice', 'ready', 'quit'] : [])].includes(name)) return; // the loading picture has no other buttons, but in a room the boards stay up, and whoever lets go of the one to talk with has let go of it
     if (this.together.act(name, value)) return;
     if (name === 'start' && this.busy) this.eager = true; // drop in as soon as the mountain stands
     else if (name === 'start' || name === 'restart') {
@@ -551,11 +552,11 @@ export class Game {
   }
   // It ends at the title, or in the briefing they were reading, and if they had asked to drop in, on the way down.
   async rebuild() {
-    const { state, eager } = this;
+    const { state, eager } = this, { on } = this.together;
     this.together.off(); this.busy = true; this.loop++; this.quiet(); this.state = 'boot'; this.audio.setScene('title'); // nobody is riding now, and nothing should sound as if
     this.recanvas();
     try { await this.boot(); } catch (e) { return this.fail(e); }
-    if (state === 'brief' && this.state === 'title') { this.brief(); if (eager && !this.together.on) { await this.watched(); if (this.state === 'brief' && !this.busy) this.drop(); } }
+    if (state === 'brief' && this.state === 'title' && !on) { this.brief(); if (eager) { await this.watched(); if (this.state === 'brief' && !this.busy) this.drop(); } }
   }
   // Phones take the graphics away from pages in the background, and drivers restart. Once somebody is looking, build it all afresh
   // and go back to the menu. If it went before their eyes the picture may have been too much for it, so take a lighter one.
@@ -637,7 +638,7 @@ export class Game {
     if (this.over > 1.2 && this.state === 'run' && (again || on('confirm'))) this.over = 99; // seen it before
     const live = this.state !== 'pause', auto = this.state === 'run' && this.bot; let R = this.R;
     if (auto) keys = this.pilot.control(R, dt * this.time);
-    if (this.gate && this.state === 'run') { const s = this.together.left(); ui.lobby.count(s); if (s <= 0) this.off(); }
+    if (this.gate && this.state === 'run') { const s = this.together.left(auto || again || keys.pitch > 0.5); ui.lobby.count(s); if (s <= 0) this.off(); }
     if (this.state === 'run' && !this.gate) { this.goals.update(R); this.lessons.update(R, keys, dt); }
     const t = this.moved = live ? dt * this.pace(R, dt) : 0;
 

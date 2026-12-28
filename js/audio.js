@@ -1170,6 +1170,7 @@ class Mixer {
     const ceiling = p.shaper((x) => Math.sign(x) * bend(Math.abs(x)), this.out, 2);
     const limit = p.comp(-7, 0, 20, 0.001, 0.07, p.amp(dB(-1.2), ceiling));
     this.master = p.comp(-17, 10, 2, 0.018, 0.2, p.amp(dB(-3.2), limit));
+    this.talk = p.amp(1, limit); // what people say to each other (voice.js): past the glue, or every word would pull at the music
     this.mute = knob(this.out.gain, 0.015);
 
     // Group volumes. The sends have their own, so turning the music down takes its tails with it.
@@ -2142,6 +2143,7 @@ export class GameAudio {
     this.vol = { music: 0.7, sfx: 0.8 }; this.muted = false; this.scene = 'title'; this.ctx = null; this.ready = null; this.errors = 0;
     this.heat = 0.3; this.force = null; // set `force` to 0..1 to hold the intensity still (dev/audio.html)
     this.airborne = false; this.eta = this.clock = this.fell = this.took = 0; this.said = this.down = this.passed = null; this.full = false; this.mult = 1;
+    this.held = false; this.low = 1; // see `hold` and `duck`
     this.station = 'front'; this.onair = 1; this.turns = 0; this.shelf = new Shelf(); // the radio: see `tune`
     this.lesson = null; this.raced = 0; this.pace = 1; this.seen = 0; // what is being taught, the run clock, how fast it runs, the last frame
     const on = (name, fn) => bus.on(name, (d) => this.safe(() => { if (this.mountain && this.awake()) fn(d || {}, this.mountain, this.band); }));
@@ -2221,7 +2223,7 @@ export class GameAudio {
   unlock() {
     this.safe(() => {
       this.wanted = true;
-      if (this.muted) return; // no need to wake anything for silence
+      if (this.muted && !this.held) return; // no need to wake anything for silence
       if (!this.ctx) {
         const Ctx = globalThis.AudioContext || globalThis.webkitAudioContext;
         if (!Ctx) return;
@@ -2233,13 +2235,19 @@ export class GameAudio {
         this.attach(ctx);
         // Frames stop when the page is busy, so the band also has a clock of its own.
         setInterval(() => this.safe(() => this.tick()), 50);
-        document.addEventListener('visibilitychange', () => this.safe(() => { document.hidden ? ctx.suspend() : this.wake(); }));
+        document.addEventListener('visibilitychange', () => this.safe(() => { if (this.held) this.setVolume(); else if (document.hidden) ctx.suspend(); if (!document.hidden) this.wake(); }));
       }
       this.wake();
     });
   }
   // Browsers may refuse until the next click, and phones put the context to sleep after a call. Both are fine: ask again then.
-  wake() { if (!this.muted && !this.offline && this.ctx.state !== 'running') this.ctx.resume()?.catch?.(() => {}); }
+  wake() { if ((!this.muted || this.held) && !this.offline && this.ctx.state !== 'running') this.ctx.resume()?.catch?.(() => {}); }
+  // People are talking to each other, or want to: then the sound card stays awake, also while the game is silent or another page is looked at. The
+  // game itself is not heard there. Without a context yet, there is one now.
+  hold(on) { this.held = on; this.low = 1; if (on) this.unlock(); this.setVolume({}, 0.3); this.safe(() => { if (!on && this.ctx && !this.offline && (this.muted || document.hidden)) this.ctx.suspend(); }); }
+  // How much of the game is left while people talk: 1 is all of it. For somebody who says something the music steps back and the mountain a little (0.35), while
+  // the browser gets to know our microphone everything does (0.1), and then it comes back slowly.
+  duck(to) { const { low } = this; if (to === low) return; this.low = to; this.setVolume({}, to < low ? 0.09 : low < 0.2 ? 1 : 0.4); }
 
   // Builds the engine on any context. Resolves when every sample is in.
   attach(ctx) {
@@ -2362,14 +2370,14 @@ export class GameAudio {
   // The same without the ceremony, for the desk and the tests.
   async tuned(id) { this.station = id; await this.bank.own(songOf(id)); this.tuneNow(id); }
 
-  setVolume({ music = this.vol.music, sfx = this.vol.sfx } = {}) {
+  setVolume({ music = this.vol.music, sfx = this.vol.sfx } = {}, tc = 0.03) {
     this.vol = { music, sfx };
     this.safe(() => {
       if (!this.mix) return;
-      const { mix, ctx } = this, t = ctx.currentTime, m = music ** 1.5, s = sfx ** 1.5; // so the sliders feel even
-      for (const g of [mix.music, mix.mVerb, mix.mEcho]) g.gain.setTargetAtTime(m * this.onair, t, 0.03);
-      mix.radio.gain.setTargetAtTime(m, t, 0.03);
-      for (const g of [mix.sfx, mix.sVerb, mix.sEcho]) g.gain.setTargetAtTime(s, t, 0.03);
+      const { mix, ctx, low } = this, t = ctx.currentTime, away = this.held && document.hidden ? 0 : 1, m = music ** 1.5 * low * away, s = sfx ** 1.5 * (low < 0.2 ? low : 0.4 + 0.6 * low) * away; // so the sliders feel even
+      for (const g of [mix.music, mix.mVerb, mix.mEcho]) g.gain.setTargetAtTime(m * this.onair, t, tc);
+      mix.radio.gain.setTargetAtTime(m, t, tc);
+      for (const g of [mix.sfx, mix.sVerb, mix.sEcho]) g.gain.setTargetAtTime(s, t, tc);
     });
   }
   // Muted means asleep, so silence costs nothing.
@@ -2379,7 +2387,7 @@ export class GameAudio {
     this.safe(() => {
       if (!this.mix || this.offline) return;
       this.wake(); this.mix.mute.set(m ? 0 : 1);
-      if (m) setTimeout(() => this.safe(() => { if (this.muted) this.ctx.suspend(); }), 200);
+      if (m) setTimeout(() => this.safe(() => { if (this.muted && !this.held) this.ctx.suspend(); }), 200);
     });
   }
 }

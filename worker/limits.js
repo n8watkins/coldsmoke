@@ -3,20 +3,21 @@
 // The bill: Cloudflare counts 20 messages that come in to a room as one request, and the time that a room is awake. A room sleeps between
 // messages and is not paid for then (no timers, sockets that hibernate). One person riding sends 10 states a second, so four people who ride
 // for an hour without a break send 144,000 messages, which are 7,200 requests. See ARCHITECTURE.md for the rest of the sum.
-export const DAY = 1_000_000;       // messages that all rooms together take in a day: 50,000 requests, seven hours of four people riding all the time
+export const DAY = 1_000_000;       // messages that all rooms together take in a day: 50,000 requests, seven hours of four people riding all the time, or 33 minutes of fifty. MESSAGES in wrangler.jsonc sets another number
 export const SLICE = 4000;          // messages after which a room reports how many it has had, and asks whether it may go on
 export const ROOMS = 400;           // new rooms in a day
-export const OPENS = 8, TRIES = 40; // new rooms, and tries to get into one, for one address in WINDOW
+export const OPENS = 8, TRIES = 512; // new rooms, and tries to get into one, for one address in WINDOW: a whole school class may sit behind one address, and every line that is lost is one more try for each of them
 export const WINDOW = 10 * 60e3;
 // The free plan also has an end to what is written: 100,000 rows a day for everything the owner has there, and then nothing of the kind starts any more until
 // midnight. So all rooms together stop short of that, and one room cannot write without end either.
 export const WRITES = 60_000;       // rows that all rooms together write in a day
-const INK = 60, REFILL = 6e3;       // rows that one room may write at once, and ms until it has one more. Four people who start one run after the other need nine a minute
+const INK = 60; export const REFILL = 6e3; // rows that one room may write at once, and ms until it has one more. Four people who start one run after the other need nine a minute
 export const ink = (S, now) => { const k = S.ink ||= { left: INK, at: now }, more = Math.floor(Math.max(0, now - k.at) / REFILL); k.left = Math.min(INK, k.left + more); k.at = k.left === INK ? now : k.at + more * REFILL; if (k.left < 1) return false; k.left--; return true; };
 
-// One person's messages: 40 at once, then 20 a second. The game sends 10. Whoever keeps on sending more is shown out, but not for a line that stood
-// still, in a lift or a tunnel: then everything that was sent meanwhile comes in at once, and twenty seconds of it are forgiven.
-const BURST = 40, RATE = 20, STRIKES = 170;
+// One person's messages: 60 at once, then 30 a second. The game sends 10, and 10 more of somebody who talks. Whoever keeps on sending more is shown out, but not
+// for a line that stood still, in a lift or a tunnel: then everything that was sent meanwhile comes in at once. A browser takes up to 17 seconds to give such a
+// line up, and as much is forgiven, of somebody who rides and talks.
+const BURST = 60, RATE = 30, STRIKES = 300;
 export const DEAF = 1000; // messages after somebody has been told to go. Some are still on their way then, but nobody has that many on the way
 export class Bucket {
   constructor(now) { this.left = BURST; this.at = now; this.strikes = 0; this.after = 0; }
@@ -32,9 +33,10 @@ const blank = (day) => ({ day, messages: 0, rooms: 0, writes: 0, salt: Math.rand
 const mask = (s) => { let a = 0xdeadbeef, b = 0x41c6ce57; for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); a = Math.imul(a ^ c, 2654435761); b = Math.imul(b ^ c, 1597334677); } a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909); b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909); return (4294967296 * (2097151 & b) + (a >>> 0)).toString(36); };
 const CROWD = 3000; // of them at once: then the oldest go
 export class Ledger {
-  constructor(D, now) { this.D = { ...blank(''), ...D }; this.turn(now); }
+  // most: messages a day, if it is not DAY.
+  constructor(D, now, most = DAY) { this.D = { ...blank(''), ...D }; this.most = most; this.turn(now); }
   turn(now) { const day = new Date(now).toISOString().slice(0, 10); if (day !== this.D.day) this.D = blank(day); }
-  get spent() { return this.D.messages >= DAY || this.D.writes >= WRITES; }
+  get spent() { return this.D.messages >= this.most || this.D.writes >= WRITES; }
   // May this address open a room, or try to get into one? 'yes', 'day' when there is nothing left for today, 'slow' when it has asked too often.
   ask(what, address, now) {
     this.turn(now); if (this.spent || (what === 'open' && this.D.rooms >= ROOMS)) return 'day';

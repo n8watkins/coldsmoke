@@ -869,9 +869,15 @@ export class Rider {
     this.on = [head !== 'helmet' && head, back !== 'pack' && back !== 'none' && back, o.cut === 7 && 'tail'].filter(Boolean); this.pose.wear(DRAPE[back]);
     ROLES.forEach((r, k) => this.pal.set(linear(o[r]), k * 3));
     const art = [this.gear, o.deck ?? o.cut, o.ink, ...o.board].join(); if (art === this.painted) return;
-    this.painted = art; const c = document.createElement('canvas'); c.width = ART.w >> this.shrink; c.height = ART.h >> this.shrink; this.art?.free();
-    this.art = new Tex({ data: paintArt(c, o, this.gear === 'ski'), ifmt: gl.SRGB8_ALPHA8, fmt: gl.RGBA, type: gl.UNSIGNED_BYTE, mips: true, aniso: true });
+    this.painted = art; const all = (this.like || this).decks ||= new Map(), key = `${this.shrink} ${art}`, had = this.deck; let deck = all.get(key);
+    if (!deck) {
+      const c = document.createElement('canvas'); c.width = ART.w >> this.shrink; c.height = ART.h >> this.shrink;
+      all.set(key, deck = { key, n: 0, tex: new Tex({ data: paintArt(c, o, this.gear === 'ski'), ifmt: gl.SRGB8_ALPHA8, fmt: gl.RGBA, type: gl.UNSIGNED_BYTE, mips: true, aniso: true }) });
+    }
+    deck.n++; this.deck = deck; this.art = deck.tex; if (had) this.shed(had);
   }
+  // Whoever shares a body shares the pictures on the boards as well: each is there once, for as long as anybody rides it.
+  shed(deck = this.deck) { if (!deck || --deck.n) return; deck.tex.free(); (this.like || this).decks.delete(deck.key); }
   update(R, dt, env = {}) {
     if ((R.gear || 'board') !== this.gear) this.mount(R.gear || 'board');
     const { pose } = this; pose.solve(R, dt, env);

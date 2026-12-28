@@ -64,12 +64,29 @@ you dare, and keep away from the cubs. If you sit down for long enough, one may 
 
 ## Ride together
 
-Up to four friends can ride down the same mountain, each on their own screen. Press **Ride together** on the title, say what you want to be called,
+Up to 64 people can ride down the same mountain, each on their own screen. Press **Ride together** on the title, say what you want to be called,
 and press **Make a room**. You get a code of four characters and a link: whoever opens the link, or types in the code, is in. One of you picks the level
-and presses **Go**, everybody drops in after three seconds, and at the bottom a table shows who did what.
+and how it goes:
+
+- **Start together**: press **Go**, everybody drops in after three seconds, and at the bottom a table shows who did what.
+- **Open mountain**: nobody waits for anybody. Drop in when you like, stand about at the gate for as long as you like, and go straight back up from the bottom.
+  The table keeps everybody's best run.
 
 You see what the others wear, their tricks, their falls and how they celebrate, and nobody bumps into anybody. If your line drops you ride on, and are back
-in your place when it returns. There are no accounts and there is no chat.
+in your place when it returns. There are no accounts. All rooms together have a limit for each day, enough for about seven hours of four people or half an hour of
+fifty; when it is used up they open again at midnight UTC, and riding alone goes on.
+
+**Voice chat.** There are two switches for it in the room, and under **Voice** when you pause:
+
+- **Nearby**: you talk with whoever is within 75 metres of you on the hill. You hear them from the side they are on, and fainter the further away they are.
+  In the room, that is everybody who is not riding.
+- **Everybody**: you talk with the whole room, however far apart you are.
+
+Both are off until you turn them on, and only then does your browser ask for the microphone. Hold **B** to talk (the left trigger on a gamepad, the microphone
+button on a phone), or pick **Open mic** and just talk: it stays open until you turn it off, also while you look at another tab, and every screen shows it. When
+your microphone comes on, the game goes quiet for a few seconds, so that your browser learns to keep its sound out of your voice. Whoever is talking has a
+yellow loudspeaker next to their name and a green sign over their head, and in a big room they move to the top of the list. You hear six people at once at the
+most; if you are the seventh, your button says so. You can silence anybody for yourself. Nothing that is said is recorded.
 
 ## Controls
 
@@ -83,6 +100,7 @@ in your place when it returns. There are no accounts and there is no chat.
 | Camera, reset, pause | Q, R, Esc | LB, Back, Start |
 | How to do every move | H | |
 | Wave | G | L3 |
+| Voice chat: hold to talk, or turn an open microphone off and on | B | LT |
 | Next radio station | T | R3 |
 | Sound on or off | M | |
 

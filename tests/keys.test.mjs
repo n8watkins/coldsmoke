@@ -4,8 +4,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 const heard = {}, listen = (name, fn) => { (heard[name] ||= []).push(fn); };
-let clock = 0; const page = { language: 'en-US' };
-Object.assign(globalThis, { matchMedia: () => ({ matches: false }), addEventListener: listen, requestAnimationFrame() {}, document: { hidden: false, addEventListener() {}, hasFocus: () => true, activeElement: null } });
+let clock = 0, frame = null; const page = { language: 'en-US' };
+Object.assign(globalThis, { matchMedia: () => ({ matches: false }), addEventListener: listen, requestAnimationFrame(fn) { frame = fn; }, document: { hidden: false, addEventListener() {}, hasFocus: () => true, activeElement: null } });
 Object.defineProperty(globalThis, 'performance', { value: { now: () => clock }, configurable: true });
 Object.defineProperty(globalThis, 'navigator', { value: { getGamepads: () => [], get language() { return page.language; }, get keyboard() { return page.keyboard; } }, configurable: true });
 const { Input } = await import('../js/input.js');
@@ -50,4 +50,34 @@ test('keyboards for other alphabets have signs in places of their own, which say
   }
   const { input: dvorak } = player('en-US', 'english'); for (const [code, key] of [['KeyS', 'o'], ['KeyQ', "'"], ['KeyW', ',']]) for (const fn of heard.keydown) fn({ code, key, preventDefault() {} });
   assert.deepEqual(['S', 'Q', 'W'].map((l) => dvorak.printed(l)), ['O', "'", ',']); // once a letter has shown that it is another keyboard, they do
+});
+
+test('the key for talking: down and up once, in a menu as well, not while somebody writes, and never left down', () => {
+  const { input } = player('en-US', 'english'), said = [], fire = (type, more) => { for (const fn of heard[type]) fn({ type, preventDefault() {}, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, repeat: false, ...more }); }, b = { code: 'KeyB', key: 'b' }, was = () => said.splice(0);
+  input.onTalk = (down) => said.push(down); fire('keydown', b); fire('keydown', { ...b, repeat: true }); assert.deepEqual(was(), [true]); fire('keyup', b); assert.deepEqual(was(), [false]);
+  input.menu = () => {}; fire('keydown', b); input.menu = null; assert.deepEqual(was(), [true], 'it stays down when a menu closes'); fire('blur', {}); assert.deepEqual(was(), [false], 'who looks at another page has let go of it'); fire('keyup', b); assert.deepEqual(was(), []);
+  document.activeElement = { type: 'text' }; fire('keydown', b); document.activeElement = null; assert.deepEqual(was(), []);
+  // The menu of the browser takes the keyup for itself, and no blur comes. A long press of a finger brings up none that takes a key, and must not let go of the others.
+  const left = { code: 'ArrowLeft', key: 'ArrowLeft' }, steers = () => { clock += 40; return input.poll().steer < 0; }; for (const [touch, own, lets] of [[false, false, true], [false, true, false], [true, false, false]]) {
+    input.device = 'keyboard'; fire('keydown', b); fire('keydown', left); was(); assert(steers()); if (touch) input.device = 'touch'; fire('contextmenu', { defaultPrevented: own }); assert.deepEqual(was(), lets ? [false] : [], lets ? 'the menu is up, and nobody will hear of the key again' : 'there is no such menu'); assert.equal(steers(), !lets); for (const k of [b, left]) fire('keyup', k); was();
+  }
+  input.device = 'keyboard';
+  const pad = (down) => { const buttons = Array.from({ length: 17 }, (_, i) => ({ pressed: i === 6 && down, value: i === 6 && down ? 1 : 0 })); navigator.getGamepads = () => [{ connected: true, mapping: 'standard', index: 0, buttons, axes: [0, 0, 0, 0], timestamp: clock }]; for (const fn of heard.gamepadconnected) fn({}); clock += 40; if (input.menu) { const f = frame; frame = null; f(); } else input.poll(); };
+  try { pad(true); assert.deepEqual(was(), [true], 'the left trigger does the same'); fire('keydown', b); pad(false); assert.deepEqual(was(), [], 'the key still holds it'); fire('keyup', b); assert.deepEqual(was(), [false]);
+    for (const menu of [null, () => {}]) { input.menu = menu; document.hasFocus = () => false; pad(true); assert.deepEqual(was(), [], 'the trigger is pulled in another game, in another window'); document.hasFocus = () => true; pad(true); assert.deepEqual(was(), [], 'and is still down when they come back to this one: it has to come up first'); pad(false); pad(true); pad(false); assert.deepEqual(was(), [true, false]);
+      pad(true); fire('blur', {}); assert.deepEqual(was(), [true, false]); pad(true); assert.deepEqual(was(), [], 'it was down when they left, and still is'); pad(false); pad(true); pad(false); assert.deepEqual(was(), [true, false]); }
+  } finally { navigator.getGamepads = () => []; document.hasFocus = () => true; input.menu = null; }
+  input.hush(); assert.deepEqual(was(), [false], 'whatever it is that holds the microphone open: a button on the page may be it');
+  let at = 0; input.onTalk = (down, when) => { at = when; }; fire('keydown', { ...b, timeStamp: 1234 }); assert.equal(at, 1234, 'and when it was pressed, which may be a while ago on a busy page');
+});
+
+test('whoever lets go of the button to talk with has let go of it, wherever the button is by then', async () => {
+  const said = [], heard = {}, { addEventListener } = document; document.addEventListener = (type, fn, first) => { assert(first, 'before anybody else'); heard[type] = fn; };
+  try {
+    const { Talk } = await import('../js/talk.js'), ui = { sound() {}, fn: (_, [what, value]) => said.push(what === 'press' ? value[0] : what), note() {}, input: { device: 'touch' } }, talk = new Talk(ui), was = () => said.splice(0);
+    const on = {}, el = talk.holds({ addEventListener: (type, fn) => { on[type] = fn; }, setPointerCapture() {} }), down = (pointerId, more) => on.pointerdown({ pointerId, button: 0, timeStamp: 1000, ...more }), page = (type, pointerId) => heard[type]({ type, pointerId, timeStamp: 2000 });
+    down(3); assert.deepEqual(was(), [], 'no voices, nothing to hold'); talk.v = { on: true, how: 'push', mic: 'on' }; down(3, { button: 2 }); assert.deepEqual(was(), []);
+    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) { down(3); assert.deepEqual(was(), [true]); page('pointerup', 4); assert.deepEqual(was(), [], 'another finger'); page(type, 3); assert.deepEqual(was(), [false], type); page(type, 3); assert.deepEqual(was(), [], 'once'); }
+    down(3); on.blur({ timeStamp: 1500 }); assert.deepEqual(was(), [true, false]); assert(el);
+  } finally { document.addEventListener = addEventListener; }
 });
