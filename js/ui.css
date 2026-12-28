@@ -499,7 +499,9 @@ kbd.thumb { padding-inline: .8em; border-radius: 9em; gap: .35em; }
 .note .board { opacity: 0; padding: calc(9 * var(--u)) calc(16 * var(--u)) calc(6 * var(--u)); }
 /* On a phone it keeps clear of the map, where the distance stands. */
 .cs[data-form="tall"] .note { top: calc(var(--t) + 156 * var(--u)); }
-.cs[data-form="short"]:has(> .hud:not([hidden])) .note:not(.station) { right: calc(var(--aside, 0px) + 206 * var(--u)); }
+.cs[data-form="tall"]:has(> :not([hidden]) > .hud .now:not(:empty)) .note:not(.station) { visibility: hidden; }
+.cs[data-form="tall"] .hud:not(:has(.place p)) .flags { z-index: 1; }
+.cs[data-touch]:is([data-form="short"], [data-form="pane"]):has(> :not([hidden]) > .hud) .note:not(.station) { right: calc(var(--aside, 0px) + 50 * var(--u)); }
 
 /* ---- Touch ------------------------------------------------------------------------------------- */
 
@@ -723,7 +725,7 @@ kbd.thumb { padding-inline: .8em; border-radius: 9em; gap: .35em; }
 .cs[data-form="tall"] .pot .let { font-size: calc(23 * var(--u)); padding-inline: calc(10 * var(--u)); }
 .cs[data-form="tall"] .now { margin-top: calc(30 * var(--u)); }
 .cs[data-form="tall"] .place { width: calc(126 * var(--u)); height: calc(58 * var(--u)); }
-.cs[data-form="tall"] .place p { left: calc(9 * var(--u)); right: auto; top: auto; bottom: calc(3 * var(--u)); padding: 0; background: none; }
+.cs[data-form="tall"] .place p { left: calc(9 * var(--u)); right: auto; top: auto; bottom: calc(3 * var(--u)); padding: 0; }
 .cs[data-form="tall"] .place p b { font-size: calc(19 * var(--u)); }
 .cs[data-form="tall"] .place p span { display: none; }
 .cs[data-form="short"][data-touch] .place p b { font-size: calc(21 * var(--u)); }
@@ -833,7 +835,7 @@ kbd.thumb { padding-inline: .8em; border-radius: 9em; gap: .35em; }
 .cs[data-form="short"] .sheet.brief > .more { width: auto; }
 .cs[data-form="short"] .sheet.brief > .runmap { width: calc(100% - 510 * var(--u)); }
 .cs[data-form="short"] .four .tile svg { height: calc(12 * var(--u)); }
-.cs[data-form="short"] .brief > .four { margin-top: calc(4 * var(--u)); }
+.cs[data-form="short"] .brief > .tiles.four { margin-top: calc(4 * var(--u)); }
 .cs[data-form="short"] .brief > .trip { margin-block: calc(3 * var(--u)) calc(5 * var(--u)); }
 .cs[data-form="short"] .trip .board { padding-block: calc(6 * var(--u)) calc(4 * var(--u)); }
 .cs[data-form="short"] .goals { gap: calc(3 * var(--u)); margin-block: calc(3 * var(--u)); }

@@ -1444,6 +1444,8 @@ export class Physics {
     if (asked) { const next = this.gateDone.indexOf(0, this.gates.findIndex((g) => g.d >= d + 1)); if (next >= 0) this.gateDone[next] = 1; }
     this.bus.emit('respawn', { d, asked: asked && !fell });
   }
+  // Whoever has had enough stands there, the board across the hill: a run without a finish ends in the middle of the ride.
+  halt() { this.respawn(this.state.d); this.v.fill(0); this.slide = -Math.PI / 2; this.setMode('ready'); this.publish(0); }
   // Among trees nowhere is wide open. Good enough is a spot on the easy line, facing a gap: nothing within ROOM of straight ahead for 18 m, and a little less beyond.
   clearing(d) {
     const { world: w } = this, D = w.trees.data, ROOM = 1.7;

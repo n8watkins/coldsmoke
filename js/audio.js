@@ -2283,7 +2283,7 @@ export class GameAudio {
       if (name === 'title') { this.airborne = false; this.said = this.passed = null; band.leave(); return; }
       if (name === 'pause') { mix.shut(360, ctx.currentTime, 0.12); this.mountain?.hush(); }
       else if (was === 'pause') mix.shut(band.lid, ctx.currentTime, 0.12);
-      if (name === 'results' && band.name !== 'summit') band.go('results');
+      if (name === 'results') { if (band.floating) { this.airborne = false; band.settle(ctx.currentTime, 0.1); } if (band.name !== 'summit') band.go('results'); } // a run without a finish may end in the middle of a jump
     });
   }
 

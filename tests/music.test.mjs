@@ -217,6 +217,14 @@ test('in a cloud the band plays from behind it, and out of it nothing is missing
   }
 });
 
+test('whoever ends a run in the middle of a jump hears the music of the board, not the one up in the air', async () => {
+  for (const { id = 'front' } of loud) {
+    const { bus, audio, ride, R } = await onAir(id), { band, mix } = audio, { shut } = mix; let lid = 0; mix.shut = function (f, ...a) { lid = f; return shut.call(this, f, ...a); };
+    audio.setScene('run'); bus.emit('start', {}); ride(12); bus.emit('takeoff', { big: true }); R.mode = 'air'; R.air = { big: true, eta: 4 }; ride(0.5, (r) => { r.air.eta -= 1 / 30; }); assert.ok(band.floating, `${id}: not up there`); assert.equal(lid, 420);
+    audio.setScene('pause'); ride(1); audio.setScene('results'); ride(6); assert.ok(!band.floating, `${id}: it still hangs in the air`); assert.equal(lid, 20000, `${id}: and is muffled`); assert.equal(band.name, 'results'); assert.equal(audio.errors, 0);
+  }
+});
+
 test('instruments that could not be made are tried again', async () => {
   const { audio } = await onAir('front'), { bank } = audio, { load } = bank;
   bank.load = async () => { throw new Error('no memory'); }; await assert.rejects(bank.own(songOf('thaw')));

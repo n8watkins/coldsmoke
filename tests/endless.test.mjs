@@ -131,6 +131,15 @@ test('how far somebody came is written down whenever they stop, and the board at
   const b = game({ bot: true, record: { done: [], best: 0 } }); b.endless.raise = () => {}; b.endless.begin(); b.ride.state.d = 500; b.endless.step(); b.endless.note(); assert(b.endless.leave()); assert.equal(b.said.length, 0, 'what the autopilot rides is worth nothing');
 });
 
+test('whoever ends a run in the middle of it stands there behind the board, on the snow, also out of the air', async () => {
+  const w = await build(legOf(3, 0)), H = 1 / FPS;
+  for (const mode of ['ground', 'air']) {
+    const P = new Physics(w, new Bus()), R = P.state, pilot = new Autopilot(w, { seed: 1, skill: 1 }); P.start(); let t = 0; for (; t < 90 && !(t > 6 && R.mode === mode && (mode === 'ground' || R.pos[1] > w.heightAt(R.pos[0], R.pos[2]) + 0.5)); t += H) P.step(pilot.control(R, H), H);
+    assert.equal(R.mode, mode); assert(R.speed > 4, `${R.speed}`); const { d } = R; P.halt(); const over = R.pos[1] - w.heightAt(R.pos[0], R.pos[2]);
+    assert.equal(R.mode, 'ready'); assert(R.speed < 0.01, `still ${R.speed} m/s`); assert(Math.abs(over) < 0.05, `${over} m over the snow`); assert(Math.abs(R.d - d) < 60, `${R.d - d} m further on`);
+  }
+});
+
 test('the light of the last mountain goes slowly, although the one after the next is under way at once', () => {
   // Picture for picture in the order of the game: who rides, the air, then a bite of the next mountain. That one is built as far as its light, the rest of it is nothing.
   const g = game(), { endless: e, view } = g, R = g.ride.state, no = () => {}, thing = { take: no, setWorld: no, settle: no, reset: no, hoist: no, set: no, further: no }, real = e.beside;

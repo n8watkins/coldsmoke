@@ -444,7 +444,7 @@ export class Game {
     const up = this.upNext = level.id === ENDLESS.id ? null : this.nextUp(level), next = this.ui.brief ? up && { id: up.id, name: up.name } : Object.entries(MEDALS).map(([medal, score]) => ({ medal, score })).filter((m) => m.score > r.score).sort((a, b) => a.score - b.score)[0] || null;
     this.told = [r, { best, isNew, photo, next, level: this.card(level), goals: goals.report(), medal: goals.medal, won: this.earn.take(), ...(level.run && { far, farther, air: { bigAir: this.replay.best?.air } }) }]; this.was = this.settings.look; this.tell(); this.audio.setScene('results');
   }
-  clip() { if (this.replay.best) { this.R = this.replay.rewind(); this.cinema.cover(this.replay); } else { this.R = this.ride.state; this.cinema.orbit(); } }
+  clip() { if (this.replay.best) { this.R = this.replay.rewind(); this.cinema.cover(this.replay); } else { if (!['finish', 'ready'].includes(this.ride.state.mode)) this.ride.halt(); this.R = this.ride.state; this.cinema.orbit(); } }
   tell() { this.retake(); this.told[1].friends = this.together.board(); this.ui.results(...this.told); }
   // The picture on the results board is taken again if they have changed since.
   retake() {
