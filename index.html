@@ -6,7 +6,9 @@
 <meta name="claude:search" content="Coldsmoke: a 3D snowboarding and skiing game in raw WebGL2 and WebAudio, with no engine, libraries or asset files. Ride a 3.4 km run from a summit above the clouds: couloir, tree glades, terrain park, a jump over a crevasse. Flips, spins, grabs, rail slides, near misses, combos and medals. Three conditions: first light, bluebird, northern lights. Every mountain is generated from a seed. Keyboard, gamepad and touch.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#16302a">
-<link rel="stylesheet" href="js/ui.css">
+<!-- What is on the page while all the rest is on its way, see js/projector.js. -->
+<link rel="modulepreload" href="js/projector.js" fetchpriority="high">
+<link rel="modulepreload" href="js/poster.js" fetchpriority="high">
 <!-- modules: node tools/preload.mjs -->
 <link rel="modulepreload" href="js/bus.js">
 <link rel="modulepreload" href="js/hud.js">
@@ -30,11 +32,13 @@
 <link rel="modulepreload" href="js/swatches.js">
 <link rel="modulepreload" href="js/looks.js">
 <link rel="modulepreload" href="js/plates.js">
+<link rel="modulepreload" href="js/projector.js">
 <link rel="modulepreload" href="js/stations.js">
 <link rel="modulepreload" href="js/radio.js">
 <link rel="modulepreload" href="js/avalanche.js">
 <link rel="modulepreload" href="js/gl.js">
 <link rel="modulepreload" href="js/region.js">
+<link rel="modulepreload" href="js/slices.js">
 <link rel="modulepreload" href="js/world.js">
 <link rel="modulepreload" href="js/view.js">
 <link rel="modulepreload" href="js/others.js">
@@ -67,7 +71,6 @@
 <link rel="modulepreload" href="js/replay.js">
 <link rel="modulepreload" href="js/noise.js">
 <link rel="modulepreload" href="js/thicket.js">
-<link rel="modulepreload" href="js/slices.js">
 <link rel="modulepreload" href="js/superpipe.js">
 <link rel="modulepreload" href="js/finals.js">
 <link rel="modulepreload" href="js/wire.js">
@@ -108,11 +111,15 @@
 <style>
   html, body { height: 100%; margin: 0; background: #16302a; overflow: hidden; overscroll-behavior: none; }
   #view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+  #film { position: fixed; inset: 0; background: linear-gradient(#8fb7dc 20%, #b9d3e6 20% 46%, #ffdf9e 46% 62%, #f4f8fb 62%); }
   #ui { position: fixed; inset: 0; }
 </style>
 </head>
 <body>
 <canvas id="view" aria-label="A rider on a mountain"></canvas>
+<div id="film" aria-hidden="true"></div>
+<script type="module" async fetchpriority="high" src="js/projector.js"></script>
+<link rel="stylesheet" href="js/ui.css">
 <div id="ui"></div>
 <script type="module" src="js/main.js"></script>
 </body>

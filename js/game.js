@@ -1,7 +1,8 @@
 // The game itself: builds a mountain, runs the title, the ride and the results, and keeps the frame rate up.
 import { gl, initGL, caps } from './gl.js';
 import { planCourse, sculpt, D0 } from './course.js';
-import { makeRegionProgram, generateRegion, COARSE } from './region.js';
+import { makeRegionProgram, surveying, COARSE } from './region.js';
+import { WAIT } from './slices.js';
 import { buildWorld } from './world.js';
 import { View, Compiler } from './view.js';
 import { Others } from './others.js';
@@ -41,11 +42,14 @@ import { Chase, Cinema } from './camera.js';
 import { Replay } from './replay.js';
 import { Bus } from './bus.js';
 import { mountainName } from './hud.js';
+import { film } from './projector.js';
 import { clamp, sat, smooth, damp, dot, norm, lerp } from './math.js';
 
 // Let the page draw between two steps of loading. A message comes back at once, where Safari rounds every timer in a framed page up to 30 ms.
 const bell = new MessageChannel(), waiting = [];
 const breathe = () => new Promise((r) => { waiting.push(r); bell.port1.onmessage = () => waiting.shift()(); bell.port2.postMessage(0); });
+// And a moment for the graphics card. Behind another tab a timer takes a whole second, and there is nobody to see anything stand still.
+const moment = (ms) => (globalThis.document?.hidden ? breathe() : new Promise((go) => setTimeout(go, ms)));
 const LOST = 'The graphics driver stopped responding, so the run is closed for now. Reload to try again.';
 const OFTEN = 3, WITHIN = 5 * 60e3; // so many times in so many ms the picture may be lost before it is the light one from then on
 const ELSEWHERE = new Error('The player picked another level while this one was being raised.');
@@ -286,7 +290,7 @@ export class Game {
   // Everything that does not depend on which mountain it is, then the mountain.
   async load() {
     const { ui } = this, say = (p, label) => this.step(p, label);
-    this.busy = true; this.loaded = this.dead = false;
+    this.busy = true; this.loaded = this.dead = false; film.wear(dress(this.settings.look), this.settings.gear); // whoever rides in the loading picture is the player
     await say(0.02, 'Waking the mountain');
     if (!initGL(this.canvas)) throw Object.assign(new Error('This game needs WebGL 2, and this browser did not offer it. A current Chrome, Edge, Firefox or Safari will do, with hardware acceleration on.'), { plain: true });
     this.lost = new AbortController();
@@ -331,7 +335,7 @@ export class Game {
     this.busy = true; this.on = null; this.canvas.style.opacity = 0; if (level.chase) for (const p of this.slideShaders) p.start(); // all at once, while the mountain goes up: warm() waits for them
     await say(0.02, 'Raising the mountains');
     if (this.recolour) { view.setCondition(this.recolour); this.recolour = null; await breathe(); }
-    const plan = planCourse(seed, level), region = generateRegion(plan, this.regionP.res, this.regionP), coarse = this.coarseP === this.regionP ? region : generateRegion(plan, COARSE, this.coarseP);
+    const plan = planCourse(seed, level), one = this.coarseP === this.regionP, region = await this.survey(plan, this.regionP, (p) => say(0.02 + (one ? 0.23 : 0.16) * p, 'Raising the mountains')), coarse = one ? region : await this.survey(plan, this.coarseP, (p) => say(0.18 + 0.07 * p, 'Raising the mountains'));
     await say(0.25, 'Letting it snow');
     const field = await sculpt(plan, region, (p) => say(0.25 + 0.15 * p, 'Letting it snow'));
     const world = this.world = await buildWorld(plan, field, region, (p) => say(0.42 + 0.23 * p, 'Planting the forest'), coarse);
@@ -345,6 +349,27 @@ export class Game {
     await drawn?.();
     if (!this.query.has('film')) await this.warm();
     this.on = level; this.busy = false; this.canvas.style.opacity = '';
+  }
+  // The mountains around, in strips: in one piece the graphics card has time for nothing else for so long that the loading picture, which it shows
+  // too, would stand still. It has about 20 ms of work in hand and as much again waiting, so it is never idle either.
+  async survey(plan, prog, say) {
+    const n = 64, work = surveying(plan, prog.res, prog, n); let done = 0, held = 0, many = 1, before = null, t = performance.now();
+    try {
+      for (;;) {
+        const s = work.next(); if (s.done) return s.value; if (s.value !== WAIT) continue;
+        if (++done > 2 * n) await moment(4); // it is on its way back from the card
+        else if (++held >= many) {
+          const there = this.fence(); if (before) { await this.drawn(before); const now = performance.now(); many = clamp(Math.round(held * 20 / Math.max(now - t, 1)), 1, 16); t = now; }
+          before = there; held = 0; await say(done / (2 * n));
+        }
+        if (this.dead) throw new Error(LOST);
+      }
+    } finally { work.return(); if (before) gl.deleteSync(before); }
+  }
+  // Until the graphics card has done all it was given so far. Reading a pixel would do as well, but then the browser stands still with the card, and with it the loading picture.
+  fence() { const there = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush(); return there; }
+  async drawn(there = this.fence()) {
+    const over = [gl.ALREADY_SIGNALED, gl.CONDITION_SATISFIED, gl.WAIT_FAILED]; do await moment(1); while (!this.dead && !over.includes(gl.clientWaitSync(there, 0, 0))); gl.deleteSync(there);
   }
   // The same behind a menu. Players change their minds: then drop it and raise the other one.
   async raise() {
@@ -373,13 +398,12 @@ export class Game {
         for (const l of this.life) l.warm?.(this.R);
         this.paint(this.chase.update(this.R, 1 / 60));
       }
-      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); // wait for the driver to have done it
-      await breathe(); if (this.dead) throw new Error(LOST);
+      await this.drawn(); if (this.dead) throw new Error(LOST);
     }
     // Lumps of snow come off only at speed, and a slope breaks only once somebody is on it. And a run without an end gets to gates, a crevasse and a night while nobody is loading anything.
     const { cond } = view, more = plan.cloud ? [this.particles.chunks, this.signs, this.props] : [this.particles.chunks]; if (this.level.chase) { more.push(this.wall, this.crown); this.crown.break(this.world, this.R.d + 12, 1); } for (const p of more) p.trying = true;
     if (plan.cloud && !cond.night) view.cond = { ...cond, night: 0.03 };
-    this.paint(this.chase.update(this.R, 1 / 60)); view.cond = cond; for (const p of more) p.trying = false; this.crown.reset(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); await breathe(); if (this.dead) throw new Error(LOST);
+    this.paint(this.chase.update(this.R, 1 / 60)); view.cond = cond; for (const p of more) p.trying = false; this.crown.reset(); await this.drawn(); if (this.dead) throw new Error(LOST);
     for (const p of extras) this.others.remove(p.id);
   }
 

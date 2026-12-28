@@ -57,6 +57,7 @@ no per-frame garbage in hot loops, no `texture()` with implicit derivatives insi
 | `backcam.js` | The look over the shoulder, and the shot of whoever sits in what an avalanche has left |
 | `replay.js` | Keeps the biggest air of the run and plays it back |
 | `game.js` `main.js` | Loading, screens, the frame loop, the resolution governor |
+| `projector.js` `poster.js` | The loading picture: what puts it on the page, on a thread of its own; the ride it shows, a small world apart that needs no other file |
 | `hud.js` `plates.js` `runmap.js` `ui.css` | Everything on top of the canvas; whatever is painted on its boards; the map in the briefing, drawn from the course itself |
 | `moves.js` `input.js` | The moves and how to do them; keyboard, gamepad, touch |
 | `audio.js` | Music and sound, all synthesised: the band, the desk, the first station's song |
@@ -421,6 +422,9 @@ Nearly all of the wait is the browser compiling shaders, and the rider's is by f
 - Browsers differ in whether they compile on the side and whether they can be asked how far they are. `Compiler` says how it deals with each.
 - The skier's shaders are not waited for when the player is on a board: `Rider.mount()` keeps somebody on a board until they are ready.
 - The shaders of the avalanche (`idle`) are not even counted on any other level. `climb()` starts them when a run with one is raised, and `warm()` waits for them: whatever only shows once the slope breaks needs a `trying` like that of `Crown`, or it is first drawn in the middle of the ride.
+- The loading picture (`poster.js`) is a 2D canvas on a thread of its own, so it keeps moving while this one compiles and builds. How far the bar is (`p`) is where the two riders are on the mountain: rocks and the bare tip, the wood and its lift, the village. A seed, the clock and `p` make all of it; `new Poster({ seed, look, gear, p })`, `step(dt)` and `draw(g, w, h)` do without a page, so it can be filmed frame by frame.
+- `index.html` asks for `projector.js` before anything else, even its style sheet, and it starts the picture by itself in `#film`. Then it is the HUD's: `film.start`, `at(p)`, `wear(outfit, gear)`, `rest()`. The clothes are kept in `coldsmoke.poster`, already dressed, because the picture is there long before `looks.js`. Without workers (a sandboxed frame) it is drawn on the page, with a slow pull by the compositor over it; `prefers-reduced-motion` and the error sheet get one still moment.
+- The picture still needs the graphics card to be shown. So nothing in `load()` may wait for the card with `readPixels`: that stops the whole browser. `drawn()` waits with a fence, and `survey()` hands the card 20 ms of the mountains around at a time.
 - `index.html` asks for all the modules at once. After adding or removing a file in `js/`, run `node tools/preload.mjs`; a test fails until you do.
 
 ## The frame (`view.js`)

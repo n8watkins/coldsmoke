@@ -21,7 +21,8 @@ import { Closet } from './wardrobe.js';
 import { pictureOf, outfitVars } from './swatches.js';
 import { READY, dress, putOn, readLook, readyOf, same } from './looks.js';
 import { h, picture, flag, num, clock, count, away, units, CODE_COLOUR, GRADE, codeSvg, codeOf, viewOf, countryOf, bust, medalDisc, tick, ARROW, ARROWS, key, stickCap, LEFT_HAND, ON_ARROWS, ON_PAD, UNDER_THUMB, PUSH,
-  LIGHTS, lamp, POSTER, trail, trailMap } from './plates.js';
+  LIGHTS, lamp } from './plates.js';
+import { film } from './projector.js';
 
 const FONTS = 'https://fonts.googleapis.com/css2?family=Anybody:wdth,wght@50..150,800&family=Overpass:wght@600..700&display=swap';
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
@@ -255,7 +256,8 @@ export class UI {
     this.thumbs = new Thumbs(this);
     this.closet = new Closet(this);
     this.word = h('div', 'board');
-    root.append(this.painting, this.rideHud.el, this.thumbs.el, this.sign, this.resultsEl, this.closet.el, h('div', 'note', this.word), this.dial.board);
+    this.painting = film.hang(root); // it was there before any of this
+    root.append(this.rideHud.el, this.thumbs.el, this.sign, this.resultsEl, this.closet.el, h('div', 'note', this.word), this.dial.board);
     this.talk.mark(...root.querySelectorAll('.sheet:is(.halted, .tuning, .book, .voicing) > .go'), this.closet.done);
 
     this.fitTo(root.clientWidth || innerWidth, root.clientHeight || innerHeight);
@@ -284,15 +286,13 @@ export class UI {
     if (this.screen !== 'loading') {
       this._clear();
       this.screen = 'loading';
-      this.painting.hidden = false;
       for (const a of this.painting.getAnimations()) a.cancel();
+      film.start(p);
       this._raise('title', { only: [this.mark, this.step] });
       this._menu();
     }
     p = clamp(p, 0, 1);
-    // The run is drawn from y = 190 to 845 of a 1600 x 900 picture that covers the page from the bottom up.
-    const scale = Math.max(this.width / 1600, this.height / 900);
-    this.painting.style.setProperty('--p', clamp(1 - (710 - 655 * p) * scale / this.height, 0, 1).toFixed(4));
+    film.at(p); // whoever rides in the picture is as far down the mountain as this
     this.stepName.data = label || 'Loading';
     this.stepDone.data = `${Math.round(p * 100)}%`;
   }
@@ -312,7 +312,7 @@ export class UI {
     this.screen = 'title';
     if (opening) {
       const fade = this.painting.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 500, fill: 'forwards' });
-      fade.onfinish = () => { this.painting.hidden = true; };
+      fade.onfinish = () => film.rest();
     }
     this._raise('title', { keep: opening ? [this.mark] : [] });
     this._menu(this.sign, chosen || this._run(level));
@@ -515,7 +515,7 @@ export class UI {
   error(message, log) {
     this._clear();
     this.screen = 'error';
-    this.painting.hidden = false;
+    film.start(0.6, true);
     this.trouble.replaceChildren(h('p', null, message), ...(log ? [h('details', null, h('summary', null, 'What went wrong'), h('pre', null, log))] : []));
     this._raise('error');
     this._menu(this.sign, this.reload);
@@ -528,7 +528,7 @@ export class UI {
     for (const [el, v] of [[this.music, music], [this.effects, effects]]) { el.value = Math.round(v * 100); el.style.setProperty('--at', v); }
     check(this.gears.children, gear); this.under.textContent = GEARS.find((g) => g.id === gear).name; if (gear !== was) this._shod(gear);
     // The rider on the plates wears what the player wears.
-    this._hangers(); const o = dress(look); if (o === this.dressed) return;
+    this._hangers(); const o = dress(look); film.wear(o, gear); if (o === this.dressed) return;
     this.dressed = o; outfitVars(this.root, o); this.outfits.replaceChildren(...this._outfits(o));
   }
 
@@ -617,8 +617,6 @@ export class UI {
     this.sheets = { title, brief, pause, settings, moves, voice, error, ...together };
     this.absent = { title: [this.step, this.today.sign], brief: [] }; // boards that are not wanted at the moment
     this.sign = h('div', 'sign', h('div', 'post'), ...Object.values(this.sheets));
-    this.painting = h('div', 'painting', picture(trailMap()), h('div', 'reveal', h('div', '', picture(trail))));
-    this.painting.style.setProperty('--p', 0);
 
     // Results.
     this.sumCode = h('span'); this.sumNumber = new Text(); this.sumName = h('span', 'let'); this.sumLine = new Text(); this.sumMedal = h('span', 'medal');
@@ -883,7 +881,7 @@ export class UI {
   _clear(keepPainting) {
     this.rideHud.el.hidden = true;
     this.resultsEl.hidden = true; this.closet.close();
-    if (!keepPainting) this.painting.hidden = true;
+    if (!keepPainting) film.rest();
     this._shut();
     if (this.screen === 'title' || this.screen === 'brief' || this.screen === 'pause' || this.lobby.mine) { this.open = null; this._lower(); } else if (!keepPainting) this.sign.hidden = true;
   }

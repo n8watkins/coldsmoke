@@ -1,6 +1,5 @@
 // Whatever is painted on the boards of the interface, and the few helpers that put a board together: trail symbols, the three skies,
-// medals, key caps, the landing light, the trail map of the loading screen. All of it is flat enamel, drawn as SVG.
-import { rng } from './math.js';
+// medals, key caps, the landing light. All of it is flat enamel, drawn as SVG.
 import { ZONES } from './levels.js';
 
 // ---- Putting a board together --------------------------------------------------------------------
@@ -102,25 +101,4 @@ export const lamp = (state, swap) => { const l = LIGHTS[state], [face, mark] = s
 export function tick(state) {
   const l = state === 'done' ? LIGHTS.clean : state === 'lost' ? LIGHTS.crash : null, says = state === 'done' ? 'reached' : state === 'lost' ? 'out of reach' : 'not reached yet';
   return picture(`<svg class="tick" viewBox="0 0 40 40" role="img" aria-label="${says}">${l ? `<g fill="${l.face}" stroke="#f4f8fb" stroke-width="2.4">${l.shape}</g><g fill="#fff">${l.sign}</g>` : '<circle cx="20" cy="20" r="15.5" fill="none" stroke="currentColor" stroke-width="4.6"/>'}</svg>`);
-}
-
-// The loading picture: a trail map painted for the wall of a lift station, and the run down it.
-const RUN = 'M905 196C900 236 948 250 940 292S868 338 884 384s74 40 66 88-96 40-92 92 92 34 90 86-104 42-98 96 84 32 100 78';
-export const POSTER = 'viewBox="0 0 1600 900" preserveAspectRatio="xMidYMax slice" aria-hidden="true"';
-export const trail = `<svg ${POSTER} fill="none" stroke-linecap="round" stroke-linejoin="round">
-<path d="${RUN}" stroke="#0b211b" stroke-width="17"/><path d="${RUN}" stroke="#ffc21a" stroke-width="9"/></svg>`;
-export function trailMap() {
-  const r = rng(11), trees = [];
-  for (let i = 0; i < 210; i++) {
-    const y = 560 + 330 * r() ** 0.8, x = r.range(-10, 1610), s = 9 + (y - 540) * 0.075, near = Math.abs(x - (900 + 40 * Math.sin(y / 45)));
-    if (near < 46 + (y - 560) * 0.1 || (y < 690 && r() < 0.45)) continue;
-    trees.push([y, `<path fill="${y > 800 ? '#123c30' : r() < 0.5 ? '#1c5644' : '#2b6b57'}" d="M${x | 0} ${(y - s * 4.2) | 0}l${s | 0} ${(s * 4.4) | 0}h-${(s * 2) | 0}z"/>`]);
-  }
-  trees.sort((a, b) => a[0] - b[0]);
-  return `<svg ${POSTER}>
-<path fill="#8fb7dc" d="M0 0h1600v900H0z"/><path fill="#b9d3e6" d="M0 250h1600v650H0z"/><path fill="#ffdf9e" d="M0 400h1600v500H0z"/><circle cx="1290" cy="380" r="74" fill="#ffc21a"/>
-<path fill="#c9dcea" d="M0 520 130 420l90 60 150-150 120 130 110-70 160 150 340-60 150-120 100 90 110-80 140 160v420H0z"/>
-<path fill="#f4f8fb" d="M0 800 300 610l130 60 190-240 70 40 215-280 95 130 60-40 230 290 90-50 230 260v130H0z"/>
-<path fill="#93b4d9" d="M905 190 690 470l-70-40-190 240-130-60L40 775 330 740l120-60 90 30 130-190 70 50 90-140-20-60zM1060 280l-60 40 60 90-20 80 90 90 40 80 120-10zM1380 520l-90 50 60 70-10 60 120-10z"/>
-<path fill="#dbe7f1" d="M0 800 300 700l260 60 240-90 220 80 200-60 190 60 190-40v190H0z"/>${trees.map((t) => t[1]).join('')}</svg>`;
 }
