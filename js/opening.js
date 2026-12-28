@@ -81,7 +81,7 @@ class Film {
 
   // No other thread, or none that can draw: then the page makes the flip book, between two steps of its work. Should that fail as well, the drawing stays.
   async plain(how) {
-    if (!this.on || this.book) return; this.worker?.terminate(); this.worker = null; this.covered = null; this.root.prepend(this.dawn); this.live?.remove(); this.pace(); this.book = {}; const mine = this.book;
+    if (!this.on || this.book) return; const { dawn } = globalThis; dawn?.worker?.terminate(); if (dawn) dawn.worker = null; this.worker?.terminate(); this.worker = null; this.covered = null; this.root.prepend(this.dawn); this.live?.remove(); this.pace(); this.book = {}; const mine = this.book;
     try { const { reel } = await import('./opening-worker.js'); await reel(document.createElement('canvas'), { ...how, size: this.page }, (news) => { if (this.book === mine) this.hear(news, how); }, () => this.book !== mine); } catch (e) { console.warn('loading picture:', e); } // it is only a picture
   }
   // They themselves, painted once: over the one in the drawing, and swinging with it.

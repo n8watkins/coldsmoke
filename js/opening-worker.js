@@ -10,7 +10,7 @@ async function tailor(look, ski, breathe) {
   const [{ Rider, paintArt }, { dress, apart, READY }, { Pose, BONES }, { SkiPose, SKI_BONES }, { HIDE, DRAPE }, { SKI_VS }] = await Promise.all(['rider', 'looks', 'pose', 'skipose', 'clothes', 'skis'].map((f) => import(`./${f}.js`)));
   const outfit = dress(look), { head, back, cut } = outfit, maker = Object.assign(Object.create(Rider.prototype), { low: true, ski: {}, upload: (b) => b, setOutfit() {} }); // it makes the arrays, somebody else has the context
   await maker.build(breathe); const meshes = [ski ? maker.skier().mesh : maker.mesh]; for (const name of [head !== 'helmet' && head, !['pack', 'none'].includes(back) && back, cut === 7 && 'tail']) if (name) meshes.push(maker.extra(name));
-  const deck = (o, w) => { const c = globalThis.document ? Object.assign(document.createElement('canvas'), { width: w, height: w / 2 }) : new OffscreenCanvas(w, w / 2); paintArt(c, o, ski); return c; }, art = deck(outfit, 1024);
+  const deck = (o, w) => { const c = globalThis.document ? Object.assign(document.createElement('canvas'), { width: w, height: w / 2 }) : new OffscreenCanvas(w, w / 2); c.getContext('2d', { willReadFrequently: true }); paintArt(c, o, ski); return c; }, art = deck(outfit, 1024);
   const unlike = (o) => apart(o.main, outfit.main) + 0.6 * apart(o.second, outfit.second) + 0.6 * apart(o.pant, outfit.pant), other = READY.map((r) => dress(r.look)).reduce((a, b) => (unlike(b) > unlike(a) ? b : a)); // the friend: whichever of the finished outfits looks least like ours
   const pose = ski ? new SkiPose() : new Pose(); pose.wear(DRAPE[back]); return { pose, meshes, outfit, art, bones: (ski ? SKI_BONES : BONES).length, ski: ski && SKI_VS.replaceAll('uSki', 'uBend'), hide: HIDE[head] | HIDE[back], tint: outfit.trail, mate: { outfit: other, art: deck(other, 512) } };
 }
@@ -63,7 +63,7 @@ export async function reel(canvas, { look, gear, still, size: { w, h, ratio, at 
   const kit = await tailor(look, gear === 'ski', breather(24)); if (over()) return scene.free(); ride.pose = kit.pose;
   if (still) { const [W, H] = sharp(1, 1, 0.5e6); scene.day = 0; scene.dress(kit); scene.paint(ride, W, H, { at }); const slope = await fetched(scene.gl, W, H)(over); if (slope) tell({ slope, take: 0 }); return scene.free(); }
   // Then they alone, in their own clothes, painted once and large: it takes the place of the one in the drawing, which is the same moment from the same place.
-  const to = aim(lens(START), tall, at), box = find(ride.pose.origin, to, tall), cell = Math.min(512, Math.round(box[2] * sharp(1, 1, 0.5e6)[1] * 0.5) * 2), one = new Uint8ClampedArray(cell * cell * 4); const large = new Figure(kit, cell); large.light(0); large.draw(ride, to, box, tall, one, 1, 0, ride.flakes); tell({ face: await createImageBitmap(new ImageData(one, cell)), box });
+  const to = aim(lens(START), tall, at), box = find(ride.pose.origin, to, tall), cell = Math.min(512, Math.round(box[2] * sharp(1, 1, 0.5e6)[1] * 0.5) * 2), one = new Uint8ClampedArray(cell * cell * 4); const large = new Figure(kit, cell); large.light(0); large.draw(ride, to, box, tall, one, 1, 0, ride.flakes); tell({ face: await bitmap(one, cell), box });
   const figures = [new Figure(kit, CELL), new Figure({ ...kit, meshes: kit.meshes.slice(0, 1), hide: 0, ...kit.mate }, CELL)];
   for (const [take, { from }] of TAKES.entries()) {
     for (let i = 0; take && i < 20; i++) { await new Promise((go) => setTimeout(go, 100)); if (over()) return scene.free(); } // the one before goes on for longer than that, and so early every core has shaders to compile
@@ -76,9 +76,14 @@ export async function reel(canvas, { look, gear, still, size: { w, h, ratio, at 
       }
     }
     const slope = await slopes[take](over); if (!slope) return scene.free(); tell({ slope, take, size, pan });
-    for (const { who, boxes, sheet } of both) tell({ sheet: await createImageBitmap(new ImageData(sheet, ACROSS * CELL)), take, boxes, mate: who !== ride, grid: [CELL, ACROSS, RATE] });
+    for (const { who, boxes, sheet } of both) tell({ sheet: await bitmap(sheet, ACROSS * CELL), take, boxes, mate: who !== ride, grid: [CELL, ACROSS, RATE] });
   }
   scene.free();
+}
+// Points as a picture to hand over. By way of a canvas, because Firefox takes over half-transparent ones as if they were not, and then shadows shine and powder glows.
+function bitmap(px, w) {
+  const it = new ImageData(px, w); if (!globalThis.OffscreenCanvas) return createImageBitmap(it);
+  const c = new OffscreenCanvas(w, it.height); c.getContext('2d').putImageData(it, 0, 0); return c.transferToImageBitmap();
 }
 // The picture that has just been painted, for later. To take it from the canvas makes the graphics card finish everything it has been given, by the game too, and the whole
 // page waits with it. So it goes to a buffer, and whoever wants it looks now and then whether it is there.
