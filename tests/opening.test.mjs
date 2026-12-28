@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { Ride, SPAN, JUMPS, TAKES, ground, line, lens, plant, aim, find, tripod, FLAKES, STRIDE } from '../js/opening-ride.js';
+import { Ride, SPAN, JUMPS, TAKES, ground, line, lens, plant, plan, place, mate, lag, hidden, aim, find, FLAKES, STRIDE } from '../js/opening-ride.js';
 import { Figure } from '../js/opening-figure.js';
 import { formOf, placeIn, film } from '../js/opening.js';
 import { Rider } from '../js/rider.js';
@@ -11,6 +11,8 @@ import { SkiPose } from '../js/skipose.js';
 import { dress } from '../js/looks.js';
 
 const file = (f) => readFileSync(new URL(f, import.meta.url), 'utf8'), SIZES = [[1280, 720], [390, 844], [844, 390], [360, 640], [2560, 1080], [820, 1180]];
+// How far the name board and the one with the number under it reach from the left and from the top, as measured on the page.
+const SIGNS = { '1280 720': [0.431, 0.252], '390 844': [0.969, 0.136], '844 390': [0.463, 0.304], '360 640': [0.967, 0.167], '2560 1080': [0.323, 0.252], '820 1180': [0.493, 0.151] };
 
 for (const gear of ['board', 'ski']) test(`${gear}: twice down the hill, always on the snow or above it, and in the picture`, () => {
   const ride = new Ride({ gear }), pose = ride.pose = gear === 'ski' ? new SkiPose() : new Pose(); ride.at(2); let over = 0, air = 0, high = 0;
@@ -29,10 +31,20 @@ test('no tree stands in the way, neither of them nor of the camera', () => {
   for (let s = 0; s < SPAN; s += 0.5) { const { eye } = lens(s); for (const t of trees) if (Math.abs(t.s - s) < 12) { const them = Math.hypot(t.x - line(s), t.s - s), us = Math.hypot(t.x - eye[0], t.s + eye[2]); assert(them > 1.8, `one is ${them} m from their line at ${s}`); assert(us > 0.75, `one is ${us} m from the camera at ${s}`); } }
 });
 
-test('every take of the flip book has them in it for a while, on every page', () => {
+// Where a point is on the page while the flip book shows picture i of a take: 0 to 1 from the left and from the top. This is what Film.roll does with `pan` and `size`.
+const onPage = ({ lens, tall, at, size, pan }) => { const { vp: m } = aim(lens, tall, at); return ([x, y, z], i) => { const [a, b, c] = [0, 1, 3].map((r) => m[r] * x + m[r + 4] * y + m[r + 8] * z + m[r + 12]), [l, t, k] = pan[i]; return [l + (a / c + 1) / 2 * size[0] * k, t + (1 - b / c) / 2 * size[1] * k]; }; };
+
+test('the flip book: somebody in view with every picture, large, clear of the signs, and nothing in front of them', () => {
+  const trees = plant();
   for (const [w, h] of SIZES) for (const take of TAKES) {
-    const ride = new Ride(), to = aim(tripod(take), w / h, placeIn(w, h)); ride.at(take.from - 14); let seen = 0; while (ride.s < take.to) { ride.step(1 / 60); const box = find(ride.R.pos, to, w / h); if (ride.s > take.from && box) seen++; }
-    assert(seen > 45, `${w} by ${h}, the take from ${take.from}: ${seen} sixtieths`);
+    const p = plan(take, w / h, placeIn(w, h), 15), to = onPage(p), { eye } = p.lens, name = `${w} by ${h}, the take from ${take.from}`, [right, low] = SIGNS[`${w} ${h}`]; let friend = 0; assert(p.spots.length >= 24, `${name}: only ${p.spots.length} pictures`); assert(p.size[0] * p.size[1] < 3, `${name}: a picture of ${p.size} pages`);
+    p.spots.forEach((s, i) => {
+      const { x, y } = place(s), feet = to([x, y, -s], i), head = to([x, y + 1.7, -s], i), long = feet[1] - head[1], [l, t, k] = p.pan[i]; assert(l < 1e-6 && t < 1e-6 && l + p.size[0] * k > 1 - 1e-6 && t + p.size[1] * k > 1 - 1e-6, `${name}: the page looks past the picture at ${s}`);
+      assert(feet[0] > 0.1 && feet[0] < 0.9 && head[1] > 0.1 && feet[1] < 0.9, `${name}: out of view at ${s}, ${feet}`); assert(long > (w > h ? 0.17 : 0.12), `${name}: ${long} of the page tall at ${s}`); assert(head[1] > low || feet[0] - long * h / w * 0.5 > right, `${name}: behind the signs at ${s}`);
+      if (s > take.from + 0.5) assert(!hidden(eye, [x, y + 0.9, -s], trees), `${name}: something is in front of them at ${s}`); const f = mate(s), [fx, fy] = to([f.x, f.y + 0.9, lag(s) - s], i); if (fx > 0 && fx < 1 && fy > 0 && fy < 1) friend++;
+      const { spots } = p; if (i) assert(Math.abs(spots[i] - spots[i - 1]) < 1, 'a leap');
+    });
+    assert(friend > p.spots.length * (w > h ? 0.95 : 0.5), `${name}: the friend is in ${friend} of ${p.spots.length} pictures`);
   }
   for (const j of JUMPS) assert(j.at < j.end);
 });
@@ -40,15 +52,15 @@ test('every take of the flip book has them in it for a while, on every page', ()
 test('a page of the flip book has somebody on it, in their own colours', async () => {
   const maker = Object.assign(Object.create(Rider.prototype), { low: true, ski: {}, upload: (b) => b, setOutfit() {} }); await maker.build(async () => {});
   const paint = (look) => {
-    const art = { width: 8, height: 8, getContext: () => ({ getImageData: () => ({ width: 8, height: 8, data: new Uint8ClampedArray(256).fill(200) }) }) }, cell = 64, figure = new Figure({ meshes: [maker.mesh], outfit: { ...dress(0), ...look }, art, hide: 0 }, cell), sheet = new Uint8ClampedArray(cell * cell * 2 * 4), ride = new Ride(); ride.pose = new Pose(); ride.at(16);
-    const to = aim(tripod(TAKES[0]), 16 / 9, [0.3, -0.1]); while (ride.s < 55) ride.step(1 / 60); figure.draw(ride, to, find(ride.pose.origin, to, 16 / 9), 16 / 9, sheet, 2, 1);
+    const art = { width: 8, height: 8, getContext: () => ({ getImageData: () => ({ width: 8, height: 8, data: new Uint8ClampedArray(256).fill(200) }) }) }, cell = 64, figure = new Figure({ meshes: [maker.mesh], outfit: { ...dress(0), ...look }, art, hide: 0 }, cell), sheet = new Uint8ClampedArray(cell * cell * 2 * 4), ride = new Ride(); ride.pose = new Pose(); ride.at(16); const p = plan(TAKES[0], 16 / 9, [0.3, -0.1], 15), to = aim(p.lens, p.tall, p.at);
+    ride.at(p.spots[4]); figure.draw(ride, to, find(ride.pose.origin, to, p.tall), p.tall, sheet, 2, 1, ride.flakes);
     let solid = 0, red = 0, other = 0, rim = 0; for (let y = 0; y < cell; y++) for (let x = 0; x < cell * 2; x++) { const i = (y * cell * 2 + x) * 4; if (x < cell) other += sheet[i + 3]; else { if (sheet[i + 3] > 200) { solid++; if (sheet[i] > sheet[i + 2] * 1.6) red++; } if (x === cell || !y || y === cell - 1 || x === cell * 2 - 1) rim += sheet[i + 3]; } }
     assert.equal(other, 0, 'the page beside it is not empty'); assert.equal(rim, 0, 'its edge can be seen'); return { solid, red };
   };
   const red = paint({}), blue = paint({ main: '#2040f0', second: '#2040f0' }); assert(red.solid > 60, `${red.solid} points of ${64 * 64}`); assert(red.red > blue.red + 15, `${red.red} red ones, and in blue clothes ${blue.red}`);
 });
 
-test('flakes: a full number of them, and none is left behind', () => { const ride = new Ride(); assert.equal(ride.flakes.length, FLAKES * STRIDE); for (let i = 0; i < 600; i++) ride.step(1 / 60); let n = 0; for (let i = 4; i < ride.flakes.length; i += STRIDE) if (ride.flakes[i] > 0) n++; assert(n > 60 && n < FLAKES, `${n} in the air`); });
+test('flakes: a full number of them, and none is left behind', () => { const ride = new Ride(); assert.equal(ride.flakes.length, FLAKES * STRIDE); let most = 0; for (let k = 0; k < 40; k++) { for (let i = 0; i < 15; i++) ride.step(1 / 60); let n = 0; for (let i = 4; i < ride.flakes.length; i += STRIDE) if (ride.flakes[i] > 0) n++; most = Math.max(most, n); } assert(most > 150 && most < FLAKES, `${most} in the air at most`); });
 
 test('the form of a page', () => { assert.deepEqual(SIZES.map(([w, h]) => formOf(w, h).form), ['wide', 'tall', 'short', 'tall', 'wide', 'pane']); for (const [w, h] of SIZES) { const { u, menu, room } = formOf(w, h); assert(u > 0.5 && u < 2 && menu > 0.5 && room > 280, `${w} by ${h}: ${u} ${menu} ${room}`); } });
 

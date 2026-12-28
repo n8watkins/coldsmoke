@@ -289,7 +289,7 @@ export class UI {
       const boards = [this.mark, this.step]; this._raise('title', { only: boards, keep: film.handOver() ? boards : [] });
       this._menu();
     }
-    p = clamp(p, 0, 1);
+    p = clamp(p, 0, 1); film.light(p);
     // The run is drawn from y = 190 to 845 of a 1600 x 900 picture that covers the page from the bottom up.
     const scale = Math.max(this.width / 1600, this.height / 900);
     this.painting.style.setProperty('--p', clamp(1 - (710 - 655 * p) * scale / this.height, 0, 1).toFixed(4));

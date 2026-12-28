@@ -323,6 +323,7 @@ kbd.thumb { padding-inline: .8em; border-radius: 9em; gap: .35em; }
    while the main thread is busy building the mountain. */
 #film .stage { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); overflow: hidden; }
 #film .take { position: absolute; inset: 0; }
+#film .pan { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; }
 #film .who { position: absolute; left: 0; top: 0; overflow: hidden; transform-origin: 0 0; will-change: transform; }
 #film .who canvas { inset: auto; left: 0; top: 0; width: auto; height: auto; transition: none; }
 .blow { position: absolute; inset: -420px; --d: #fff 0 1.4px, #fff0 2.6px; background: radial-gradient(circle at 12% 23%, var(--d)), radial-gradient(circle at 71% 9%, var(--d)), radial-gradient(circle at 38% 61%, var(--d)), radial-gradient(circle at 90% 47%, var(--d)), radial-gradient(circle at 55% 88%, var(--d)), radial-gradient(circle at 24% 95%, var(--d)), radial-gradient(circle at 5% 70%, var(--d)); background-size: 420px 420px; animation: blow 2.6s linear infinite; }

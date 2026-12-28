@@ -60,21 +60,27 @@ class Film {
     if (!this.on || this.book) return; this.worker?.terminate(); this.worker = null; this.pace(); this.book = {}; const mine = this.book;
     try { const { reel } = await import('./opening-worker.js'); await reel(document.createElement('canvas'), { ...how, size: this.page }, (news) => { if (this.book === mine) this.reel(news); }, () => this.book !== mine); } catch (e) { console.warn('loading picture:', e); } // it is only a picture
   }
-  // The flip book, page by page as it is made: see `reel` in opening-worker.js. slope: a take without anybody. sheet, boxes: they, and where in the picture.
+  // The flip book, page by page as it is made: see `reel` in opening-worker.js. slope: a take without anybody, `size` pages large, and how the page moves over it. sheet, boxes: one of them, and where in that picture.
   // Everything moves by transforms that were worked out beforehand, so it goes on while the page itself is busy for seconds.
-  reel({ slope, sheet, take, boxes, grid }) {
+  reel({ slope, size: [across, up] = [1, 1], pan, sheet, take, boxes, mate, grid }) {
     const { root } = this, el2 = (bitmap) => { const c = document.createElement('canvas'); c.width = bitmap.width; c.height = bitmap.height; c.getContext('bitmaprenderer').transferFromImageBitmap(bitmap); return c; };
     if (!this.takes) { this.takes = []; const { w, h } = this.page; this.stage = el('stage'); this.stage.style.cssText = `width:${w}px;height:${h}px`; this.stage.at = [w, h]; this.root.querySelector('canvas')?.remove(); root.append(this.stage); if (!this.still) root.append(el('blow'), el('blow far')); this.size(); }
-    if (slope) { const t = this.takes[take]; if (t) t.box.replaceChildren(el2(slope)); else { const box = el('take', el2(slope)); box.style.transform = take ? AWAY : ''; this.stage.append(box); this.takes[take] = { box }; } if (this.still) this.up(); return; }
-    const it = this.takes[take]; it.who = el('who', it.sheet = el2(sheet)); it.box.append(it.who); it.boxes = boxes; this.grid = grid; this.there?.(); this.up(); it.who.style.width = it.who.style.height = `${grid[0]}px`; this.roll();
+    if (slope) {
+      const [w, h] = this.stage.at, wide = el('pan', el2(slope)), box = el('take', wide), [x, y, k] = pan?.[0] || [0, 0, 1]; wide.style.cssText = `width:${across * w}px;height:${up * h}px;transform:translate(${x * w}px,${y * h}px) scale(${k})`;
+      box.style.transform = take ? AWAY : ''; this.stage.append(box); this.takes[take] = { box, wide, pan, by: [across * w, up * h], us: [] }; if (this.still) this.up(); return;
+    }
+    const it = this.takes[take], one = { boxes, sheet: el2(sheet) }; one.who = el('who', one.sheet); one.who.style.width = one.who.style.height = `${grid[0]}px`; mate ? it.us[0].who.before(one.who) : it.wide.append(one.who); it.us.push(one); it.boxes = boxes; this.grid = grid; this.there?.(); this.up(); this.roll();
   }
   roll() {
-    const [CELL, ACROSS, RATE] = this.grid, list = this.takes.filter((t) => t.boxes), [w, h] = this.stage.at, all = list.reduce((n, t) => n + t.boxes.length, 0), o = { duration: all / RATE * 1000, iterations: Infinity }, was = this.rolling?.[0]?.currentTime % this.rolling?.[0]?.effect.getTiming().duration || 0; let from = 0;
+    const [CELL, ACROSS, RATE] = this.grid, list = this.takes.filter((t) => t.boxes), all = list.reduce((n, t) => n + t.boxes.length, 0), o = { duration: all / RATE * 1000, iterations: Infinity }, was = this.rolling?.[0]?.currentTime % this.rolling?.[0]?.effect.getTiming().duration || 0; let from = 0;
     for (const a of this.rolling || []) a.cancel(); this.rolling = [];
-    for (const { box, who, sheet, boxes } of list) {
-      const n = boxes.length, at = (i) => (from + i) / all, put = ([x, y, half]) => `translate(${((x + 1) / 2 * w - half * h / 2).toFixed(1)}px,${((1 - y) / 2 * h - half * h / 2).toFixed(1)}px) scale(${(half * h / CELL).toFixed(4)})`, hold = { easing: 'step-end' };
-      const cells = boxes.map((b, i) => ({ offset: at(i), transform: `translate(${-(i % ACROSS) * CELL}px,${-Math.floor(i / ACROSS) * CELL}px)`, ...hold })), way = boxes.map((b, i) => ({ offset: at(i), transform: put(b) })), pad = (k) => [...(k[0].offset ? [{ ...k[0], offset: 0 }] : []), ...k, { ...k.at(-1), offset: 1 }];
-      this.rolling.push(who.animate(pad(way), o), sheet.animate(pad(cells), o));
+    for (const { box, wide, pan, by: [w, h], boxes: { length: n }, us } of list) {
+      const at = (i) => (from + i) / all, hold = { easing: 'step-end' }, [pw, ph] = this.stage.at, pad = (k) => [...(k[0].offset ? [{ ...k[0], offset: 0 }] : []), ...k, { ...k.at(-1), offset: 1 }];
+      this.rolling.push(wide.animate(pad(pan.map(([x, y, k], i) => ({ offset: at(i), transform: `translate(${(x * pw).toFixed(1)}px,${(y * ph).toFixed(1)}px) scale(${k.toFixed(4)})` }))), o));
+      for (const { who, sheet, boxes } of us) {
+        const put = ([x, y, half]) => `translate(${((x + 1) / 2 * w - half * h / 2).toFixed(1)}px,${((1 - y) / 2 * h - half * h / 2).toFixed(1)}px) scale(${(half * h / CELL).toFixed(4)})`;
+        this.rolling.push(who.animate(pad(boxes.map((b, i) => ({ offset: at(i), transform: put(b) }))), o), sheet.animate(pad(boxes.map((b, i) => ({ offset: at(i), transform: `translate(${-(i % ACROSS) * CELL}px,${-Math.floor(i / ACROSS) * CELL}px)`, ...hold }))), o));
+      }
       if (list.length > 1) this.rolling.push(box.animate([{ offset: 0, transform: from ? AWAY : 'none', ...hold }, ...(from ? [{ offset: at(0), transform: 'none', ...hold }] : []), ...(at(n) < 1 ? [{ offset: at(n), transform: AWAY, ...hold }] : []), { offset: 1, transform: at(n) < 1 ? AWAY : 'none' }], o));
       from += n;
     }
@@ -91,6 +97,9 @@ class Film {
     this.worker?.postMessage({ size: this.page }); if (this.stage) { const [a, b] = this.stage.at; this.stage.style.transform = `translate(-50%,-50%) scale(${Math.max(w / a, h / b)})`; } this.letter?.();
   }
 
+  // How far the mountain is: it gets lighter with it.
+  light(p) { this.worker?.postMessage({ light: p }); }
+
   // The two boards, as long as the game has none. They hang where and as hud.js will hang its own.
   boards() {
     const word = el('let'), sign = el('sign', el('post'), el('sheet front', el('board mark', word), this.step = el('board snow small step'))), box = this.sign = el('cs', sign); word.textContent = 'Coldsmoke'; box.style.zIndex = 2; this.step.setAttribute('role', 'status'); this.root.after(box); this.say(0, 'Loading');
@@ -102,7 +111,7 @@ class Film {
     };
     this.letter(); document.fonts?.load('800 50px Anybody').then((got) => { if (got.length) this.letter?.(); }, () => {}); const link = typeface(); if (!link.sheet) link.addEventListener('load', () => document.fonts.load('800 50px Anybody').then(() => this.letter?.(), () => {}));
   }
-  say(p, label) { const b = document.createElement('b'), s = document.createElement('span'); s.textContent = label; b.textContent = `${Math.round(p * 100)}%`; this.step.replaceChildren(s, b); this.step.style.setProperty('--p', p); }
+  say(p, label) { this.light(p); const b = document.createElement('b'), s = document.createElement('span'); s.textContent = label; b.textContent = `${Math.round(p * 100)}%`; this.step.replaceChildren(s, b); this.step.style.setProperty('--p', p); }
   // The game has its own boards up. True if there were some already, so that nobody has to see them arrive.
   handOver() { const had = !!this.sign; this.over = true; this.sign?.remove(); this.sign = this.letter = null; return had; }
 
