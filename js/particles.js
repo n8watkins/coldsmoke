@@ -971,23 +971,37 @@ export class Particles {
       keys[i] = b; count[b + 1]++; m++; cover += area;
       const t = (dx * tx + dy * ty + dz * tz) / tl, off = Math.sqrt(Math.max(0, dx * dx + dy * dy + dz * dz - t * t));
       P.dim[i] = stay * (t > 0 ? 1 - clear * (1 - smooth(0.25 + r * 0.55, 0.75 + r * 1.15, off)) * (1 - smooth(tl - 0.9, tl + 0.2, t)) : 1); if (keep && d < hd) { const a = Math.max(0, Math.abs(sx - wx) - 0.4 * r * kx) * sx1, b = Math.max(0, Math.abs(sy - wy) - 0.4 * r * ky) * sy1; P.dim[i] *= 1 - keep * (1 - smooth(0.35, 1.25, Math.sqrt(a * a + b * b))); }
-      // One that fills a good part of the picture shows for what it is: a ball with a dark heart and a pale rim. By itself it may only be a torn veil there, and thinner still where fewer and larger ones have to do (`big`). Among others it is a part of a cloud, and there it may be thick.
-      const wide = P.cell[i] < 6 ? smooth(0.105, 0.23, (r + 0.25) / d) : 0; const crowd = P.crowd[i], top = P.top[i] + (FULL - P.top[i]) * crowd; P.den[i] = Math.min(Math.min(FULL * Math.pow((0.8 + 5.2 * crowd) / FULL, wide), top) / (this.big + (1 - this.big) * crowd), P.mass[i] / (r * r + 0.02)); P.tear[i] = (0.32 * wide + 0.3 * (1 - top / FULL)) * (1 - 0.7 * crowd / this.big);
     }
     for (let b = 0; b < NB; b++) count[b + 1] += count[b];
     for (let i = 0; i < n; i++) if (keys[i] < NB) order[count[keys[i]]++] = i;
-    const back = this.fly(view); // the ridge plumes are behind everything else
+    const back = this.fly(view); this.thicken(cam, F, m); this.lay(back, m); // the ridge plumes are behind everything else
+    this.cover = cover; this.drawn = m + back; const full = this.q.cover; if (all > full) this.soft = true; else if (all < full * 0.6) this.soft = false;
+    let b = 0; for (let a = 0; b < NB - 1 && (a += fill[b]) < full * 3; b++); const want = clamp(((NB - 1 - b) / 16) ** 2, 1.3, 5);
+    this.near += (want - near) * (settle ? 1 : 1 - Math.exp(-(want > near ? 24 : 5) * dt));
+    this.pBuf.upload(inst, this.drawn * 16);
+  }
+  // How much snow each of them may be, and how torn. One that fills a good part of the picture shows for what it is: a ball with a dark heart
+  // and a pale rim. By itself it may only be a torn veil there, and thinner still where fewer and larger ones have to do (`big`). Among others
+  // it is a part of a cloud, and there it may be thick. This and lay() are not in the loop above because the engine builds small functions in only
+  // while there is room: in one that is too long every number that goes in or out of them is left lying on the heap, tens of kilobytes a frame.
+  thicken(cam, F, m) {
+    const { P, order, big } = this;
     for (let j = 0; j < m; j++) {
-      const i = order[j], o = (back + j) * 16, dim = P.dim[i], u = P.age[i] / P.life[i], hug = P.sink[i] === HUG, spray = P.cell[i] >= 6, v = 1 / Math.max(1, Math.hypot(P.vx[i], P.vy[i], P.vz[i])) * P.long[i];
+      const i = order[j], r = P.r0[i] + (P.r1[i] - P.r0[i]) * Math.pow(P.age[i] / P.life[i], 0.55), d = (P.x[i] - cam[0]) * F[0] + (P.y[i] - cam[1]) * F[1] + (P.z[i] - cam[2]) * F[2];
+      const wide = P.cell[i] < 6 ? smooth(0.105, 0.23, (r + 0.25) / d) : 0, crowd = P.crowd[i], top = P.top[i] + (FULL - P.top[i]) * crowd;
+      P.den[i] = Math.min(Math.min(FULL * Math.pow((0.8 + 5.2 * crowd) / FULL, wide), top) / (big + (1 - big) * crowd), P.mass[i] / (r * r + 0.02)); P.tear[i] = (0.32 * wide + 0.3 * (1 - top / FULL)) * (1 - 0.7 * crowd / big);
+    }
+  }
+  // Into the list that is drawn, behind the first `back`.
+  lay(back, m) {
+    const { P, order, inst } = this;
+    for (let j = 0; j < m; j++) {
+      const i = order[j], o = (back + j) * 16, dim = P.dim[i], u = P.age[i] / P.life[i], hug = P.sink[i] === HUG, spray = P.cell[i] >= 6, v = P.long[i] / Math.max(1, Math.sqrt(P.vx[i] * P.vx[i] + P.vy[i] * P.vy[i] + P.vz[i] * P.vz[i]));
       inst[o] = P.x[i]; inst[o + 1] = P.y[i]; inst[o + 2] = P.z[i]; inst[o + 3] = P.r0[i] + (P.r1[i] - P.r0[i]) * Math.pow(u, 0.55);
       inst[o + 4] = P.vx[i] * v; inst[o + 5] = P.vy[i] * v; inst[o + 6] = P.vz[i] * v; inst[o + 7] = P.rot[i];
       inst[o + 8] = P.cell[i]; inst[o + 9] = (spray ? dim : Math.pow(dim, 0.75)) * (spray ? P.a0[i] : hug ? 0.5 : 0.97) * Math.min(1, P.age[i] / (hug ? 0.4 : 0.05)) * (spray ? Math.pow(1 - u, 1.5) * (1 + 0.8 * u) : 1 - smooth(0.40, 1, u)); inst[o + 10] = 0.03 + (spray ? 0.60 : 0.55) * Math.pow(u, 0.85) + P.tear[i]; inst[o + 11] = P.flip[i];
       inst[o + 12] = P.tau[i]; inst[o + 13] = P.gs[i]; inst[o + 14] = P.gt[i]; inst[o + 15] = P.den[i] * Math.pow(dim, 0.75); // thinned by taking snow out of it: turned down like a lamp, it would be a pale disc with a rim
     }
-    this.cover = cover; this.drawn = m + back; const full = this.q.cover; if (all > full) this.soft = true; else if (all < full * 0.6) this.soft = false;
-    let b = 0; for (let a = 0; b < NB - 1 && (a += fill[b]) < full * 3; b++); const want = clamp(((NB - 1 - b) / 16) ** 2, 1.3, 5);
-    this.near += (want - near) * (settle ? 1 : 1 - Math.exp(-(want > near ? 24 : 5) * dt));
-    this.pBuf.upload(inst, this.drawn * 16);
   }
   // Ridge plumes need no simulation: each piece runs down its own stretch of wind and starts again.
   fly(view) {

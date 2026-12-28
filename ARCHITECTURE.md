@@ -367,10 +367,12 @@ there groomed, what is in the air. A zone that is not in it goes by its ground (
 snow has a `K` of their own (`thrower()`). `particles.calm` (reduced motion) takes the wave over your head, the gusts and most of the solid pieces away. `particles.heard = { ice, wet, slide, pan }` goes to `audio.snow`.
 
 A puff has a mass of snow and spreads, so it is thickest while it is small. In a cloud that is right, but one that flies alone is then an opaque ball with an edge, and close to the lens a stain. Whoever throws few of
-them, or throws them far apart, sets `P.top[i]`, how thick this one may get (`FULL` hides what is behind it, about 1 is a veil), and `sort` thins whatever looks large in the picture.
+them, or throws them far apart, sets `P.top[i]`, how thick this one may get (`FULL` hides what is behind it, about 1 is a veil), and `thicken` thins whatever looks large in the picture.
 There are not enough puffs in view (116, 72 or 42 by tier) for a thick cloud to be made of thin ones, so both limits hold only for a puff on its own: `light` adds up how much snow lies on the way of the
 light through each, and where they crowd (`P.crowd[i]`, 0 to 1) they may be as thick as they are. The shade on the ground (`seen`) goes by what is drawn, not by what is there.
 All this follows the clouds over several frames. Whoever paints single moments (`dev/film.js`) has to let it settle first, or sees clouds that are too thin and too bright.
+Putting them in order (`sort`), deciding how thick each may be (`thicken`) and writing them down for the graphics card (`lay`) are three loops. In one long one Chrome no longer builds in the small
+functions it calls, and then every number that goes in or out of them is left on the heap: 45 to 75 KB a frame, against 2 to 5 now. `tests/snow.test.mjs` counts it.
 
 `particles.chunks` holds plates, lumps and splinters: solid, lit like the slope, in `view.solids` and `view.casters`. While one is in the air (`up`) light comes through it from all sides, it crumbles at the rim, a plate goes to pieces, and it leaves the shadow of the cloud to the ground (mask 0.45). They look at the ground and at nothing else, and hop off the slope, not off the level. The shadow of the mountain itself they get from the baked map, like everything in `particles.js`. `particles.sluff` holds the parcels
 of a slide; `load` 0..1 is how much is on the move near the rider. Neither can touch anybody.
@@ -487,6 +489,7 @@ A room closes ten minutes after the last one has left and after four hours at th
 
 To try it: `npx wrangler dev`, then http://localhost:8787 in two windows, or `node tools/together.mjs run`.
 To put it on the web: push to `main`. Cloudflare runs `node --test` and, if all of it passes, `npx wrangler deploy`. The same command does it by hand.
+Its Node may be newer than yours. What passes here and fails there can be tried with `npx -y node@24 --test`.
 
 ## Skis (`skis.js`, `skipose.js`, `gear.js`)
 

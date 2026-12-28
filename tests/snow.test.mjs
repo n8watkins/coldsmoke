@@ -19,7 +19,6 @@ globalThis.HTMLCanvasElement = class { static [Symbol.hasInstance]() { return tr
 const { initGL } = await import('../js/gl.js'); initGL({ width: 8, height: 8, getContext: () => fakeGL, addEventListener() {} });
 const { Particles } = await import('../js/particles.js');
 
-if (!globalThis.gc) { (await import('node:v8')).setFlagsFromString('--expose-gc'); globalThis.gc = (await import('node:vm')).runInNewContext('gc'); }
 const DT = 1 / 60, [dawn, blue, night] = CONDITIONS;
 async function mountain(level) {
   const plan = planCourse(level.seed || 7, level), { cx, P, at } = plan;
@@ -108,7 +107,11 @@ test('somebody who would rather have it calm gets less', async () => {
 test('no garbage in the hot loops', async () => {
   const world = await worldOf('top-to-bottom'), P = new Particles({ quality: 'high' }), v = lens(night), R = { mode: 'ground', pos: [0, 0, 0], vel: [4, -10, -18], speed: 21, q: [0, 0, 0, 1], n: [0, 1, 0], d: 900, edge: 0.8, carve: 0.8, slip: 0.2, crouch: 0.3, surface: 'powder', powder: 1, air: {}, grind: {}, crash: {} };
   const put = () => { const x = world.plan.at(world.plan.cx, 900); R.pos[0] = x; R.pos[1] = world.heightAt(x, -900); R.pos[2] = -900; follow(v, R); }; put(); for (let i = 0; i < 1500; i++) { P.update(R, DT, world, v); P.prepare(v, DT); P.chunks.prepare(v); }
-  // A grain that made one number on the heap would come to 80 KB a frame. What is left is what the engine boxes for itself, before and after.
-  const left = []; for (let j = 0; j < 7; j++) { gc(); const m = process.memoryUsage().heapUsed; for (let i = 0; i < 200; i++) { P.update(R, DT, world, v); P.prepare(v, DT); P.chunks.prepare(v); } left.push((process.memoryUsage().heapUsed - m) / 200); }
-  left.sort((a, b) => a - b); assert(P.G.n > 1000 && left[3] < 40000, `${left[3].toFixed(0)} bytes a frame`);
+  // Bytes that a frame leaves: the one in the middle of many. Every now and then the engine tidies up during one, and that one says nothing. Measured over many frames at once,
+  // what lies there at the end says nothing at all: 200 KB a frame once passed for 35.
+  const left = (frame) => { const all = []; for (let i = 0; i < 240; i++) { const m = process.memoryUsage().heapUsed; frame(); all.push(process.memoryUsage().heapUsed - m); } return all.sort((x, y) => x - y)[120]; };
+  // Arranging it all for the picture leaves next to nothing: one number on the heap for every puff would come to 12 KB. Moving it leaves what goes in and out of the lookups
+  // of the ground, 100 to 140 KB in the thick of it, and one number for every grain would add 80.
+  const draw = left(() => { P.prepare(v, DT); P.chunks.prepare(v); }), all = left(() => { P.update(R, DT, world, v); P.prepare(v, DT); P.chunks.prepare(v); });
+  assert(P.G.n > 1000 && P.P.n > 300, `${P.G.n} grains, ${P.P.n} puffs`); assert(draw < 10000, `drawing leaves ${draw.toFixed(0)} bytes a frame`); assert(all < 180000, `${all.toFixed(0)} bytes a frame`);
 });
