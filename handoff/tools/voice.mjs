@@ -1,0 +1,14 @@
+// Do voices get through the live room server? Three people in a new room, one second of made-up sound, under a hundred messages in all.
+const W = await import('SCRATCH/w-day/js/wire.js');
+const HOME = 'https://coldsmoke.n8builds.dev', at = HOME.replace('https', 'wss') + '/room/', sleep = (ms) => new Promise((r) => setTimeout(r, ms)), t0 = Date.now(), say = (s) => console.log(((Date.now() - t0) / 1000).toFixed(1) + ' s  ' + s);
+const come = (code, name) => new Promise((ok, no) => { const ws = new WebSocket(at + code, { headers: { origin: HOME } }), got = []; ws.binaryType = 'arraybuffer'; ws.got = got; ws.heard = []; ws.last = (t) => got.filter((m) => m.t === t).at(-1); ws.say = (m) => ws.send(JSON.stringify(m));
+  ws.onopen = () => ws.say({ t: 'hello', v: W.WIRE, name, look: 1, gear: 'board', hill: { level: 'old-growth', seed: 5, light: 'dawn' } }); ws.onmessage = (e) => { if (typeof e.data !== 'string') { const B = new Uint8Array(e.data); if (W.isSaid(B)) { const { who, sound } = W.said(B); ws.heard.push({ who, t: Date.now(), n: sound.length, ok: sound.every((x) => x === sound[0]), at: sound[0] }); } return; } if (e.data[0] !== '{') return; const m = JSON.parse(e.data); got.push(m); if (m.t === 'in') ok(ws); }; ws.onclose = (e) => { ws.shut = e.code; no(new Error('closed ' + e.code)); }; ws.onerror = (e) => no(new Error(e.message || 'no line')); setTimeout(() => no(new Error('no answer')), 15000); });
+try {
+  const a = await come('new', 'Check A'), code = a.last('in').code, b = await come(code, 'Check B'), c = await come(code, 'Check C'); await sleep(400); say(`room ${code}, ${a.last('room').people.length} in it`);
+  a.say({ t: 'voice', near: true, all: false, shut: [] }); b.say({ t: 'voice', near: true, all: false, shut: [] }); c.say({ t: 'voice', near: false, all: true, shut: [] }); await sleep(400);
+  const talk = async (ws, bits, n) => { const sent = []; for (let i = 0; i < n; i++) { ws.send(W.say(bits, i + 1, new Uint8Array(803).fill(10 + i))); sent.push(Date.now()); await sleep(100); } return sent; }, sent = await talk(a, W.NEAR, 10); await sleep(500);
+  const trip = b.heard.map((h) => h.t - sent[h.at - 10]).sort((x, y) => x - y); say(`A talks to those around: B hears ${b.heard.length} of 10 pieces, whole: ${b.heard.every((h) => h.ok && h.who === a.last('in').id)}, ${trip[trip.length >> 1]} ms on the way; C, who has only Everybody on, hears ${c.heard.length}; A hears ${a.heard.length}`);
+  a.say({ t: 'voice', near: false, all: false, shut: [] }); await sleep(200); b.heard.length = 0; await talk(a, W.NEAR, 3); await sleep(300); say(`A has switched off: B hears ${b.heard.length}`);
+  a.say({ t: 'open', on: true }); await sleep(400); say(`open mountain: ${a.last('room').open}, run ${a.last('room').run.n}`); for (const w of [a, b, c]) w.say({ t: 'bye' }); await sleep(700); say(`all have left: ${a.shut}, ${b.shut}, ${c.shut}`);
+} catch (e) { say('FAILED: ' + e.message); }
+process.exit(0);

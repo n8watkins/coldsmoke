@@ -1,0 +1,11 @@
+// every file of the game comes MS late (its own query excepted): what reaches the screen, and when the good rider is there. node delay.mjs MS SECONDS OUT [all]
+import { createRequire } from 'node:module'; import fs from 'node:fs'; const { chromium } = createRequire('/')('playwright');
+const root = 'SCRATCH/w-load-page', [MS, SEC, OUT, ALL] = process.argv.slice(2), { serve } = await import(root + '/tools/serve.mjs');
+const page = fs.readFileSync(root + '/index.html', 'utf8'), cast = page.match(/preload\.mjs\*\/'([^']+)'/)[1].split(' ');
+const sv = await serve(0, (q, s) => { const f = q.url.match(/\/js\/([\w-]+)\.js/)?.[1]; if (!f || q._late || (!ALL && (f === 'opening' || cast.includes(f)))) return false; q._late = true; setTimeout(() => sv.emit('request', q, s), +MS); return true; });
+const b = await chromium.launch(), p = await (await b.newContext({ viewport: { width: 1280, height: 720 } })).newPage(), s = await p.context().newCDPSession(p), t = []; p.on('pageerror', (e) => console.log('ERR', e.message));
+await p.addInitScript(() => { window.__m = []; const W = Worker; window.Worker = class extends W { constructor(...a) { super(...a); this.addEventListener('message', ({ data }) => __m.push(Math.round(performance.now()) + ' ' + Object.keys(data).join())); } }; });
+fs.rmSync(OUT, { recursive: true, force: true }); fs.mkdirSync(OUT); let t0; s.on('Page.screencastFrame', (f) => { t.push([f.metadata.timestamp * 1000, f.data]); s.send('Page.screencastFrameAck', { sessionId: f.sessionId }).catch(() => {}); }); await s.send('Page.startScreencast', { format: 'jpeg', quality: 70, maxWidth: 1280, maxHeight: 720 });
+await p.goto(`http://localhost:${sv.address().port}/index.html?q=low`, { waitUntil: 'commit' }); t0 = await p.evaluate(() => performance.timeOrigin); await p.waitForTimeout(SEC * 1000);
+const u = t.filter((x) => x[0] >= t0), g = u.slice(1).map((x, i) => [Math.round(u[i][0] - t0), Math.round(x[0] - u[i][0])]).sort((a, c) => c[1] - a[1]); for (const [x, d] of u) fs.writeFileSync(`${OUT}/${String(Math.round(x - t0)).padStart(6, '0')}.jpg`, Buffer.from(d, 'base64'));
+console.log(MS, ALL || '', (await p.evaluate(() => __m)).join(' | '), 'still', g.slice(0, 4).map((x) => x.join('+')).join(' '), 'shown', u.length); await b.close(); process.exit(0);

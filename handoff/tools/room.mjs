@@ -1,0 +1,9 @@
+// Is the live room server well? Two people come into a new room, one brings a result, both leave. A dozen messages in all.
+const HOME = 'https://coldsmoke.n8builds.dev', at = HOME.replace('https', 'wss') + '/room/', V = +process.argv[2] || 1, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), t0 = Date.now(), say = (s) => console.log(((Date.now() - t0) / 1000).toFixed(1) + ' s  ' + s);
+const come = (code, name) => new Promise((ok, no) => { const ws = new WebSocket(at + code, { headers: { origin: HOME } }), got = []; ws.got = got; ws.last = (t) => got.filter((m) => m.t === t).at(-1); ws.say = (m) => ws.send(typeof m === 'string' ? m : JSON.stringify(m));
+  ws.onopen = () => ws.say({ t: 'hello', v: V, name, look: 1, gear: 'board', hill: { level: 'old-growth', seed: 5, light: 'dawn' } }); ws.onmessage = (e) => { if (typeof e.data !== 'string' || e.data[0] !== '{') { got.push({ t: String(e.data).slice(0, 10) }); return; } const m = JSON.parse(e.data); got.push(m); if (m.t === 'in') ok(ws); }; ws.onclose = (e) => { ws.shut = e.code; no(new Error('closed ' + e.code)); }; ws.onerror = (e) => no(new Error(e.message || 'no line')); setTimeout(() => no(new Error('no answer')), 15000); });
+try {
+  const a = await come('new', 'Check A'), code = a.last('in').code; say('a room opens: ' + code); const b = await come(code, 'Check B'); await sleep(600); say('the other one is in: ' + a.last('room').people.map((p) => p.name).join(', ')); b.say('ping'); a.say({ t: 'go' }); await sleep(600); say('go reaches both: ' + !!(a.last('go') && b.last('go')) + ', ping is answered: ' + !!b.last('pong'));
+  for (const w of [a, b]) w.say({ t: 'on', n: 1 }); b.say({ t: 'down', n: 1, score: 1234, time: 61 }); await sleep(600); say('the table: ' + JSON.stringify(a.last('room').table)); for (const w of [a, b]) w.say({ t: 'bye' }); await sleep(800); say('both have left: ' + a.shut + ', ' + b.shut);
+} catch (e) { say('FAILED: ' + e.message); }
+process.exit(0);

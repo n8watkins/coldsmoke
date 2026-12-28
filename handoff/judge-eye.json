@@ -1,0 +1,56 @@
+{
+ "ranking": [
+  {
+   "name": "real",
+   "look": 9,
+   "motion": 7.5,
+   "fits": 9,
+   "technical": 6,
+   "note": "The only one that looks high end. It shows the game's own rider in the player's clothes, with real peaks, low sun and snow stuck to the trousers. The indy grab with COLDSMOKE on the base, on the phone picture above all, is the 'dope' moment. The toe-side carve from behind (clip 6 to 7 s) has proper edge angle, and the board does what the body does. The first jump and landing are believable. Weak points: the board falls apart in the run-up to the first kicker (clip 1.0 to 1.5 s), there is only one rider, and the outline riders shown first look cheap. In my own real load those outlines stayed for about 11 of 24.5 s. With the live show forced on here, it froze for 6.9 s."
+  },
+  {
+   "name": "play",
+   "look": 7.5,
+   "motion": 6,
+   "fits": 7.5,
+   "technical": 7,
+   "note": "Beautiful light from blue hour to morning, and the forest has real depth. Riding while you wait is the best idea of the three. But the rider is a small, stiff sausage figure, mostly in one bent-knee stance with the arms held out. He hardly carves in this side view, and the flips turn like a cut-out on a pin. It looks like a good mobile game, not like this game. The space bar cap adds clutter. By its own measurements it costs the most loading time, about 3 s."
+  },
+  {
+   "name": "poster",
+   "look": 6,
+   "motion": 6.5,
+   "fits": 7,
+   "technical": 7.5,
+   "note": "The only one with two riders, so it answers 'us' literally. The deep carves with a big plume are lively, and the yellow line flying through the jump is clever. It was also the steadiest in my real load: no gap over 0.12 s until the hand-over to the title. But the flat cartoon still reads as the old picture they were tired of. The arms cross the face and chest, the body folds into a lump in turns, the shadow is a row of blobs, the two riders overlap in mid.png, and the slope is often empty white."
+  }
+ ],
+ "winner": "real",
+ "why": "The owner asked for \"us snowboarding or something better\" and is tired of a drawn mountain. Only \"real\" looks like the game itself: their own rider and clothes, a real grab, real powder, real peaks. The other two are nice drawings and read as cartoons beside it. It works as a riding film even when nobody touches anything, and its phone picture is the strongest of all nine. Its faults can be repaired: a board drawn under the track, weak outline riders, a missing friend and an unproven live path. The other two would need a new drawing style. It should not ship as it is, because what I saw in a real load here was mostly the cheap outline riders and not the clip.",
+ "improve": [
+  "Keep the board in one piece. The track strip is laid 2.2 cm above the snow (furrow() in js/opening-scene.js) and runs under the rider, so it seems to cover the board. End the strip behind the tail, or draw the board over it, and lift the board on concave ground such as the kicker's run-up. Check every metre of the 560 m loop, on board and on skis.",
+  "Fix the take-off. At the lip (clip about 1.5 s) the tail stands up, the nose goes through the kicker and the front boot is inside the snow. The board should follow the kicker's curve until its tail has left the lip.",
+  "Get the real rider on screen much sooner. In my load of the unchanged branch the outlines ran for about 11 of 24.5 s. Prebuild one short take, or ship or cache a small still or sheet of the rider in the last outfit, so the first real picture is there within 1 to 2 s.",
+  "Replace the outline riders. The dark stick figures on flat trees look like clip art and are the first thing seen. Take the first frame from 'play' or 'poster' quality: a proper coloured rider in the stored outfit, large, mid-carve or mid-grab, on skis for skiers.",
+  "Never let the live show freeze. I forced it on in a copy, with software graphics: the longest standstill was 6.9 s. With the poster's fence loading in game.js it was still 5.8 s, so fences alone are not enough here. Add a watchdog: if no worker picture reaches the page for about 200 ms, show the ready-made flip book, which keeps moving. Then try it on a real graphics card before release.",
+  "Bring in a second rider. The owner said 'us', and the 3D show has one person. Put a friend in another outfit a few metres behind or beside, crossing tracks and jumping just after.",
+  "Make it start with action. The opening second is a passive side-on glide with a nearly straight track. Start in a hard carve or at the lip, then fly within the first 2 seconds. Use the low shot from behind (clip 6 to 7 s) and the grab with the COLDSMOKE base more often.",
+  "Thin the powder in front of the rider. At about 5 s and on the landing at 3.4 s a beige cloud swallows the legs and board. Throw it outward and behind, make it whiter, and add more sparkling grains.",
+  "Move the flip book's rider out from under the wordmark. The first take begins behind the boards at 1280x720, and in the other takes the rider is often tiny. Come closer, and go above 15 pictures a second if the time allows.",
+  "Win back loading time. The wait of up to 2.5 s for the first rider pictures should shrink once a cached picture exists."
+ ],
+ "faults": [
+  "real: from about 1.0 to 1.5 s in clip.mp4 the board is cut into separate pieces with straight edges. The tail tip and the nose lie loose in the snow and the middle is missing. Easy to see at full size, and also visible in my forced live load.",
+  "real: at the first lip (about 1.5 s) the board stands steeply through the kicker, its nose comes out of the kicker's face, and the front boot is sunk in the snow.",
+  "real: the live WebGL show stood still for 6.9 s in a load where I switched off the software check (copy only, software graphics, load about 4). With the poster's game.js it stood still for 5.8 s. A real card may do much better, but nobody has seen it.",
+  "real: in that forced live load the page's drawing let the 3D canvas show through. The drawn SVG has no sky of its own, so real peaks stood behind the drawn peaks for about 7 s. On a real card this could show for as long as the hand-over takes; the drawing should cover the canvas completely or fade out with it.",
+  "real: unchanged branch, my one load at 1280x720, q=low: loading picture gone after 24.5 s, longest gap 217 ms before the hand-over, then 1.35 s at the hand-over to the title. The claim that the flip book keeps moving holds, but the real rider came only after about 11 s, not after 3 to 5 s. The machine was shared.",
+  "real: the outline riders and the first flip book take pass behind the wordmark at 1280x720, so the rider is often hidden or cut off.",
+  "poster: my one load took 24.3 s, with no gap over 0.12 s until two gaps of about 1.2 s near the title. The front arm crosses the face or chest in many carve frames, and the yellow line has a hard corner where it lands.",
+  "poster: in start.png the boards swing in at an angle and overlap at 6 percent, which looks broken in a still.",
+  "play: the tracks behind the rider start and stop as loose bars in the snow, the log is cut off flat at its end, and foreground trees pass right over the rider.",
+  "play: loading takes about 3 s longer by its own measurements. I did not load it or play it myself, so I have not checked how the key presses feel.",
+  "Worth taking from poster: the friend in a second outfit, the big carve plume, the mountain that grows with the progress, and the loading in strips with fences, which kept its own picture moving. The fences did not cure the 3D show here.",
+  "Worth taking from play: the light that goes from blue hour to morning with the percentage, which would look great on the 3D scene, and the coloured rider on the page after 0.2 to 0.3 s. Jumping with space or a finger could come later as an extra."
+ ]
+}

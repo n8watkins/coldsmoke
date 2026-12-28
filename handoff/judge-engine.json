@@ -1,0 +1,59 @@
+{
+ "ranking": [
+  {
+   "name": "play",
+   "look": 8.5,
+   "motion": 7.5,
+   "fits": 9.5,
+   "technical": 7.5,
+   "note": "Most robust start: the worker is made from the script's own text, so it needs no second request. Boards with the name are up at once. Title in Chromium after 20.9 / 20.7 / 18.5 s (mean 20.0, main 15.6 / 18.7 / 16.3, mean 16.9), the slowest mean of the three. In the recorded load 551 new pictures reached the screen (27.6 a second), longest gap 150 ms, page blocked about 4-5 s instead of main's 14-18 s. With 2.5 s of delay on every game file it still moved throughout (longest gap 200 ms). No worker, no OffscreenCanvas, reduced motion, context lost during loading, second load, 10 quick starts and stops: all fine, memory flat. WebKit 10 of 10 loads reached the title. Firefox 5.2-5.5 s against 5.4 s for main. One serious but small fault: a press made for the ride can start a level. Only one rider, rather small, and soft on slow machines."
+  },
+  {
+   "name": "poster",
+   "look": 8,
+   "motion": 9,
+   "fits": 9,
+   "technical": 6.5,
+   "note": "Very close second. Best movement and the only one with two of us in it for the whole load, large and coming towards you. Title after 20.8 / 16.8 / 17.1 s (mean 18.2), closest to main. In the recorded load 991 pictures (52 a second), longest gap 100 ms, page blocked 3-6 s. No worker, no OffscreenCanvas, reduced motion, lost context, second load and quick stops all fine, memory flat. Against it: WebKit's page process crashed in 2 of 10 loads with the unchanged code, inside libwebkit's worker thread. On a slow server the first picture stood still for 8.4 s. No name or per cent until hud.js has arrived."
+  },
+  {
+   "name": "real",
+   "look": 6.5,
+   "motion": 5.5,
+   "fits": 7,
+   "technical": 4,
+   "note": "Beautiful when made frame by frame, but that show was never seen in a real load by its author, and I could not get it to hold up. Title after 21.3 / 18.3 / 18.5 s (mean 19.4). In one recorded load the plain outline figures stayed for about 12.5 of 21 s; with delayed files they stayed for the whole 62 s and the real rider never appeared. With the live show forced on it froze for 6.9 s, and for 8.3 s even with the fence version of game.js (software graphics, so only a hint for a real card). The page is still blocked for 18-21 s, so the per cent stands still. The flip book has a small rider, stretches with nobody in view and hard cuts. The compositor idea is sound: 36 pictures a second, longest gap 100 ms. Firefox and WebKit (3 of 3 loads) reach the title."
+  }
+ ],
+ "winner": "play",
+ "why": "It is a narrow decision over poster (33 against 32.5 points). The owner asked for \"us snowboarding or something better\", and riding yourself while it loads is the \"something better\". It also had the soundest behaviour in the cases I tried: it moves from the start on a slow connection, shows the name and per cent at once, keeps the page responsive, frees everything at the title, and never crashed in Chromium, Firefox or WebKit. Its one serious fault, a jump press that starts a level, is a small repair in hud.js. Poster moves better, loads about 2 s faster here and really shows two of us, but it crashed WebKit in 2 of 10 loads and the cause is not known. 2 of 10 against 0 of 10 is not proof that play is immune, so play needs more WebKit loads too. If the crash is found and fixed, poster is an equally good choice. Limits: everything ran on software rendering with 4 cores, partly beside other judges' jobs. No real graphics card and no real phone was tried, so nobody knows yet how any of the three behaves there.",
+ "improve": [
+  "MUST: presses meant for the ride must not reach the title. In hud.js title() the 700 ms of _deaf run by the clock, but the page is busy for 1-1.8 s painting its first picture. Ignore every key, pointer and click whose event.timeStamp is older than the first title frame actually shown plus about 500 ms, for example by setting it after two requestAnimationFrames. Add a test for it.",
+  "MUST: put a second rider in it. The owner said 'us'. Take the friend from poster: other clothes, a little behind, jumping after you.",
+  "Make the rider larger and the camera livelier, as in poster: closer in the air, slow motion at the top, bigger spray, a track line. At the moment the rider is small and sometimes hidden behind a fir.",
+  "Bring the loading time down: the mean is about 3 s over main here, poster only about 1.3 s. Take over poster's survey() in game.js, which gives the card about 20 ms strips and always keeps one waiting, instead of 8 pieces with a 4 ms timer each. Paint less often on slow machines while the card is busy.",
+  "In piecemeal() check this.dead: after a lost context it went on working on the dead one ('Framebuffer incomplete' twice) before it noticed.",
+  "Between 0 and about 0.2 s the page is one flat dark blue. Put a small drawing of slope and riders into index.html, as real does with its inline SVG.",
+  "Before release: 20 or more loads in WebKit, one load on a real iPhone and one on a computer with a real graphics card, looking for a standstill while shaders compile.",
+  "Worth taking from poster: two riders, the yellow line as track and progress, the change of scenery from bare tip to forest to village, 50 pictures a second, the paced survey().",
+  "Worth taking from real: the outline scene in index.html that needs no script, the yellow bar on the step board (but without running backwards on a second load), one shared formOf() instead of a third copy of the sizes, and movement by compositor transforms as a last fallback."
+ ],
+ "faults": [
+  "play: a press for the ride starts a level. Pressing Space all through the load, a key made at 24421 ms (title put up at about 23.2 s, page then busy for 1545 ms) was handled at 25122 ms and clicked the run; the next one, made at 25674 ms, clicked 'Drop in'. By touch at 390x844: tap made at 23100 ms, 6 ms after the title was put up, handled at 24684 ms, after the 700 ms of deafness, and it opened a level's briefing. Seen in both runs of each kind.",
+  "play: slowest mean time to the title in Chromium, 20.0 s against 16.9 s for main (three loads each). Without a worker 22.1 s, without OffscreenCanvas 23.9 s (one recorded load each).",
+  "play: Firefox stood for about 10 s at the first screenshot, once in a run where main took 0.4 s for the same thing. Without screenshots the load was normal (5.2-5.5 s), so it is probably the screenshot, but I did not find the reason.",
+  "play: lead.js is 62 KB of source and repeats the size formulas of hud.js, which can drift apart.",
+  "poster: WebKitGTK's page process crashed in 2 of 10 loads with the unchanged code ('session deleted because of page crash or hang'; the kernel log names 'WebCore: Worker' in libwebkit2gtk, both times at nearly the same offset). One crash came between 7.5 and 10 s into the load, so in the middle of the ride. Five loads with the change of canvas size switched off did not crash, but that is too few to blame it. play 0 of 10, real 0 of 3, main 0 of 1.",
+  "poster: with 2.5 s of delay on every game file the first picture stood still for 8.4 s. That fits its two attempts of 4.2 s to start the worker, whose file has to be fetched again and waits behind the game's own requests on my HTTP/1.1 server; on HTTP/2 it may be milder. In that state there is no slow pull either.",
+  "poster: no wordmark and no per cent until hud.js is there. In the delayed load that was about 35 s of picture without a name.",
+  "poster and main: after the title has been shown once, the fade leaves the picture at opacity 0 (measured), and error() does not cancel that. From the code, an error during a run would then have no picture behind its board; I did not trigger it. play does cancel it.",
+  "real: the outline figures stay far too long. About 12.5 of 21 s in one of two recorded loads, and the whole 62 s with delayed files, because the rider needs the game's own modules first. soon() only waits 2.5 s.",
+  "real: with the live show forced on, standstills of 6.9 s (its own game.js) and 8.3 s (game.js with fences), title after 34 and 37 s while recording. During the freeze outline scene and real scene stood half blended on top of each other. This is software graphics, so it is not proof for a real card, but it is the path every player with one would get.",
+  "real: with reduced motion the change of pictures stuck half way for about 5 s: two riders and two landscapes over each other (picture real-calm-1.png, asked for at 3 s).",
+  "real: game.js still waits with readPixels, so the page is blocked for 18-21 s in all and up to 8.4 s at a time. The per cent stands still and nothing is heard.",
+  "real: on a second load the yellow bar starts nearly full and runs backwards (12 % on the board, bar at about 90 %).",
+  "real: in one of three plain loads the film was still on the page 3 s after the title was up; in the others it was gone.",
+  "real: the outline riders and the flip-book rider pass behind the name board, so there are moments with nobody to be seen, worst on a phone.",
+  "all: at the hand-over to the title there is a gap of 0.75-1.8 s, about the same as main's 1.2 s."
+ ]
+}
