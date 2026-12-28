@@ -89,22 +89,28 @@ class Film {
     const { w, h, at } = this.page, us = this.dawn.querySelector('.us'), c = picture(face), z = parseFloat(this.root.style.getPropertyValue('--z')) || h, put = (v) => `${(v / z).toFixed(4)} * var(--z)`; us.querySelector('canvas')?.remove();
     c.style.cssText = `left:calc(var(--x) + ${put((x - at[0]) * w / 2 - half * h / 2)});top:calc(var(--y) + ${put((at[1] - y) * h / 2 - half * h / 2)});width:calc(${put(half * h)});height:calc(${put(half * h)})`; us.append(c); this.soften(c);
   }
-  // The flip book, page by page as it is made: see `reel` in opening-worker.js. slope: a take without anybody. sheet, boxes: they, and where in the picture.
+  // The flip book, page by page as it is made: see `reel` in opening-worker.js. slope: a take without anybody, `size` pages large, and how the page moves over it. sheet, boxes: one of them, and where in that picture.
   // Everything moves by transforms that were worked out beforehand, so it goes on while the page itself is busy for seconds.
-  reel({ slope, sheet, take, boxes, grid, first }) {
+  reel({ slope, size: [across, up] = [1, 1], pan, sheet, take, boxes, mate, grid }) {
     const { root } = this;
     if (!this.takes) { this.takes = []; const { w, h } = this.page; this.stage = el('stage'); this.stage.style.cssText = `width:${w}px;height:${h}px;opacity:0`; this.stage.at = [w, h]; this.live?.remove(); root.append(this.stage); this.size(); }
-    if (slope) { const t = this.takes[take]; if (t) t.box.replaceChildren(picture(slope)); else { const box = el('take', picture(slope)); box.style.transform = take ? AWAY : ''; this.stage.append(box); this.takes[take] = { box }; } if (this.still) { this.soften(this.stage); this.cover(); } return; }
-    const it = this.takes[take]; it.who = el('who', it.sheet = picture(sheet)); it.box.append(it.who); it.boxes = boxes; this.grid = grid; it.who.style.width = it.who.style.height = `${grid[0]}px`; if (!take) this.from = first / grid[2] * 1000; this.roll();
-    if (!take) { this.soften(this.stage); this.cover(); }
+    if (slope) {
+      const [w, h] = this.stage.at, wide = el('pan', picture(slope)), box = el('take', wide), [x, y, k] = pan?.[0] || [0, 0, 1]; wide.style.cssText = `width:${across * w}px;height:${up * h}px;transform:translate(${x * w}px,${y * h}px) scale(${k})`;
+      box.style.transform = take ? AWAY : ''; this.stage.append(box); this.takes[take] = { box, wide, pan, by: [across * w, up * h], us: [] }; if (this.still) { this.soften(this.stage); this.cover(); } return;
+    }
+    const it = this.takes[take], one = { boxes, sheet: picture(sheet) }; one.who = el('who', one.sheet); one.who.style.width = one.who.style.height = `${grid[0]}px`; mate ? it.us[0].who.before(one.who) : it.wide.append(one.who); it.us.push(one); if (!mate) return; // the friend comes right after, and a take is shown with both
+    it.boxes = boxes; this.grid = grid; this.roll(); if (!take) { this.soften(this.stage); this.cover(); }
   }
   roll() {
-    const [CELL, ACROSS, RATE] = this.grid, list = this.takes.filter((t) => t.boxes), [w, h] = this.stage.at, all = list.reduce((n, t) => n + t.boxes.length, 0), o = { duration: all / RATE * 1000, iterations: Infinity }, was = this.rolling?.[0]?.currentTime % this.rolling?.[0]?.effect.getTiming().duration || this.from || 0; let from = 0;
+    const [CELL, ACROSS, RATE] = this.grid, list = this.takes.filter((t) => t.boxes), all = list.reduce((n, t) => n + t.boxes.length, 0), o = { duration: all / RATE * 1000, iterations: Infinity }, was = this.rolling?.[0]?.currentTime % this.rolling?.[0]?.effect.getTiming().duration || 0; let from = 0;
     for (const a of this.rolling || []) a.cancel(); this.rolling = [];
-    for (const { box, who, sheet, boxes } of list) {
-      const n = boxes.length, at = (i) => (from + i) / all, put = ([x, y, half]) => `translate(${((x + 1) / 2 * w - half * h / 2).toFixed(1)}px,${((1 - y) / 2 * h - half * h / 2).toFixed(1)}px) scale(${(half * h / CELL).toFixed(4)})`, hold = { easing: 'step-end' };
-      const cells = boxes.map((b, i) => ({ offset: at(i), transform: `translate(${-(i % ACROSS) * CELL}px,${-Math.floor(i / ACROSS) * CELL}px)`, ...hold })), way = boxes.map((b, i) => ({ offset: at(i), transform: put(b), ...('slow' in this.root.dataset && hold) })), pad = (k) => [...(k[0].offset ? [{ ...k[0], offset: 0 }] : []), ...k, { ...k.at(-1), offset: 1 }];
-      this.rolling.push(who.animate(pad(way), o), sheet.animate(pad(cells), o));
+    for (const { box, wide, pan, by: [w, h], boxes: { length: n }, us } of list) {
+      const at = (i) => (from + i) / all, hold = { easing: 'step-end' }, beat = 'slow' in this.root.dataset && hold, [pw, ph] = this.stage.at, pad = (k) => [...(k[0].offset ? [{ ...k[0], offset: 0 }] : []), ...k, { ...k.at(-1), offset: 1 }];
+      this.rolling.push(wide.animate(pad(pan.map(([x, y, k], i) => ({ offset: at(i), transform: `translate(${(x * pw).toFixed(1)}px,${(y * ph).toFixed(1)}px) scale(${k.toFixed(4)})`, ...beat }))), o));
+      for (const { who, sheet, boxes } of us) {
+        const put = ([x, y, half]) => `translate(${((x + 1) / 2 * w - half * h / 2).toFixed(1)}px,${((1 - y) / 2 * h - half * h / 2).toFixed(1)}px) scale(${(half * h / CELL).toFixed(4)})`;
+        this.rolling.push(who.animate(pad(boxes.map((b, i) => ({ offset: at(i), transform: put(b), ...beat }))), o), sheet.animate(pad(boxes.map((b, i) => ({ offset: at(i), transform: `translate(${-(i % ACROSS) * CELL}px,${-Math.floor(i / ACROSS) * CELL}px)`, ...hold }))), o));
+      }
       if (list.length > 1) this.rolling.push(box.animate([{ offset: 0, transform: from ? AWAY : 'none', ...hold }, ...(from ? [{ offset: at(0), transform: 'none', ...hold }] : []), ...(at(n) < 1 ? [{ offset: at(n), transform: AWAY, ...hold }] : []), { offset: 1, transform: at(n) < 1 ? AWAY : 'none' }], o));
       from += n;
     }
@@ -125,6 +131,9 @@ class Film {
     this.worker?.postMessage({ size: this.page }); if (this.stage) { const [a, b] = this.stage.at; this.stage.style.transform = `translate(-50%,-50%) scale(${Math.max(w / a, h / b)})`; const turn = w * b / h / a; clearTimeout(this.anew); if (turn > 1.6 || turn < 0.6) this.anew = setTimeout(() => { if (this.fade) return; this.stop(); this.start(this.wears); }, 300); } this.letter?.(); // a phone that has been turned: what was made for the other way round would cut them in half
   }
 
+  // How far the mountain is: it gets lighter with it.
+  light(p) { this.worker?.postMessage({ light: p }); }
+
   // The two boards, as long as the game has none. They hang where and as hud.js will hang its own.
   boards() {
     const word = el('let'), sign = el('sign', el('post'), el('sheet front', el('board mark', word), this.step = el('board snow small step'))), box = this.sign = el('cs', sign); word.textContent = 'Coldsmoke'; box.style.zIndex = 2; this.step.setAttribute('role', 'status'); this.root.after(box); this.say(0, 'Loading');
@@ -136,7 +145,7 @@ class Film {
     };
     this.letter(); document.fonts?.load('800 50px Anybody').then((got) => { if (got.length) this.letter?.(); }, () => {}); const link = typeface(); if (!link.sheet) link.addEventListener('load', () => document.fonts.load('800 50px Anybody').then(() => this.letter?.(), () => {}));
   }
-  say(p, label) { const b = document.createElement('b'), s = document.createElement('span'); s.textContent = label; b.textContent = `${Math.round(p * 100)}%`; this.step.replaceChildren(s, b); this.step.style.setProperty('--p', p); }
+  say(p, label) { this.light(p); const b = document.createElement('b'), s = document.createElement('span'); s.textContent = label; b.textContent = `${Math.round(p * 100)}%`; this.step.replaceChildren(s, b); this.step.style.setProperty('--p', p); }
   // The game has its own boards up. True if there were some already, so that nobody has to see them arrive.
   handOver() { const had = !!this.sign; this.over = true; this.sign?.remove(); this.sign = this.letter = null; return had; }
 
@@ -147,7 +156,7 @@ class Film {
   }
   stop() {
     const { root } = this; this.on = false; clearTimeout(this.anew); removeEventListener('resize', this.fit); document.removeEventListener('visibilitychange', this.look); this.worker?.terminate(); for (const a of this.rolling || []) a.cancel();
-    this.worker = this.book = this.takes = this.stage = this.rolling = this.look = this.covered = null; this.from = 0; root.hidden = true; for (const c of root.querySelectorAll('canvas')) try { c.width = c.height = 0; } catch { /* that one is the thread's */ } root.replaceChildren(); delete root.dataset.slow; this.fade?.cancel(); this.fade = null;
+    this.worker = this.book = this.takes = this.stage = this.rolling = this.look = this.covered = null; root.hidden = true; for (const c of root.querySelectorAll('canvas')) try { c.width = c.height = 0; } catch { /* that one is the thread's */ } root.replaceChildren(); delete root.dataset.slow; this.fade?.cancel(); this.fade = null;
   }
 }
 

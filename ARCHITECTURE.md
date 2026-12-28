@@ -423,16 +423,19 @@ Nearly all of the wait is the browser compiling shaders, and the rider's is by f
 - The skier's shaders are not waited for when the player is on a board: `Rider.mount()` keeps somebody on a board until they are ready.
 - The shaders of the avalanche (`idle`) are not even counted on any other level. `climb()` starts them when a run with one is raised, and `warm()` waits for them: whatever only shows once the slope breaks needs a `trying` like that of `Crown`, or it is first drawn in the middle of the ride.
 - Behind the boards somebody rides, in the clothes and on the board the player has chosen (`opening*.js`). It comes in steps, each laid over the one before once it is complete:
-  1. `index.html` itself holds a drawing of the very moment the film begins with (`DAWN` in `opening-worker.js`: in the air, a hand on the board), moved by CSS. It is there with the first
+  1. `index.html` itself holds a drawing of the very moment the film begins with (`START` in `opening-ride.js`: in a turn, before sunrise), moved by CSS. It is there with the first
      paint. `node tools/dawn.mjs` makes it from the real body, hill and lens; a test fails when they look different by now. The small script under it (`window.dawn`) puts it where the film will
      have them (`place`, the same sums as `placeIn` and `aim`), gives it the player's colours, and hires the thread for step 3 before the page asks for anything else. The colours are those
      `film.wear()` wrote down on the last visit. If the player has changed since, the drawing is a dark figure against the sky: it never shows clothes they no longer wear.
   2. `opening.js` comes before all other modules and imports nothing. It hangs up the wordmark and the board with the number, exactly where `hud.js` will hang its own.
   3. `opening-worker.js` paints the real thing on another thread, with the body from `rider.js` but a small renderer of its own.
+  Two ride there, the second in whichever finished outfit looks least like the player's, and the light goes from the blue hour to the morning with the number (`film.light()`).
+  Boards and skis are measured against the slope as it is painted (`One.settle()`); `tests/opening-ride.test.mjs` goes down the whole of it.
   With a graphics card that is a film (`Show`). It starts at the moment of the drawing and takes its place in a fifth of a second. The thread asks the card with fences which pictures are done.
   If none is for 0.6 s (`LATE`), the drawing is put back and the flip book made instead, and `coldsmoke.film` in the storage says that the next five visits get that from the start.
   Where the graphics card is only a program (`slow()`), nothing a thread paints reaches the screen while the game keeps the driver busy. There, and where a thread is not allowed, it is a
-  flip book (`reel()`): first the rider alone over the one in the drawing, then stills of the slope and sheets of small pictures that CSS transforms move about. Transforms go on whatever the page does.
+  flip book (`reel()`): first the rider alone over the one in the drawing, then a wide still of the slope for each take, moved behind the page like a camera that turns (`plan()`), and sheets of small pictures of the two that CSS transforms move about.
+  Transforms go on whatever the page does. Nobody waits for any of it: the drawing is there until then.
   With `prefers-reduced-motion` it is one still, and nothing fades. `film.end()` takes it all down again, thread and graphics memory included. By itself: `dev/opening.html`.
 - Whatever makes the page wait for the graphics card also stops the picture, so nothing here does. No `readPixels` into memory: `Game.drawn()` waits with a fence, `Game.survey()` hands over the mountains
   around in strips of about 20 ms, and `fetched()` in `opening-worker.js` reads through a buffer. Taking an `ImageBitmap` from a WebGL canvas counts as well: it finishes the work of everybody.

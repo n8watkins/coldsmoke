@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// node tools/dawn.mjs   writes the very first picture into index.html: the rider of the loading picture in the air, on a board and on skis, and what
-// stands behind them, as a few flat shapes. It is the moment DAWN of js/opening-worker.js, seen from the same place, so that hardly anybody notices when
+// node tools/dawn.mjs   writes the very first picture into index.html: the rider of the loading picture in a turn, on a board and on skis, and what
+// stands behind them, as a few flat shapes. It is the moment START of js/opening-ride.js, seen from the same place, so that hardly anybody notices when
 // the real one takes over. Run it when their way, the cameras, the body, the trees or the summits have changed; a test fails until you do.
 //
 // How: the very meshes are painted here, corner by corner of a net of units (1000 of them are as long as the lens is far from the picture), but each point
@@ -8,17 +8,17 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { Ride, plant, lens, SUN, FALL, SPAN } from '../js/opening-ride.js';
+import { Ride, plant, lens, SUN, FALL, SPAN, START } from '../js/opening-ride.js';
 import { Scene } from '../js/opening-scene.js';
-import { DAWN, upTo } from '../js/opening-worker.js';
 import { Rider } from '../js/rider.js';
 import { Pose } from '../js/pose.js';
 import { SkiPose } from '../js/skipose.js';
 import { HIDE } from '../js/clothes.js';
 import { PART } from '../js/sdf.js';
+import { Noise } from '../js/noise.js';
 import { lookAt, clamp, smooth, norm } from '../js/math.js';
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), START = '<!-- dawn: node tools/dawn.mjs -->\n', END = '<!-- /dawn -->\n';
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), HEAD = '<!-- dawn: node tools/dawn.mjs -->\n', END = '<!-- /dawn -->\n';
 const { abs, min, max, floor, ceil, round, hypot, sqrt } = Math, X0 = -1400, Y0 = -760, WIDE = 2200, HIGH = 1320; // the part of the picture that any page can show of it, in units, y down
 
 // ---- a sheet of numbers, and lines round them ----
@@ -63,7 +63,7 @@ const line = (p) => { let [x, y] = p[0], d = `M${pair(x, y)}l`; for (const [i, q
 const shape = (d, fill, more = '') => (d ? `<path fill="${fill}"${more} d="${d}"/>` : '');
 
 // ---- the lens ----
-const { eye, look } = lens(DAWN), see = lookAt(eye, look, [0, 1, 0]);
+const { eye, look } = lens(START), see = lookAt(eye, look, [0, 1, 0]);
 const turn = (p, far = 1) => { const [x, y, z] = [0, 1, 2].map((r) => see[r] * p[0] + see[r + 4] * p[1] + see[r + 8] * p[2] + far * see[r + 12]); return [-1000 * x / z, 1000 * y / z, -z]; };
 
 // ---- them ----
@@ -87,7 +87,7 @@ function role(part, [x, y, z], [u, v], arm, front, ski) {
 }
 async function them(gear) {
   const maker = Object.assign(Object.create(Rider.prototype), { low: true, ski: {}, upload: (b) => b, setOutfit() {} }); await maker.build(async () => {});
-  const ski = gear === 'ski', b = ski ? maker.skier().mesh : maker.mesh, ride = new Ride({ gear }), pose = ride.pose = ski ? new SkiPose() : new Pose(); upTo(ride);
+  const ski = gear === 'ski', b = ski ? maker.skier().mesh : maker.mesh, ride = new Ride({ gear }), pose = ride.pose = ski ? new SkiPose() : new Pose(); // whoever gets a body stands at START
   const { m: M, origin, balls: B } = pose, bend = ski ? pose.bends : pose.flex, hide = HIDE.helmet | HIDE.pack, at = [], mix = (u, v, w, p) => [0, 1, 2].map((k) => u * p[0][k] + v * p[1][k] + w * p[2][k]);
   for (let i = 0; i < b.n; i++) {
     let [X, Y, Z] = b.pos.subarray(i * 3, i * 3 + 3); const part = b.info[i * 4], home = [X, Y, Z], nn = [0, 1, 2].map((c) => b.nrm[i * 4 + c] / 32767), p = [0, 0, 0], n = [0, 0, 0];
@@ -106,7 +106,7 @@ async function them(gear) {
   who.tidy(2, 90); lit.tidy(4, 400);
   // A thin line of the same colour closes the seams between two of them.
   let out = `<g class="${gear}" stroke-width="1.5" stroke-linejoin="round">`; for (const [i, [, k]] of ROLES.entries()) { const d = who.round((n) => n === i, 2.2), c = k[0] === '#' ? k : `var(--${k})`; if (d) out += `<path style="color:${c}" d="${d}"/>`; }
-  out += shape(lit.round((n) => n < 2, 4), '#14204a', ' opacity=".3"') + shape(lit.round((n) => n < 1, 4), '#0b1230', ' opacity=".4"') + shape(lit.round((n) => n > 2, 4), '#ffeccd', ' opacity=".42"');
+  out += shape(lit.round((n) => n < 2, 4), '#14204a', ' opacity=".3"') + shape(lit.round((n) => n < 1, 4), '#0b1230', ' opacity=".4"') + shape(lit.round((n) => n > 2, 4), '#ffdcd6', ' opacity=".22"');
   // The name, on whichever base looks our way: a flat plane, so three points of it say where a letter goes. It runs along the board, whichever way round it can be read.
   for (const side of ski ? [1, -1] : [0]) {
     const pts = at.filter((p) => p.part === PART.base && (!side || p.home[0] * side > 0) && abs(ski ? p.home[2] - 0.045 : p.home[0]) < 0.5), along = ski ? (p) => p.home[2] - 0.045 : (p) => p.home[0], cross = ski ? (p) => p.home[0] - side * 0.158 : (p) => p.home[2];
@@ -121,20 +121,20 @@ async function them(gear) {
 // ---- what stands behind them ----
 function scene() {
   const take = Object.assign(Object.create(Scene.prototype), { mesh(attrs, idx) { return { v: attrs[0][2], idx }; } }); take.slope(); take.hills(); // the arrays, without a graphics card
-  const hills = new Sheet(X0, Y0, WIDE, HIGH, 0.5), land = new Sheet(X0, Y0, WIDE, HIGH, 0.5), dot = (n) => n[0] * SUN[0] + n[1] * SUN[1] + n[2] * SUN[2];
-  { const { v, idx } = take.peaks, at = (i) => { const p = [v[i * 6], v[i * 6 + 1], v[i * 6 + 2]], t = turn(p, 0), n = norm([v[i * 6 + 3], v[i * 6 + 4], v[i * 6 + 5]]); return [...t, n, p[1]]; };
-    for (let i = 0; i < idx.length; i += 3) { const [a, b, c] = [at(idx[i]), at(idx[i + 1]), at(idx[i + 2])]; if (min(a[2], b[2], c[2]) < 50) continue; hills.fill(a, b, c, (u, w, s) => { const n = norm([0, 1, 2].map((k) => u * a[3][k] + w * b[3][k] + s * c[3][k])), lit = dot(n), rock = n[1] < 0.60; return lit > 0.22 ? (rock ? 1 : 2) : rock ? 0 : 1; }); } }
-  hills.tidy(4, 500);
+  const N2 = new Noise(5), hills = new Sheet(X0, Y0, WIDE, HIGH, 0.5), land = new Sheet(X0, Y0, WIDE, HIGH, 0.5), dot = (n) => n[0] * SUN[0] + n[1] * SUN[1] + n[2] * SUN[2];
+  { const { v, idx } = take.peaks, at = (i) => { const p = [v[i * 6], v[i * 6 + 1], v[i * 6 + 2]], t = turn(p, 0), n = norm([v[i * 6 + 3], v[i * 6 + 4], v[i * 6 + 5]]); return [...t, n, p]; };
+    for (let i = 0; i < idx.length; i += 3) { const [a, b, c] = [at(idx[i]), at(idx[i + 1]), at(idx[i + 2])]; if (min(a[2], b[2], c[2]) < 50) continue; hills.fill(a, b, c, (u, w, s) => { const [x, y, z] = [0, 1, 2].map((k) => u * a[4][k] + w * b[4][k] + s * c[4][k]), n = norm([0, 1, 2].map((k) => u * a[3][k] + w * b[3][k] + s * c[3][k])), across = abs(n[0]) > abs(n[2]) ? z : x; return dot(n) > 0.25 ? 2 : n[1] + 0.34 * N2.n2(across * 0.016, y * 0.005) < 0.54 ? 0 : 1; }); } } // streaks of rock down the faces, as HILL_FS has them
+  hills.tidy(2, 130);
   for (const o of [-SPAN, 0, SPAN]) { const { v, idx } = take.land, at = (i) => [...turn([v[i * 6], v[i * 6 + 1] - FALL * o, v[i * 6 + 2] - o]), norm([v[i * 6 + 3], v[i * 6 + 4], v[i * 6 + 5]])];
     for (let i = 0; i < idx.length; i += 3) { const [a, b, c] = [at(idx[i]), at(idx[i + 1]), at(idx[i + 2])]; if (min(a[2], b[2], c[2]) < 0.4 || max(a[2], b[2], c[2]) > 330) continue; land.fill(a, b, c, (u, w, s) => { const lit = dot(norm([0, 1, 2].map((k) => u * a[3][k] + w * b[3][k] + s * c[3][k]))); return lit < 0.42 ? 0 : 1; }); } }
   for (let x = 0; x < land.w; x++) { let y = land.h - 1; while (y >= 0 && land.n[y * land.w + x] < 0) y--; if (y >= 0) for (y++; y < land.h; y++) land.n[y * land.w + x] = 1; } land.tidy(3, 200);
   // Trees: where one stands, how far, how high. Those behind the brow come before the slope.
-  const trees = []; for (const t of plant()) for (const o of [-SPAN, 0, SPAN]) { const [x, y, d] = turn([t.x, t.y - FALL * o, -t.s - o]), high = t.h * 1000 / d; if (d < 1 || high < 74 || x < X0 || x > X0 + WIDE || y - high > 400 || (high < 90 && d > 45)) continue; const i = floor((x - X0) * land.fine), j = floor((y - 0.03 * high - Y0) * land.fine), gone = j < land.h && land.at(i, max(j, 0)) >= 0 && land.deep[max(j, 0) * land.w + i] < d - 2; const tip = turn([t.x, t.y - FALL * o + t.h, -t.s - o]); trees.push({ x: round(x), y: round(y), k: +((y - tip[1]) / 100).toFixed(2), lean: +((x - tip[0]) / 100).toFixed(2), d, gone }); }
-  trees.sort((a, b) => b.d - a.d); const wood = (list) => { let out = ''; for (const [near, far, c] of [[70, 1e9, 'far'], [34, 70, 'mid'], [0, 34, 'near']]) { const l = list.filter((t) => t.d >= near && t.d < far); if (l.length) out += `<g class="${c}">` + l.map((t) => `<use href="#t" transform="matrix(${[t.k, 0, t.lean, t.k, t.x, t.y].join(' ').replace(/\b0\./g, '.')})"/>`).join('') + '</g>'; } return out; };
-  // The sky, as `air` in opening-scene.js has it there: blue overhead and to the right, warm where the sun is.
-  const ramp = (id, dir, list) => `<linearGradient id="${id}" ${dir}>${list.map(([o, c, a]) => `<stop${o ? ` offset="${o}"` : ''} stop-color="${c}"${a === undefined ? '' : ` stop-opacity="${a}"`}/>`).join('')}</linearGradient>`, sheet = (id) => `<path fill="url(#${id})" d="M${X0 - 900} ${Y0 - 900}h${WIDE + 1800}v${HIGH + 1800}H${X0 - 900}z"/>`;
-  const sky = ramp('a', 'gradientUnits="userSpaceOnUse" x2="0" y1="-560" y2="300"', [[0, '#5c98d2'], [0.35, '#79a8d5'], [0.75, '#adc1d9'], [1, '#d0d5de']]) + ramp('b', 'gradientUnits="userSpaceOnUse" x1="-1300" x2="340"', [[0, '#e2dbd7'], [0.3, '#e0dad7', 0.86], [0.6, '#d6d1d5', 0.5], [1, '#c4c8d8', 0]]) + sheet('a') + sheet('b');
-  return [sky, '<g transform="scale(4)">', `<path fill="url(#h)" d="${hills.round(() => true, 3, 4)}"/>`, shape(hills.round((n) => n < 1, 5, 4), 'url(#r)', ''), shape(hills.round((n) => n > 1, 8, 4), '#eceef3', ' opacity=".75"'), '</g>', wood(trees.filter((t) => t.gone)), `<path fill="url(#s)" d="${land.round(() => true, 2.5)}"/>`, shape(land.round((n) => n < 1, 3), '#9fb6de', ' opacity=".14"'), wood(trees.filter((t) => !t.gone))].join('');
+  const trees = []; for (const t of plant()) for (const o of [-SPAN, 0, SPAN]) { const [x, y, d] = turn([t.x, t.y - FALL * o, -t.s - o]), high = t.h * 1000 / d; if (d < 1 || high < 74 || x < X0 || x > X0 + WIDE || y - high > 400 || (high < 90 && d > 45)) continue; const i = floor((x - X0) * land.fine), j = floor((y - 0.03 * high - Y0) * land.fine), gone = j < land.h && land.at(i, max(j, 0)) >= 0 && land.deep[max(j, 0) * land.w + i] < d - 2; const tip = turn([t.x, t.y - FALL * o + t.h, -t.s - o]), u = floor((tip[0] - X0) * land.fine), v = floor((tip[1] - Y0) * land.fine); if (gone && land.at(u, max(v, 0)) >= 0) continue; trees.push({ x: round(x), y: round(y), k: +((y - tip[1]) / 100).toFixed(2), lean: +((x - tip[0]) / 100).toFixed(2), d, gone }); }
+  trees.sort((a, b) => b.d - a.d); const wood = (list) => { let out = ''; for (const [near, far, c] of [[70, 1e9, 'w3'], [34, 70, 'w2'], [0, 34, 'w1']]) { const l = list.filter((t) => t.d >= near && t.d < far); if (l.length) out += `<g class="${c}">` + l.map((t) => `<use href="#t" transform="matrix(${[t.k, 0, t.lean, t.k, t.x, t.y].join(' ').replace(/\b0\./g, '.')})"/>`).join('') + '</g>'; } return out; };
+  // The sky, as `air` in opening-scene.js has it there in the blue hour: violet overhead and to the right, warm where the sun will be.
+  const ramp = (id, dir, list) => `<linearGradient id="${id}" ${dir}>${list.map(([o, c, a]) => `<stop${o ? ` offset="${o}"` : ''} stop-color="${c}"${a === undefined ? '' : ` stop-opacity="${a}"`}/>`).join('')}</linearGradient>`, sheet = (id) => `<path${id === 'b' ? ' class="warm"' : ''} fill="url(#${id})" d="M${X0 - 900} ${Y0 - 900}h${WIDE + 1800}v${HIGH + 1800}H${X0 - 900}z"/>`;
+  const sky = ramp('a', 'gradientUnits="userSpaceOnUse" x2="0" y1="-560" y2="300"', [[0, '#4d5da1'], [0.37, '#7b81b7'], [0.55, '#a3a1c3'], [1, '#cab8d0']]) + ramp('b', 'gradientUnits="userSpaceOnUse" x1="-1300" x2="340"', [[0, '#d3b4ac'], [0.37, '#d5b8b3', 0.97], [0.57, '#d5b7b4', 0.72], [0.75, '#d0b2b8', 0.32], [1, '#c4b0c4', 0]]) + sheet('a') + sheet('b');
+  return [sky, '<g transform="scale(4)">', `<path fill="url(#h)" d="${hills.round(() => true, 3, 4)}"/>`, shape(hills.round((n) => n < 1, 5, 4), 'url(#r)', ''), shape(hills.round((n) => n > 1, 8, 4), '#c3b4da', ' opacity=".6"'), '</g>', wood(trees.filter((t) => t.gone)), `<path fill="url(#s)" d="${land.round(() => true, 2.5)}"/>`, shape(land.round((n) => n < 1, 3), '#8fa6dc', ' opacity=".12"'), wood(trees.filter((t) => !t.gone))].join('');
 }
 // A spruce a hundred units high: boughs in steps, and the snow that lies on them.
 function spruce() {
@@ -144,7 +144,7 @@ function spruce() {
 
 export async function drawing() {
   const back = scene(), us = (await Promise.all(['board', 'ski'].map(them))).join(''), box = `viewBox="${X0} ${Y0} ${WIDE} ${HIGH}"`;
-  return `<div class="dawn"><svg ${box}><defs>${spruce()}<linearGradient id="h" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="-15" y2="82"><stop stop-color="#a9b9da"/><stop offset="1" stop-color="#dfe3ec"/></linearGradient><linearGradient id="r" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="-15" y2="75"><stop stop-color="#6f7898"/><stop offset=".5" stop-color="#858fae"/><stop offset="1" stop-color="#cfd5e3"/></linearGradient><linearGradient id="s" x2=".25" y2="1"><stop stop-color="#e9eef6"/><stop offset=".5" stop-color="#f6f5f3"/></linearGradient></defs>${back}</svg><div class="us"><svg ${box}>${us}</svg></div><i class="blow"></i></div>\n`;
+  return `<div class="dawn"><svg ${box}><defs>${spruce()}<linearGradient id="h" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="-15" y2="82"><stop stop-color="#8f9fd0"/><stop offset=".45" stop-color="#a79fc8"/><stop offset="1" stop-color="#d0bccf"/></linearGradient><linearGradient id="r" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="-15" y2="75"><stop stop-color="#585f95"/><stop offset=".45" stop-color="#7a739f"/><stop offset="1" stop-color="#cbb6cb"/></linearGradient><linearGradient id="s" gradientUnits="userSpaceOnUse" x1="-1400" x2="800"><stop stop-color="#c6b8d8"/><stop offset=".34" stop-color="#d9c8dd"/><stop offset=".56" stop-color="#b5b4d9"/><stop offset=".75" stop-color="#a6b3db"/></linearGradient></defs>${back}</svg><div class="us"><svg ${box}>${us}</svg></div><i class="blow"></i></div>\n`;
 }
-export const page = async (html = fs.readFileSync(path.join(root, 'index.html'), 'utf8')) => html.slice(0, html.indexOf(START)) + START + await drawing() + html.slice(html.indexOf(END));
+export const page = async (html = fs.readFileSync(path.join(root, 'index.html'), 'utf8')) => html.slice(0, html.indexOf(HEAD)) + HEAD + await drawing() + html.slice(html.indexOf(END));
 if (process.argv[1] === fileURLToPath(import.meta.url)) { const d = await drawing(); if (process.argv[2] === '-') console.log(d); else { fs.writeFileSync(path.join(root, 'index.html'), await page()); console.log(`${d.length} bytes`); } }

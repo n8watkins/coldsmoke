@@ -1,21 +1,23 @@
 // The picture behind the loading boards: snow, trees, mountains, the rider in their own clothes, spray. A small renderer of its own, because
 // the real one is what everybody is waiting for: eight short programs that are through the compiler in no time, one light, no targets but the
 // two shadows, and the colours of the game's bluebird morning. It knows neither the page nor the game and runs in a worker or without one.
-import { rng, sat, clamp, norm, sub, cross, add, mul, lookAt, ortho, mat4Mul, frustumPlanes, sphereInFrustum } from './math.js';
+import { rng, sat, clamp, lerp, norm, sub, cross, add, mul, lookAt, ortho, mat4Mul, frustumPlanes, sphereInFrustum } from './math.js';
 import { Noise } from './noise.js';
-import { SPAN, FALL, SUN, FLAKES, STRIDE, JUMPS, ground, slopeAt, plant, lens, aim } from './opening-ride.js';
+import { SPAN, FALL, SUN, FLAKES, STRIDE, ROWS, COLS, ground, slopeAt, plant, lens, aim } from './opening-ride.js';
 
 const { sin, cos, abs, min, max, sqrt, PI } = Math, TAU = PI * 2, f = (x) => x.toFixed(4), v3 = (v) => `vec3(${v.map(f)})`;
 const WIDE = 56; // metres to either side for which the shadows of the trees are painted
 const HEAD = `#version 300 es
 precision highp float; precision highp int; precision highp sampler2DShadow;
-const vec3 L = ${v3(SUN)}, SUNLIGHT = vec3(3.05,2.45,1.72), SKYLIGHT = vec3(0.40,0.56,0.88);
+const vec3 L = ${v3(SUN)};
 `;
 const LIGHT = HEAD + `
-uniform vec3 uEye; uniform vec4 uView; uniform sampler2D uNoise, uShade; uniform sampler2DShadow uNear; uniform mat4 uLight; out vec4 o; // uView: width and height in pixels, seconds, how much light the lens takes in
+uniform vec3 uEye; uniform vec4 uView; uniform sampler2D uNoise, uShade; uniform sampler2DShadow uNear; uniform mat4 uLight[2]; uniform vec3 uSun, uSky; uniform float uDay; out vec4 o; // uView: width and height in pixels, seconds, how much light the lens takes in; uDay: 0 the blue hour, 1 the morning
+#define SUNLIGHT uSun
+#define SKYLIGHT uSky
 vec3 air(vec3 v){ // the sky, and what far things fade into
-  float up = max(v.y,0.0), s = max(dot(v,L),0.0); vec3 c = mix(vec3(0.80,1.00,1.30),vec3(0.11,0.31,0.80),1.0-exp(-up*4.2)); c = mix(c,vec3(1.70,1.22,0.78),0.72*exp(-up*5.5)*(0.22+0.78*s*s));
-  return mix(c,vec3(1.75,1.32,0.86),0.55*pow(s,7.0))+vec3(1.0,0.76,0.46)*(0.70*pow(s,40.0)+1.6*pow(s,220.0));
+  float up = max(v.y,0.0), s = max(dot(v,L),0.0); vec3 c = mix(mix(vec3(0.40,0.47,0.80),vec3(0.80,1.00,1.30),uDay),mix(vec3(0.045,0.095,0.33),vec3(0.11,0.31,0.80),uDay),1.0-exp(-up*4.2)); c = mix(c,mix(vec3(1.15,0.56,0.50),vec3(1.70,1.22,0.78),uDay),0.72*exp(-up*5.5)*(0.22+0.78*s*s));
+  return mix(c,mix(vec3(1.55,0.82,0.50),vec3(1.75,1.32,0.86),uDay),0.55*pow(s,7.0))+vec3(1.0,0.76,0.46)*(0.70*pow(s,40.0)+1.6*pow(s,220.0))*uDay*uDay;
 }
 vec3 far(vec3 c, vec3 p){ vec3 d = p-uEye; float l = length(d); d /= l; return mix(c,air(normalize(vec3(d.x,max(d.y,0.0)*0.4+0.03,d.z)))*0.96,1.0-exp(-pow(l*0.0036,1.25))); }
 vec3 film(vec3 c){ // the same way from light to paint as every other shader in here
@@ -24,8 +26,9 @@ vec3 film(vec3 c){ // the same way from light to paint as every other shader in 
 float trees(vec3 p){ // along the light down to the plane the shadows are painted on
   float k = (p.y-${f(FALL)}*p.z)/(L.y-${f(FALL)}*L.z); vec2 q = vec2(p.x-L.x*k,-(p.z-L.z*k)); return mix(texture(uShade,vec2(q.x/${f(WIDE * 2)}+0.5,q.y/${f(SPAN)})).r,0.62,smoothstep(${f(WIDE - 10)},${f(WIDE)},abs(q.x)));
 }
-float self(vec3 p, float soft){ // the rider's own shadow, on them and on the snow
-  vec3 q = (uLight*vec4(p,1.0)).xyz*0.5+0.5; if (any(greaterThan(abs(q-0.5),vec3(0.49)))) return 1.0; float s = 0.0; for (int i=0;i<5;i++) { float a = float(i)*2.4; s += texture(uNear,q+vec3(vec2(cos(a),sin(a))*soft*sqrt(float(i)),0.0)); } return s*0.2;
+float self(vec3 p, float soft){ // the riders' own shadows, on them and on the snow: ours in the left half of the picture, the friend's in the right
+  for (int j=0;j<2;j++) { vec3 q = (uLight[j]*vec4(p,1.0)).xyz*0.5+0.5; if (any(greaterThan(abs(q-0.5),vec3(0.49)))) continue; float s = 0.0; for (int i=0;i<5;i++) { float a = float(i)*2.4; vec2 u = q.xy+vec2(cos(a),sin(a))*soft*sqrt(float(i)); s += texture(uNear,vec3((u.x+float(j))*0.5,u.y,q.z)); } return s*0.2; }
+  return 1.0;
 }
 `;
 
@@ -59,7 +62,7 @@ const SKY_FS = LIGHT + `in vec2 vUV; uniform vec3 uRay[3];
 void main(){
   vec3 v = normalize(uRay[0]+uRay[1]*vUV.x+uRay[2]*vUV.y), c = air(v); float s = dot(v,L);
   if (v.y > 0.02) { vec2 q = v.xz/(v.y+0.12); float m = texture(uNoise,q*vec2(0.05,0.13)+0.2).x*0.65+texture(uNoise,q*vec2(0.16,0.31)).x*0.35; c = mix(c,vec3(1.05,1.0,0.96),0.42*smoothstep(0.52,0.82,m)*smoothstep(0.02,0.25,v.y)); }
-  c += vec3(9.0,7.0,4.6)*smoothstep(0.99955,0.99985,s)+vec3(1.0,0.8,0.55)*0.8*pow(max(s,0.0),700.0); o = vec4(film(c),1.0);
+  c += (vec3(9.0,7.0,4.6)*smoothstep(0.99955,0.99985,s)+vec3(1.0,0.8,0.55)*0.8*pow(max(s,0.0),700.0))*uDay*uDay; o = vec4(film(c),1.0);
 }`;
 // ---- trees ----
 const TREE_AT = `layout(location=0) in vec3 aPos; layout(location=1) in vec3 aNrm; layout(location=2) in vec2 aAt; layout(location=3) in vec4 iPos; layout(location=4) in vec2 iMore; uniform mat4 uVP;
@@ -79,13 +82,15 @@ void main(){
 const FLAT = `vec4 flat_(vec3 p){ float k = (p.y-${f(FALL)}*p.z)/(L.y-${f(FALL)}*L.z); return vec4((p.x-L.x*k)/${f(WIDE)},-(p.z-L.z*k)/${f(SPAN / 2)}-1.0,0.0,1.0); }`;
 const SHADE_VS = HEAD + TREE_AT + FLAT + 'void main(){ gl_Position = flat_(stand(aPos)*iPos.w+iPos.xyz); }', SHADE_FS = HEAD + 'out vec4 o; void main(){ o = vec4(0.06); }';
 // ---- snow in the air ----
-const FLAKE_VS = HEAD + `layout(location=0) in vec4 aPos; layout(location=1) in vec4 aMore; uniform mat4 uVP; uniform vec3 uEye, uRight, uUp; out vec2 vC; out vec3 vP; out vec4 vM; flat out float vLow;
-void main(){ vec2 c = vec2(gl_VertexID&1,gl_VertexID>>1)*2.0-1.0; float d = distance(aPos.xyz,uEye), r = max(aPos.w,aMore.y*d*0.0011); vC = c; vP = aPos.xyz+(uRight*c.x+uUp*c.y)*r; vM = vec4(aMore.xyz,r); vLow = aMore.w; vM.x *= smoothstep(0.25,mix(1.6,0.6,aMore.y),d)*(aMore.x <= 0.0 ? 0.0 : 1.0); gl_Position = aMore.x <= 0.0 ? vec4(2.0,2.0,2.0,1.0) : uVP*vec4(vP,1.0); }`;
+const FLAKE_VS = HEAD + `layout(location=0) in vec4 aPos; layout(location=1) in vec4 aMore; uniform mat4 uVP; uniform vec3 uEye, uRight, uUp, uKeep; out vec2 vC; out vec3 vP; out vec4 vM; flat out float vLow;
+void main(){ vec2 c = vec2(gl_VertexID&1,gl_VertexID>>1)*2.0-1.0; float d = distance(aPos.xyz,uEye), r = max(aPos.w,aMore.y*d*0.0011); vC = c; vP = aPos.xyz+(uRight*c.x+uUp*c.y)*r; vM = vec4(aMore.xyz,r); vLow = aMore.w; vM.x *= smoothstep(0.25,mix(1.6,0.6,aMore.y),d)*(aMore.x <= 0.0 ? 0.0 : 1.0);
+  vec3 q = uKeep-uEye, e = aPos.xyz-uEye; float l = length(q), t = dot(e,q)/l; if (aMore.y < 0.5 && t < l+0.15) vM.x *= mix(0.10,1.0,smoothstep(0.45,1.05+r,length(e-q/l*t)*l/max(t,0.2))); // a cloud between them and the lens is thin: it may fly past them, but not hide them
+  gl_Position = aMore.x <= 0.0 ? vec4(2.0,2.0,2.0,1.0) : uVP*vec4(vP,1.0); }`;
 const FLAKE_FS = LIGHT + `uniform vec3 uTint; in vec2 vC; in vec3 vP; in vec4 vM; flat in float vLow;
 void main(){
   float r = dot(vC,vC); if (r > 1.0) discard; vec3 v = normalize(vP-uEye); float a = vM.x, s = max(dot(v,L),0.0), shade = mix(0.35,1.0,trees(vP));
   if (vM.y < 0.5) { float t = vM.z*6.283; vec2 q = mat2(cos(t),sin(t),-sin(t),cos(t))*vC; vec4 m = texture(uNoise,q*0.17+vM.z*7.0), k = texture(uNoise,q*0.55+vM.z*3.0); a *= smoothstep(1.0,0.15,r+1.5*(m.x-0.5)+0.7*(k.x-0.5))*(0.55+0.9*k.w)*smoothstep(0.0,0.5*vM.w+0.03,vP.y-vLow); } else a *= smoothstep(1.0,0.2,r);
-  if (a < 0.004) discard; vec3 n = vec3(0.0,1.0,0.0); float up = 0.5+0.5*dot(normalize(vec3(vC.x,vC.y,0.6)),vec3(L.x*0.5,0.8,0.3)); vec3 c = uTint*(SUNLIGHT*shade*(0.26+0.24*up+0.62*pow(s,5.0))+SKYLIGHT*0.72); if (vM.y > 0.5) c *= 1.35; o = vec4(film(far(c,vP))*a,a);
+  if (a < 0.004) discard; vec3 n = vec3(0.0,1.0,0.0); float up = 0.5+0.5*dot(normalize(vec3(vC.x,vC.y,0.6)),vec3(L.x*0.5,0.8,0.3)); vec3 white = mix(vec3(dot(SUNLIGHT,vec3(0.36))),SUNLIGHT,0.38), c = uTint*(white*shade*(0.34+0.30*up+0.50*pow(s,5.0))+SKYLIGHT*0.80); if (vM.y > 0.5) c *= 1.3+9.0*shade*pow(0.5+0.5*sin(uView.z*(9.0+17.0*vM.z)+vM.z*91.0),14.0); o = vec4(film(far(c,vP))*a,a);
 }`;
 // ---- whoever rides ----
 const SKIN = (bones, ski) => `layout(location=0) in vec3 aPos; layout(location=1) in vec3 aNrm; layout(location=2) in uvec4 aBone; layout(location=3) in vec4 aWt; layout(location=4) in uvec4 aInfo; layout(location=5) in vec2 aUV;
@@ -172,13 +177,13 @@ export class Scene {
   // stills: it is for pictures without anybody, on a machine that has little to spare.
   constructor(canvas, stills = false) {
     const gl = this.gl = canvas.getContext('webgl2', LIKE); if (!gl) throw new Error('no WebGL 2');
-    this.canvas = canvas; this.light = new Float32Array(16);
+    this.canvas = canvas; this.light = new Float32Array(32); this.day = 1;
     this.p = { land: this.program(LAND_VS, LAND_FS), hill: this.program(HILL_VS, HILL_FS), sky: this.program(FULL_VS, SKY_FS), tree: this.program(TREE_VS, TREE_FS), shade: this.program(SHADE_VS, SHADE_FS), ...(!stills && { flake: this.program(FLAKE_VS, FLAKE_FS) }) }; // all handed over before the first is asked for
     gl.enable(gl.DEPTH_TEST); gl.enable(gl.CULL_FACE); gl.depthFunc(gl.LEQUAL); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
     this.fine = stills ? 0.5 : 1; this.noise(); this.slope(); this.hills(); this.wood();
     this.puffs = this.mesh([[0, 4, new Float32Array(FLAKES * STRIDE), 32, 0, 1], [1, 4, null, 32, 16, 1]], null, true);
-    this.tracks = this.mesh([[0, 3, new Float32Array(240 * 2 * 5 * 7), 28, 0], [1, 3, null, 28, 12], [2, 1, null, 28, 24]], new Uint16Array(240 * 2 * 24), true); this.belt = new Float32Array(240 * 2 * 5 * 7); this.beltIdx = new Uint16Array(240 * 2 * 24);
-    this.cast = this.target(1024, 1024, true); this.there = 0;
+    this.belt = new Float32Array(241 * 4 * 35); this.beltIdx = new Uint16Array(241 * 4 * 24); this.tracks = this.mesh([[0, 3, this.belt, 28, 0], [1, 3, null, 28, 12], [2, 1, null, 28, 24]], this.beltIdx, true); // two of them, two skis each
+    this.cast = this.target(2048, 1024, true); this.there = 0;
   }
 
   // ---- tools ----
@@ -194,7 +199,7 @@ export class Scene {
       ['uNoise', 'uShade', 'uNear', 'uArt'].forEach((n, i) => it.u[n] && gl.uniform1i(it.u[n][0], i));
     }
     gl.useProgram(it.p);
-    for (const o of [this.shared, vals]) for (const n in o) { const u = it.u[n], v = o[n]; if (!u) continue; const [at, type] = u; type === gl.FLOAT_MAT4 ? gl.uniformMatrix4fv(at, false, v) : type === gl.FLOAT_VEC4 ? gl.uniform4fv(at, v) : type === gl.FLOAT_VEC3 ? gl.uniform3fv(at, v) : type === gl.INT ? gl.uniform1i(at, v) : gl.uniform1f(at, v); }
+    for (const o of [this.shared, vals]) for (const n in o) { const u = it.u[n], v = o[n]; if (!u) continue; const [at, type] = u; type === gl.FLOAT_MAT4 ? gl.uniformMatrix4fv(at, false, v) : type === gl.FLOAT_VEC4 ? gl.uniform4fv(at, v) : type === gl.FLOAT_VEC3 ? gl.uniform3fv(at, v) : type === gl.FLOAT ? gl.uniform1f(at, v) : gl.uniform1i(at, v); }
   }
   // attrs: [place, how many, data, stride, offset, one for each instance, type]. Without data it reads the buffer before it.
   mesh(attrs, index, often = false) {
@@ -225,8 +230,7 @@ export class Scene {
     const { gl } = this; this.texture(0, N, N, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, out);
   }
   slope() { // rows close together at a lip, columns close together where they ride
-    const rows = [], cols = [0]; for (let s = 0; s <= SPAN + 0.01; s += 1.4) rows.push(s); for (const j of JUMPS) for (const o of [-6, -4.6, -3.2, -2, -1.2, -0.6, -0.25, 0, 0.1, 0.25, 0.5, 0.6]) rows.push(j.at + o); rows.sort((a, b) => a - b);
-    for (let x = 0.7; x < 210; x += x < 13 ? 0.7 : 0.7 + (x - 13) * 0.09) cols.push(x, -x); cols.sort((a, b) => a - b);
+    const rows = ROWS, cols = COLS;
     const n = cols.length, v = new Float32Array(rows.length * n * 6), idx = new Uint32Array((rows.length - 1) * (n - 1) * 6); let k = 0, i = 0;
     for (const s of rows) for (const x of cols) { const q = slopeAt(x, s, abs(x) > 20 ? 1 : 0.45); v[k++] = x; v[k++] = ground(x, s); v[k++] = -s; v[k++] = q[0]; v[k++] = q[1]; v[k++] = q[2]; }
     for (let a = 0; a < rows.length - 1; a++) for (let b = 0; b < n - 1; b++) { const p = a * n + b; idx.set([p, p + 1, p + n, p + 1, p + n + 1, p + n], i); i += 6; }
@@ -271,50 +275,54 @@ export class Scene {
   fill(list) { const { gl } = this; gl.bindBuffer(gl.ARRAY_BUFFER, list.m.bufs[1]); gl.bufferSubData(gl.ARRAY_BUFFER, 0, list.data, 0, list.n * 6); }
 
   // body: the arrays rider.js makes, one set for each mesh. outfit: from dress(). art: a canvas with the board on it.
-  dress({ meshes, outfit, art, bones, ski, hide, tint }) {
-    const { gl } = this, U8 = gl.UNSIGNED_BYTE; this.figure = { hide, cut: outfit.cut, pal: new Float32Array(ROLES.flatMap((r) => linear(outfit[r]))), ski: !!ski, meshes: meshes.map((b) => this.mesh([[0, 3, b.pos.subarray(0, b.n * 3)], [1, 3, b.nrm.subarray(0, b.n * 4), 8, 0, 0, gl.SHORT], [2, 4, b.bone.subarray(0, b.n * 4), 0, 0, 0, U8, true], [3, 4, b.wt.subarray(0, b.n * 4), 0, 0, 0, U8], [4, 4, b.info.subarray(0, b.n * 4), 0, 0, 0, U8, true], [5, 2, b.uv.subarray(0, b.n * 2)]], b.idx.subarray(0, b.i))) };
+  // mate: { outfit, art } of the friend, who has the same body and nothing on but what everybody has.
+  dress({ meshes, outfit, art, bones, ski, hide, tint, mate }) {
+    const { gl } = this, U8 = gl.UNSIGNED_BYTE; const pal = (o) => new Float32Array(ROLES.flatMap((r) => linear(o[r]))); this.figure = { hide, cut: outfit.cut, pal: pal(outfit), art: 3, ski: !!ski, meshes: meshes.map((b) => this.mesh([[0, 3, b.pos.subarray(0, b.n * 3)], [1, 3, b.nrm.subarray(0, b.n * 4), 8, 0, 0, gl.SHORT], [2, 4, b.bone.subarray(0, b.n * 4), 0, 0, 0, U8, true], [3, 4, b.wt.subarray(0, b.n * 4), 0, 0, 0, U8], [4, 4, b.info.subarray(0, b.n * 4), 0, 0, 0, U8, true], [5, 2, b.uv.subarray(0, b.n * 2)]], b.idx.subarray(0, b.i))) };
     if (tint && tint !== 'rainbow') this.tint = tint.map((c) => 0.35 + 0.65 * c);
     this.p.rider ||= this.program(RIDER_VS(bones, ski), RIDER_FS(ski)); this.p.cast ||= this.program(CAST_VS(bones, ski), CAST_FS); this.texture(3, 0, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, art);
+    if (mate) { this.mate = { hide: 0, cut: mate.outfit.cut, pal: pal(mate.outfit), art: 4, ski: !!ski, meshes: this.figure.meshes.slice(0, 1) }; this.texture(4, 0, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, mate.art); }
   }
 
   // ---- one picture ----
-  // The tracks as two narrow strips (or one, under a board), five points across: down into the snow and out again.
+  // The tracks: a narrow strip for each board, or ski, five points across, down into the snow and out again.
   furrow(ride) {
-    const { belt, beltIdx } = this, t = ride.trail, ski = ride.R.gear === 'ski', lanes = ski ? [-0.13, 0.13] : [0]; let n = 0, k = 0;
-    for (const lane of lanes) t.forEach((p, i) => {
-      const w = (ski ? 0.075 : 0.13 + 0.10 * abs(p.lean)) * (p.deep ? 1 : 0.01), row = n / 7;
-      for (const [o, tilt, dip] of [[-1.5, 0, 0], [-0.8, 0.85, 0.35], [0, 0, 1], [0.8, -0.85, 0.35], [1.5, 0, 0]]) { const x = p.x + p.a[0] * (o * w + lane), z = p.z + p.a[2] * (o * w + lane), y = ground(x, -z) + 0.022; belt[n] = x; belt[n + 1] = y; belt[n + 2] = z; belt[n + 3] = p.n[0] + p.a[0] * tilt; belt[n + 4] = p.n[1]; belt[n + 5] = p.n[2] + p.a[2] * tilt; belt[n + 6] = dip; n += 7; }
-      if (i && p.deep && t[i - 1].deep) for (let c = 0; c < 4; c++) { const a = row - 5 + c; beltIdx[k++] = a; beltIdx[k++] = a + 1; beltIdx[k++] = a + 5; beltIdx[k++] = a + 1; beltIdx[k++] = a + 6; beltIdx[k++] = a + 5; }
+    const { belt, beltIdx, gl } = this; let n = 0, k = 0;
+    for (const { trail, lanes } of [ride, ride.mate]) for (let l = 0; l < lanes.length; l++) trail.forEach((p, i) => {
+      if (!p) return; const row = n / 7; belt.set(lanes.length > 1 ? p.subarray(l * 35, l * 35 + 35) : p, n); n += 35;
+      if (i && trail[i - 1]) for (let c = 0; c < 4; c++) { const a = row - 5 + c; beltIdx[k++] = a; beltIdx[k++] = a + 1; beltIdx[k++] = a + 5; beltIdx[k++] = a + 1; beltIdx[k++] = a + 6; beltIdx[k++] = a + 5; }
     });
-    const { gl } = this; gl.bindVertexArray(this.tracks.vao); gl.bindBuffer(gl.ARRAY_BUFFER, this.tracks.bufs[0]); gl.bufferSubData(gl.ARRAY_BUFFER, 0, belt, 0, n); gl.bufferSubData(gl.ELEMENT_ARRAY_BUFFER, 0, beltIdx, 0, k); this.tracks.n = k;
+    gl.bindVertexArray(this.tracks.vao); gl.bindBuffer(gl.ARRAY_BUFFER, this.tracks.bufs[0]); gl.bufferSubData(gl.ARRAY_BUFFER, 0, belt, 0, n); gl.bufferSubData(gl.ELEMENT_ARRAY_BUFFER, 0, beltIdx, 0, k); this.tracks.n = k;
   }
   // at: where in the picture the rider belongs, -1 to 1 right and up. there: how much of them has turned up yet, 0..1.
   // view: another lens than the one that follows them, { eye, look, fov }.
   paint(ride, w, h, { at = [0, 0], there = 1, view = null } = {}) {
     const { gl, canvas, figure } = this, tall = w / h, t = ride.time; if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
-    const { eye, see, wide, vp, far } = aim(view || lens(ride.s), tall, at, view ? 0 : t); this.vp = vp; this.far = far;
+    const { eye, see, wide, vp, far } = aim(view || lens(ride.s, tall), tall, at, view ? 0 : t); this.vp = vp; this.far = far;
     const planes = frustumPlanes(this.vp), k = Math.tan(wide / 2), x = [see[0], see[4], see[8]], y = [see[1], see[5], see[9]], z = [see[2], see[6], see[10]];
-    this.shared = { uVP: this.vp, uEye: eye, uView: [w, h, t, 0.62], uTime: t, uLight: this.light };
-    if (figure && there > 0) { // the shadow first
-      const o = add(ride.pose.origin, [0, 0.8, 0]); mat4Mul(ortho(-2.1, 2.1, -2.1, 2.1, 0.1, 24), lookAt(add(o, mul(SUN, 8)), o, [0, 1, 0]), this.light); const { pose, R } = ride, v = mul(R.vel, -1 / max(R.speed, 1));
-      this.skin = { uBones: pose.m, uOrg: pose.origin, uBend: figure.ski ? pose.bends : [pose.flex[0], pose.flex[1], 0, 0], uWind: [...v, pose.clock % 200] };
-      gl.bindFramebuffer(gl.FRAMEBUFFER, this.cast.fb); gl.viewport(0, 0, 1024, 1024); gl.clear(gl.DEPTH_BUFFER_BIT); gl.disable(gl.CULL_FACE); this.use('cast', { ...this.skin, uVP: this.light, uHide: figure.hide }); this.body('cast'); gl.enable(gl.CULL_FACE);
-    } else { this.light.fill(0); this.light[12] = 9; this.light[15] = 1; } // nobody in it: far off to the side
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, w, h); gl.clear(gl.DEPTH_BUFFER_BIT);
-    if (figure && there > 0) { this.use('rider', { ...this.skin, uHide: figure.hide, uPal: figure.pal, uCut: figure.cut, uBalls: ride.pose.balls, uThere: there }); gl.disable(gl.CULL_FACE); this.body('rider'); gl.enable(gl.CULL_FACE); }
+    const d = this.day, dusk = (a, b) => a.map((v, i) => lerp(v, b[i], d)); this.shared = { uVP: this.vp, uEye: eye, uView: [w, h, t, 0.62 + 0.16 * (1 - d)], uTime: t, uLight: this.light, uDay: d, uSun: dusk([0.92, 0.42, 0.34], [3.05, 2.45, 1.72]), uSky: dusk([0.27, 0.38, 0.80], [0.40, 0.56, 0.88]) };
+    const us = figure && there > 0 ? [[ride, figure], ...(this.mate ? [[ride.mate, this.mate]] : [])] : []; this.light.fill(0); this.light[12] = this.light[28] = 9; this.light[15] = this.light[31] = 1; // nobody in it: far off to the side
+    if (us.length) { // the shadows first
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.cast.fb); gl.viewport(0, 0, 2048, 1024); gl.clear(gl.DEPTH_BUFFER_BIT); gl.disable(gl.CULL_FACE);
+      us.forEach(([{ pose, R }, it], i) => {
+        const o = add(pose.origin, [0, 0.8, 0]), m = mat4Mul(ortho(-2.1, 2.1, -2.1, 2.1, 0.1, 24), lookAt(add(o, mul(SUN, 8)), o, [0, 1, 0]), this.light.subarray(i * 16, i * 16 + 16)); it.skin = { uBones: pose.m, uOrg: pose.origin, uBend: it.ski ? pose.bends : [pose.flex[0], pose.flex[1], 0, 0], uWind: [...mul(R.vel, -1 / max(R.speed, 1)), pose.clock % 200] };
+        gl.viewport(i * 1024, 0, 1024, 1024); this.use('cast', { ...it.skin, uVP: m, uHide: it.hide }); this.body('cast', it);
+      }); gl.enable(gl.CULL_FACE);
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, w, h); gl.clear(gl.DEPTH_BUFFER_BIT); gl.disable(gl.CULL_FACE);
+    for (const [who, it] of us) { this.use('rider', { ...it.skin, uHide: it.hide, uPal: it.pal, uCut: it.cut, uArt: it.art, uBalls: who.pose.balls, uThere: there }); this.body('rider', it); } gl.enable(gl.CULL_FACE);
     // Trees: those nearby bough by bough, the others in outline, and none that nobody can see.
     for (const l of this.lists) l.n = 0; for (const q of this.trees) for (let o = -SPAN; o <= SPAN; o += SPAN) { const dz = -q.s - o - eye[2], d = Math.hypot(q.x - eye[0], dz); if (d < 260 && sphereInFrustum(planes, q.x, q.y - FALL * o + q.h / 2, -q.s - o, q.h * 0.55)) this.stand(this.lists[d < 42 ? 0 : 1], q, o); }
     gl.disable(gl.CULL_FACE); this.use('tree'); for (const l of this.lists) if (l.n) { this.fill(l); this.draw(l.m, l.m.n, l.n); } gl.enable(gl.CULL_FACE);
     // The slope: only the rows between a little behind the lens and where the haze has all of it.
     const { rows, each } = this.land, up = z[2] > 0 ? 40 : 330, down = z[2] > 0 ? 330 : 40, s = -eye[2]; this.use('land');
     for (let o = -SPAN; o <= SPAN; o += SPAN) { let a = rows.findIndex((q) => q + o > s - up), b = rows.findIndex((q) => q + o > s + down); if (a < 0) continue; a = max(a - 1, 0); if (b < 0) b = rows.length - 1; if (b <= a) continue; gl.uniform3f(this.p.land.u.uOff[0], 0, -FALL * o, -o); this.draw(this.land, (b - a) * each, 0, a * each * 4); }
-    this.furrow(ride); gl.uniform3f(this.p.land.u.uOff[0], 0, 0, 0); if (this.tracks.n) { gl.disable(gl.CULL_FACE); this.draw(this.tracks); gl.enable(gl.CULL_FACE); }
+    this.furrow(ride); gl.uniform3f(this.p.land.u.uOff[0], 0, 0, 0); if (this.tracks.n) { gl.disable(gl.CULL_FACE); gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(-1, -8); this.draw(this.tracks); gl.disable(gl.POLYGON_OFFSET_FILL); gl.enable(gl.CULL_FACE); } // as good as on the snow, so that nothing that lies there is under it
     this.use('sky', { uRay: [...sub(add(mul(x, at[0] * k * tall), mul(y, at[1] * k)), z), ...mul(x, k * tall), ...mul(y, k)] }); gl.bindVertexArray(null); gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.depthMask(false); gl.depthRange(1, 1); gl.disable(gl.CULL_FACE); this.use('hill', { uVP: this.far }); this.draw(this.peaks); gl.enable(gl.CULL_FACE); gl.depthRange(0, 1); // far ones first, so they need no depth among themselves
     if (!this.p.flake) return void gl.depthMask(true);
-    gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); this.use('flake', { uRight: x, uUp: y, uTint: this.tint || [1, 1, 1] }); gl.bindBuffer(gl.ARRAY_BUFFER, this.puffs.bufs[0]); gl.bufferSubData(gl.ARRAY_BUFFER, 0, ride.flakes); gl.bindVertexArray(this.puffs.vao); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, FLAKES);
+    gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); this.use('flake', { uRight: x, uUp: y, uTint: this.tint || [1, 1, 1], uKeep: ride.pose ? add(ride.pose.origin, [0, 0.5, 0]) : [0, -99, 0] }); gl.bindBuffer(gl.ARRAY_BUFFER, this.puffs.bufs[0]); gl.bufferSubData(gl.ARRAY_BUFFER, 0, ride.flakes); gl.bindVertexArray(this.puffs.vao); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, FLAKES);
     gl.depthMask(true); gl.disable(gl.BLEND);
   }
-  body(k) { this.figure.meshes.forEach((m, i) => { if (i === 1) this.gl.uniform1i(this.p[k].u.uHide[0], 0); this.draw(m); }); } // what they wear over it hides nothing of itself
+  body(k, it) { it.meshes.forEach((m, i) => { if (i === 1) this.gl.uniform1i(this.p[k].u.uHide[0], 0); this.draw(m); }); } // what they wear over it hides nothing of itself
   free() { this.gl.getExtension('WEBGL_lose_context')?.loseContext(); }
 }
