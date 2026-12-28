@@ -25,6 +25,10 @@ import thaw from './song-thaw.js';
 import bolts from './song-bolts.js';
 import groomer from './song-groomer.js';
 import boots from './song-boots.js';
+import cabin from './song-cabin.js';
+import summit from './song-summit.js';
+import gondola from './song-gondola.js';
+import avalanche from './song-avalanche.js';
 
 // Nothing to hear, but the gates and the goals still need a chord to stand on.
 const silence = ({ SONG, chord }) => ({
@@ -37,8 +41,12 @@ export const STATIONS = [
   { id: 'front', freq: '88.1', name: 'Cold Front', about: 'Fast drums and bright bells' },
   { id: 'thaw', freq: '91.4', name: 'Slow Thaw', about: 'Lazy beats by the stove', write: thaw },
   { id: 'bolts', freq: '94.7', name: 'Loose Bolts', about: 'Loud guitars, no brakes', write: bolts },
+  { id: 'cabin', freq: '97.3', name: 'Cabin Strings', about: 'Fast picking, stomps and claps', write: cabin },
   { id: 'groomer', freq: '99.2', name: 'Night Groomer', about: 'Neon lights on fresh snow', write: groomer },
+  { id: 'summit', freq: '101.7', name: 'High Summit', about: 'Horns, drums and a big view', write: summit },
   { id: 'boots', freq: '103.5', name: 'Warm Boots', about: 'Sunny bass, big echo', write: boots },
+  { id: 'gondola', freq: '105.5', name: 'Gondola Disco', about: 'Mirror ball on the way up', write: gondola },
+  { id: 'avalanche', freq: '107.9', name: 'Low Rumble', about: 'Deep bass, slow and heavy', write: avalanche },
   { id: 'none', freq: 'Off', name: 'Just the mountain', about: 'No music, only wind and snow', write: silence },
   { id: 'own', freq: 'Yours', name: 'Your own', about: 'Songs from your device', write: silence },
 ];

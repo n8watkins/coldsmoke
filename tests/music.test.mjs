@@ -43,8 +43,9 @@ function* sung(song) {
   }
 }
 
-test('the dial: seven places, the first is the old song, and each has a name and a line', () => {
-  assert.equal(STATIONS[0].id, 'front'); assert.equal(STATIONS.at(-1).id, 'own'); assert.ok(own.length >= 4);
+test('the dial: the first is the old song, silence and your own come last, and the frequencies go up', () => {
+  assert.equal(STATIONS[0].id, 'front'); assert.deepEqual(STATIONS.slice(-2).map((s) => s.id), ['none', 'own']); assert.ok(own.length >= 8);
+  const freqs = STATIONS.slice(0, -2).map((s) => +s.freq); assert.ok(freqs.every((f, i) => i === 0 || f > freqs[i - 1]), `${freqs}`);
   assert.equal(new Set(STATIONS.map((s) => s.id)).size, STATIONS.length); assert.equal(new Set(STATIONS.map((s) => s.name)).size, STATIONS.length);
   for (const s of STATIONS) assert.ok(s.name.length <= 18 && s.about.length <= 30 && s.freq, s.id);
   assert.equal(new Set(loud.map((s) => s.BPM)).size, loud.length, 'no two at the same pace');
@@ -251,7 +252,7 @@ test('the choice is saved, and restored on the next visit; the files are not, so
 });
 
 test('on the ride the knob goes all the way round, and past the shelf while it is empty', async () => {
-  const { Dial } = await import('../js/dial.js'), round = (has) => { const d = { stations: STATIONS, id: 'front', has, next: Dial.prototype.next }, seen = []; do { d.id = d.next(); seen.push(d.id); } while (d.id !== 'front' && seen.length < 20); return seen; };
+  const { Dial } = await import('../js/dial.js'), round = (has) => { const d = { stations: STATIONS, id: 'front', has, next: Dial.prototype.next }, seen = []; do { d.id = d.next(); seen.push(d.id); } while (d.id !== 'front' && seen.length <= STATIONS.length); return seen; };
   assert.equal(round(0).length, STATIONS.length - 1); assert.ok(!round(0).includes('own')); assert.equal(round(3).length, STATIONS.length);
   const d = { stations: STATIONS, id: 'front', has: 0, next: Dial.prototype.next }; assert.equal(d.next(-1, true), 'own'); d.id = 'own'; assert.equal(d.next(), 'front');
 });
