@@ -28,6 +28,9 @@ import { settingsFrom, addLevels, addBests, addMoves, addSettings, marks } from 
 import { LEVELS, AVALANCHE, ENDLESS, TRIPS, levelOf } from './levels.js';
 import { Endless } from './endless.js';
 import { Avalanche } from './avalanche.js';
+import { dayLevel } from './daily.js';
+import { Daybook } from './daybook.js';
+import { Ghost } from './ghost.js';
 import { Wall } from './wall.js';
 import { Crown } from './crown.js';
 import { TASTES } from './chain.js';
@@ -46,6 +49,7 @@ const breathe = () => new Promise((r) => { waiting.push(r); bell.port1.onmessage
 const LOST = 'The graphics driver stopped responding, so the run is closed for now. Reload to try again.';
 const OFTEN = 3, WITHIN = 5 * 60e3; // so many times in so many ms the picture may be lost before it is the light one from then on
 const ELSEWHERE = new Error('The player picked another level while this one was being raised.');
+const JOIN = 5; // seconds into a run of the day in which whoever rides beside you may still turn up
 const STILL = { steer: 0, pitch: 0, jump: false, grab: null, boost: false, pressed: new Set() }; // a player doing nothing
 const TIERS = {
   high: { region: 2048, pixels: 3.7e6 },
@@ -131,7 +135,7 @@ export class Governor {
 }
 
 export class Game {
-  constructor({ canvas, ui, input, audio, bus, store, query }) {
+  constructor({ canvas, ui, input, audio, bus, store, query, book = (o) => new Daybook(o) }) {
     Object.assign(this, { canvas, ui, input, audio, bus, store, query });
     this.demoBus = new Bus();
     this.state = 'boot'; this.chase = new Chase(bus); this.cinema = new Cinema(); this.mirror = new Mirror(); this.replay = new Replay(bus); this.party = new Party(bus);
@@ -146,8 +150,10 @@ export class Game {
     this.earn = new Earn({ bus, store, record: () => this.record, light: () => this.condition?.id, watched: this.bot });
     this.judges = new Judges(bus); this.goals = new Goals(bus); this.lessons = new Lessons(bus);
     this.endless = new Endless(this); this.avalanche = new Avalanche(this);
-    // ?level=night-shift opens a level, ?seed=12 any mountain, ?cond=0 to 2 any light.
-    this.choose(query.has('level') ? levelOf(query.get('level')) : query.has('seed') || !ui.brief ? levelOf('free') : this.nextUp());
+    this.ghost = new Ghost(this); this.book = book({ store, changed: () => this.heard() }); // the run of the day: who has ridden it, and who comes along
+    // ?level=night-shift opens a level, ?seed=12 any mountain, ?cond=0 to 2 any light, ?day the title with the run of the day up front.
+    this.link = query.has('day') && !query.has('level') && !query.has('seed');
+    this.choose(query.has('level') ? this.named(query.get('level')) : query.has('seed') || !ui.brief ? levelOf('free') : this.up ? this.today() : this.nextUp());
     this.asked = query.has('level') || query.has('seed') ? this.level : null; // the one to have chosen on the first title
     audio.setVolume({ music: this.settings.music, sfx: this.settings.effects }); audio.setMuted(this.settings.muted);
     this.settings.station = ui.dial.known(this.settings.station); ui.dial.turn(this.settings.station); audio.tune(this.settings.station);
@@ -169,7 +175,7 @@ export class Game {
     this.life = []; this.waving = 0;
     this.still = matchMedia('(prefers-reduced-motion: reduce)'); // then: no shake, no motion blur, no slow motion
     addEventListener('resize', () => { this.sized = false; });
-    document.addEventListener('visibilitychange', () => { this.seen = performance.now(); if (document.hidden && this.state === 'run') this.pause(); });
+    document.addEventListener('visibilitychange', () => { this.seen = performance.now(); if (document.hidden) { if (this.state === 'run') this.pause(); } else this.dawn(); });
   }
 
   // Whatever the storage holds, made into settings. What this version does not know stays in there.
@@ -206,14 +212,15 @@ export class Game {
   // ---- Levels -------------------------------------------------------------------------------------
   // Free Ride goes wherever and whenever the player likes. The others have a mountain and a light of their own.
   choose(level) {
+    if (level.day) level = this.today(); // yesterday's is over
     const trip = TRIPS.find((t) => t.id === level.id); if (trip) level = this.endless.first(trip);
     const { query, settings } = this, shared = this.together?.at(level), light = (!shared && CONDITIONS[query.get('cond') ?? -1]) || CONDITIONS.find((c) => c.id === (shared?.light || level.light || settings.condition)) || CONDITIONS[0];
     this.level = level; this.seed = shared?.seed || this.seedOf(level);
     if (light !== this.condition) { this.condition = light; this.recolour = light; }
   }
   // Its own mountain, else the one in the address, else the player's. (?level=old-growth&seed=5 tries that level elsewhere.)
-  seedOf(l) { if (l.run) return l.seed; const asked = +this.query.get('seed'); return asked && (!l.seed || l.id === this.query.get('level')) ? asked : l.seed || this.settings.seed; }
-  entry(l = this.level) { return this.record[l.id] ||= { done: [false, false, false], best: 0 }; }
+  seedOf(l) { if (l.run || l.day) return l.seed; const asked = +this.query.get('seed'); return asked && (!l.seed || l.id === this.query.get('level')) ? asked : l.seed || this.settings.seed; }
+  entry(l = this.level) { return l.day ? { done: [], best: this.book.state().mine?.total || 0 } : this.record[l.id] ||= { done: [false, false, false], best: 0 }; }
   // The score to beat here. On a free ride that is the best on this mountain, not on any other.
   best() { return this.level.seed ? this.entry().best : this.bests[this.seed] || 0; }
   // Another mountain for free rides: never one that a level has to itself, and never the same one twice running.
@@ -226,10 +233,28 @@ export class Game {
   medal(l) { return medalFor(this.entry(l).done.filter(Boolean).length); }
   // The first level still short of gold, from the one after `l` if given.
   nextUp(l = null) { return LEVELS.slice(l ? LEVELS.indexOf(l) + 1 : 0).find((k) => this.medal(k) !== 'gold') || (l ? null : LEVELS.at(-1)); }
+  // ---- The run of the day -------------------------------------------------------------------------
+  // One object for each day, because the game goes by which one stands. It is not in levels.js: nobody but the calendar chooses it.
+  today() { const { n } = this.book; return this.daily?.day === n ? this.daily : (this.daily = dayLevel(n)); }
+  named(id) { return id === 'day' ? this.today() : levelOf(id); }
+  // Is it the one to go for on the title? For whoever a link has sent there, and once a day for whoever has got somewhere on the levels and has not looked at it yet.
+  get up() {
+    if (this.link) return true; if (this.query.has('level') || this.query.has('seed') || !LEVELS.some((l) => this.medal(l))) return false;
+    const { seen, mine } = this.book.state(); return !seen && !mine;
+  }
+  // The day turns while somebody has the title or its briefing in front of them. Whoever is riding, has stopped or reads how it went is left alone.
+  dawn() { const { state, level, together } = this; if (this.loaded && !together.on && !together.asking && (state === 'title' || (state === 'brief' && level.day)) && this.leaf !== this.book.n) this.show(); }
+  // Something new about the board, or about which day it is.
+  heard() {
+    const { state, level, ui, book, told } = this; if (this.stopped || !this.loaded || this.together?.on) return; this.dawn();
+    if (state === 'run' && level.day === book.n && !this.over && !this.ghost.run && this.R.time < JOIN) this.ghost.bring(book.ghost()); // whoever was to ride beside them has come after all, and there is still time: it goes by the clock of the ride
+    if (typeof ui.news !== 'function') return;
+    if (state === 'title' || (state === 'brief' && level.day)) ui.news(book.state()); else if (state === 'results' && told?.[1].day) ui.news(told[1].day = book.result());
+  }
   // What a menu shows of a level.
   card(l) {
     const { id, n, name, grade, about, light } = l, { done } = this.entry(l);
-    return { id, n, name, grade, about, light, leg: l.run && l, chase: l.chase, goals: l.goals.map((g, i) => ({ ...describeGoal(g), done: done[i] })), medal: this.medal(l), best: this.entry(l).best, far: this.entry(l).far };
+    return { id, n, name, grade, about, light, day: l.day, mountain: mountainName(this.seedOf(l)), leg: l.run && l, chase: l.chase, goals: l.goals.map((g, i) => ({ ...describeGoal(g), done: done[i] })), medal: this.medal(l), best: this.entry(l).best, far: this.entry(l).far };
   }
 
   // ---- Loading ------------------------------------------------------------------------------------
@@ -285,7 +310,7 @@ export class Game {
     const wax = this.settings.gear === 'ski' ? 'Waxing the skis' : 'Waxing the board'; await say(0.45, wax); this.trails.bake(view.tex); this.particles.bake(view.tex); this.wall.bake(view.tex); await this.rider.build((p) => say(0.45 + 0.1 * p, wax)); this.others.build(); this.rider.mount(this.settings.gear, true);
     this.wall.lit = this.particles.uLit; this.life.length = 0; await this.bears.build();
     view.casters.push(this.rider, this.forest, this.props, this.pipework, this.signs, this.bears, this.particles.chunks, this.wall); view.solids.push(this.rider, this.bears, this.signs, this.props, this.pipework, this.forest, this.crown, this.particles.chunks, this.wall); view.clouds.push(this.particles.floor, this.wall, this.particles, this.wall.over);
-    this.life.push(this.company, this.together, this.others, this.bears); this.others.join(view); // in this order: first they move, then they are drawn
+    this.life.push(this.company, this.together, this.ghost, this.others, this.bears); this.others.join(view); // in this order: first they move, then they are drawn
     for (const off of this.taps) off(); this.taps.length = 0;
     this.taps.push(this.bus.on('slab', () => this.crown.break(this.world, this.R.slide.edge, this.level.run)));
     for (const b of [this.bus, this.demoBus]) { this.particles.connect({ on: (name, fn) => this.taps.push(b.on(name, fn)) }); this.taps.push(this.signs.connect(b)); }
@@ -336,6 +361,8 @@ export class Game {
     const { world: { plan, trees, lineX }, view, demo, trails, demoBus } = this, { kickers, rails, gap } = plan, deep = plan.treeIn.indexOf(Math.max(...plan.treeIn)) + D0;
     let near = 1e9, tree = -1; // the one closest to the line: trees within arm's reach are drawn in a way of their own
     for (let o = 0; o < trees.data.length; o += 8) { const d = -trees.data[o + 2], off = Math.abs(trees.data[o] - lineX(d)); if (off < near && d > 20 && d < plan.marks.finish) { near = off; tree = d; } }
+    // On the mountain of the day nobody is there yet, and then somebody comes to ride beside you, on whatever they had under their feet.
+    const extras = this.level.day && !this.others.list.length ? ['board', 'ski'].map((gear) => { const p = this.others.add({ id: 'warm-' + gear, name: 'You', solid: false }); p.R.gear = gear; p.shown = false; return p; }) : [];
     view.resize(160, 90, 1); this.sized = false;
     for (const d of [0, kickers[0]?.d - 45, rails[0]?.d - 20, deep + 40, tree - 5, gap?.d0 - 60].filter((x) => x >= 0)) {
       demo.reset(); demo.start(); if (d) demo.respawn(d); this.fresh();
@@ -353,6 +380,7 @@ export class Game {
     const { cond } = view, more = plan.cloud ? [this.particles.chunks, this.signs, this.props] : [this.particles.chunks]; if (this.level.chase) { more.push(this.wall, this.crown); this.crown.break(this.world, this.R.d + 12, 1); } for (const p of more) p.trying = true;
     if (plan.cloud && !cond.night) view.cond = { ...cond, night: 0.03 };
     this.paint(this.chase.update(this.R, 1 / 60)); view.cond = cond; for (const p of more) p.trying = false; this.crown.reset(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); await breathe(); if (this.dead) throw new Error(LOST);
+    for (const p of extras) this.others.remove(p.id);
   }
 
   // ---- Screens ------------------------------------------------------------------------------------
@@ -381,14 +409,19 @@ export class Game {
   }
   show() {
     if (this.together.show()) return;
-    const { ui, level, seed, settings } = this, sky = { conditions: CONDITIONS, condition: this.condition.id, mountain: mountainName(seed), seed, best: this.best() };
-    if (this.state === 'title') ui.title({ levels: LEVELS.map((l) => this.card(l)), level: (this.asked || this.nextUp()).id, next: this.nextUp().id, settings, endless: this.card(ENDLESS), avalanche: this.card(AVALANCHE), ...sky });
-    else { const card = this.card(level); ui.brief({ level: card, goals: card.goals, plan: this.ready ? this.world.plan : null, taste: settings.taste, ...sky }); }
+    const { ui, book } = this, today = this.today(), title = this.state === 'title', turned = this.level.day && this.level !== today;
+    if (title || this.level.day) { if (this.leaf && this.leaf !== today.day) ui.note('A new day, a new mountain'); this.leaf = today.day; } // the leaf of the calendar they have in front of them
+    if (turned) this.choose(today);
+    if (title) book.peek(); else if (this.level.day) { book.see(); book.open(); }
+    const { level, seed, settings } = this, day = book.state(), sky = { conditions: CONDITIONS, condition: this.condition.id, mountain: mountainName(seed), seed, best: this.best() };
+    if (title) ui.title({ levels: LEVELS.map((l) => this.card(l)), level: (this.asked || this.nextUp()).id, next: this.nextUp().id, settings, endless: this.card(ENDLESS), avalanche: this.card(AVALANCHE), today: { level: this.card(today), day, up: this.up }, ...sky });
+    else { const card = this.card(level); ui.brief({ level: card, goals: card.goals, plan: this.ready ? this.world.plan : null, taste: settings.taste, ...(level.day && { day }), ...sky }); }
+    if (turned && !this.ready) this.raise();
   }
   quiet() { this.goals.stop(); this.lessons.stop(); this.endless.stop(); }
   // Somebody wants to set off. If these graphics have been too much, with lighter ones, which take a while: nobody sets off in a tab that nobody looks at.
   async depart() {
-    this.eager = false;
+    this.eager = false; if (this.level.day && this.level !== this.today()) return this.brief(); // nobody sets off on yesterday's any more
     if (this.heavy && !this.together.on && this.lighten()) {
       await this.requality(); await this.watched(); if (this.dead || this.busy) return;
       this.ui.note(`Graphics turned down to ${this.tier}, to keep it smooth`, 4000);
@@ -397,10 +430,10 @@ export class Game {
   }
   drop() {
     const { ride, goals, lessons, level, world } = this; this.endless.stop(); // while it is still known what the last one was worth
-    this.audio.unlock(); if (level.chase) this.audio.expect(); this.asked = null;
+    this.audio.unlock(); if (level.chase) this.audio.expect(); this.asked = null; this.link = false; if (!this.bot) this.book.see(); // whoever rides something else has seen that there is one
     const wait = this.together.gate(), alone = !this.together.n; Object.assign(ride, this.together.place);
     this.state = 'run'; this.R = ride.state; this.R.gear = this.settings.gear; ride.reset(); this.pilot.reset(); this.replay.reset(); this.fresh(); this.forest.reset();
-    this.judges.start(level.judged ? world.plan : null);
+    this.judges.start(level.judged ? world.plan : null); this.ghost.bring(level.day && alone ? this.book.ghost() : null); this.ghost.start();
     const { done } = this.entry(), all = level.goals.findIndex((g) => g.kind === 'moves'); // whoever still has to try all the moves is told when for each, known or not
     goals.set(level.goals, done, world.plan); lessons.set(world, all >= 0 && !done[all] ? [] : this.known);
     this.ui.ride(world.plan, { level: this.card(level), goals: goals.report(), taught: alone, trip: level.run ? this.endless : null }); this.audio.setScene('run'); this.time = 1; this.over = 0;
@@ -454,9 +487,14 @@ export class Game {
   finished(r) { if (this.over) return; this.result = r; this.over = 0.01; this.banked = this.bank(); }
   // Write down what the run was worth. What the autopilot rides is worth nothing.
   bank() {
-    const { result: r, level } = this, best = this.best(), isNew = r.score > best;
+    const { result: r, level } = this; if (level.day) return this.tally(r); const best = this.best(), isNew = r.score > best;
     if (isNew && !this.bot) { this.entry().best = Math.max(this.entry().best, r.score); if (!level.seed) this.bests[this.seed] = r.score; }
     this.keep('levels'); this.keep('bests'); return { best, isNew };
+  }
+  // The same for the run of the day, which belongs to the day on which it left the gate. In numbers as they go to the board, or the two would not come to the same.
+  tally(r) {
+    const { level, settings, bot } = this; if (bot) return { best: this.best(), isNew: false };
+    const { was, fresh } = this.book.finish({ n: level.day, score: Math.round(r.score), time: Math.round(r.time * 100) / 100, look: packLook(settings.look), gear: settings.gear, states: this.ghost.end(this.ride.state) }); return { best: was, isNew: fresh };
   }
   results() {
     const { result: r, level, goals, banked: { best, isNew, far, farther } } = this;
@@ -468,7 +506,7 @@ export class Game {
   }
   // What goes on behind the board. Whoever the avalanche has had sits in the snow and looks after it.
   clip() { if (this.avalanche.took) { this.R = this.ride.state; this.particles.rubble(this.R, this.world); this.cinema.orbit(); } else if (this.replay.best) { this.R = this.replay.rewind(); this.cinema.cover(this.replay); } else { if (!['finish', 'ready'].includes(this.ride.state.mode)) this.ride.halt(); this.R = this.ride.state; this.cinema.orbit(); } }
-  tell() { this.retake(); this.told[1].friends = this.together.board(); this.ui.results(...this.told); }
+  tell() { this.retake(); if (this.level.day && !this.bot) this.told[1].day = this.book.result(); this.told[1].friends = this.together.board(); this.ui.results(...this.told); }
   // The picture on the results board is taken again if they have changed since.
   retake() {
     const [, all] = this.told; if (!all.photo || same(this.was, this.settings.look)) return false;
@@ -505,7 +543,7 @@ export class Game {
     else if (name === 'resume') this.resume();
     else if (name === 'quit') { if (!this.endless.leave()) this.title(); } // a run without a finish ends here, and has a board too
     else if (name === 'level' || name === 'next') {
-      const level = name === 'level' ? levelOf(value) : this.upNext;
+      const level = name === 'level' ? this.named(value) : this.upNext;
       if (!level) return;
       if (!level.seed && !this.query.has('seed')) this.reseed(); // a new mountain every time, as its board says. A link to one still leads there
       this.brief(level);
@@ -540,6 +578,9 @@ export class Game {
     else if (name === 'volume') { Object.assign(this.settings, value); this.audio.setVolume({ music: value.music, sfx: value.effects }); this.save(); }
     else if (name === 'station') this.tune(value);
     else if (name === 'songs') { this.ui.dial.stock(this.audio.shelf.fill(value)); this.tune('own'); if (!this.ui.dial.has) this.ui.dial.write('No songs in those files'); }
+    else if (name === 'beside') this.book.choose(value); // on the board of the day: who comes along, and under what name one stands on it
+    else if (name === 'sign') this.book.sign(value);
+    else if (name === 'rename') this.book.rename();
     else if (name === 'shuffle') { this.audio.shelf.shuffle = value; this.audio.shelf.sort(); }
   }
 
@@ -678,7 +719,7 @@ export class Game {
         if (avalanche.took) avalanche.step(t);
         else if (this.replay.best && !this.replay.play(t, (name, e) => this.demoBus.emit(name, e))) { this.replay.rewind(); this.R = this.replay.R; this.fresh(); this.cinema.cover(this.replay); }
       } else {
-        if (!this.gate) { this.ride.step(keys, t); this.endless.step(); avalanche.step(avalanche.looking ? dt : t, t); }
+        if (!this.gate) { this.ride.step(keys, t); if (this.level.day) this.ghost.take(this.ride.state); this.endless.step(); avalanche.step(avalanche.looking ? dt : t, t); }
         this.party.update(R, t); this.earn.update(R); this.waved(R, t);
         if (avalanche.took) { if (avalanche.done) this.results(); } else if (!this.over) this.replay.update(R, t); else if ((this.over += dt) > 3.6 && (this.party.over || this.over > 14)) { this.results(); }
       }

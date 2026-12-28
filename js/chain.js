@@ -101,7 +101,7 @@ export const CLOUDS = {
 // a run starts with if this is its first mountain. r is the dice of the leg.
 const some = (r, list, n) => { const a = list.slice(); while (a.length > n) a.splice(r.int(0, a.length - 1), 1); return a; };
 const LINE = { part: 'ramps', run: 1.1, land: 1.25, slope: 8.5, steep: 21, W: 32, trees: 1, poles: false }, ROW = { part: 'yard', rows: 1, run: 0.5 };
-const LEGS = {
+export const LEGS = {
   // The big mountain: a gully, rocks, cliffs, and out among the trees.
   summit: { gate: 'cornice', link: { to: 'rock', zone: 'Summit bowl' }, bears: 3, course: (r) => [
     'gully', ...some(r, ['lip', 'boulders', 'rollers', 'fork'], 3), { part: 'couloir', cliffs: r() < 0.5 ? [5.6, 4.8] : [6.2] }, { part: 'glades', steps: [22, 16, 21, 15, 20].slice(0, r.int(4, 5)), lips: [2] }] },

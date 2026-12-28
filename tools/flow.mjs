@@ -4,21 +4,39 @@
 //   node tools/flow.mjs menus           every briefing, Free Ride's mountains and lights, phone sizes, the wardrobe
 //   node tools/flow.mjs endless         the run without a finish: from one mountain to the next, a pause, the end of it, once more, and what is remembered
 //   node tools/flow.mjs avalanche       the run with one behind you: its sign, the look back, a pause, a crossing, how it ends either way, and what is remembered
+//   node tools/flow.mjs daily [up|gone]  the run of the day: title, briefing, who rides beside you, results, under what name; with a board (up), and with one that is down or never answers (gone)
 //   node tools/flow.mjs lessons [touch] a beginner who does what the boards of First Tracks say, and nothing else
 //   node tools/flow.mjs levels [id..]   a bot rides every level to the end, with the screen watched all the way
 //   node tools/flow.mjs gear            board or skis: from the title, in the middle of a run, and after coming back another day
 //   GEAR=ski node tools/flow.mjs ...     any of them on skis
 //   node tools/flow.mjs card            quality change, lost graphics card
 import { createRequire } from 'node:module';
+import { createHash } from 'node:crypto';
 import { serve } from './serve.mjs';
 import { AVALANCHE, LEVELS, ENDLESS } from '../js/levels.js';
 import { MOVES, describeGoal } from '../js/goals.js';
 const { chromium } = createRequire(import.meta.url)('playwright');
 
-const [part = 'ride', ...only] = process.argv.slice(2), server = await serve(), browser = await chromium.launch();
+const [part = 'ride', ...only] = process.argv.slice(2), server = await serve(0, (q, s) => board(q, s)), browser = await chromium.launch();
+// A board of the day that says what it is told to: 'ok', 'down' or 'never'. What a real one takes and refuses is in tests/board.test.mjs.
+const hall = { mode: 'ok', asked: 0, handed: [], rows: ['Maja', 'Frosty Otter', 'Tom', '', 'Ida'].map((name, i) => ({ id: `${i}`.repeat(16), rev: 1, gen: 1, name, look: '', gear: 'board', score: 60000 - i * 9000, time: 120, total: 60000 - i * 9000 })) };
+function board(q, s) {
+  const n = +/^\/day\/(\d+)/.exec(q.url)?.[1]; if (!n) return false; hall.asked++;
+  const tell = (code, m) => { s.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' }); s.end(JSON.stringify(m)); }, view = () => ({ v: 1, n, rev: hall.handed.length + 1, of: hall.rows.length, bins: Array(64).fill(0), rows: hall.rows });
+  if (hall.mode === 'never') return true; if (hall.mode === 'down') { tell(503, { why: 'off' }); return true; } if (/^\/day\/\d+\//.test(q.url)) { ghost(n).then((B) => { s.writeHead(200, { 'content-type': 'application/octet-stream' }); s.end(B); }); return true; } if (q.method === 'GET') { tell(200, view()); return true; }
+  const parts = []; q.on('data', (d) => parts.push(d)).on('end', () => {
+    const all = Buffer.concat(parts), m = JSON.parse(all.subarray(2, 2 + all.readUInt16LE(0))), id = createHash('sha256').update(n + m.key).digest('hex').slice(0, 16), total = m.score; hall.handed.push(m); // in this one the time does not matter
+    hall.rows = [...hall.rows.filter((o) => o.id !== id), { id, rev: hall.handed.length, gen: m.gen, name: m.name, look: m.look, gear: m.gear, score: m.score, time: m.time, total }].sort((a, b) => b.total - a.total); tell(200, { id, place: hall.rows.findIndex((o) => o.id === id) + 1, name: m.name, board: view() });
+  }); return true;
+}
+// Everybody on it has ridden like the autopilot, on the mountain that is up today.
+let tape; const ghost = (n) => (tape ||= (async () => {
+  const [{ dayLevel }, { build }, { taped }, { pack }] = await Promise.all(['../js/daily.js', './days.mjs', '../tests/madeup.mjs', '../js/standings.js'].map((f) => import(f))); return Buffer.from(await pack(taped(await build(dayLevel(n))).states));
+})());
+if (part === 'daily') await ghost((await import('../js/days.js')).dayOf(Date.now())); // it takes longer than the page would wait for an answer
 const page = await browser.newPage({ viewport: { width: 960, height: 540 }, deviceScaleFactor: 1 });
 const trouble = [], t0 = Date.now(); let failed = 0;
-page.on('console', (m) => { if (['error', 'warning'].includes(m.type()) && !/GPU stall|GL Driver Message|fonts\.g|ERR_|AudioContext/.test(m.text())) trouble.push(m.text().slice(0, 300)); });
+page.on('console', (m) => { if (['error', 'warning'].includes(m.type()) && !/GPU stall|GL Driver Message|fonts\.g|ERR_|AudioContext/.test(m.text()) && !(hall.mode === 'down' && /503/.test(m.text()))) trouble.push(m.text().slice(0, 300)); });
 page.on('pageerror', (e) => trouble.push('uncaught: ' + e.message));
 
 const G = (fn, arg) => page.evaluate(`(${fn})(window.__g, ${JSON.stringify(arg) ?? 'null'})`);
@@ -46,10 +64,10 @@ const picture = async () => (await until((g) => !(g.dip > 0)), G((g) => {
 const choose = async (level) => { await click(level.name); await until((g) => g.state === 'brief' && g.ready && !g.busy, 90000); must(await button('Drop in').isVisible(), 'no Drop in button'); };
 const dropIn = async () => { await click('Drop in'); await until((g) => g.state === 'run' && g.R.mode !== 'ready'); };
 
+const known = () => page.evaluate(async () => { const m = await import('/js/main.js'), k = await import('/js/gl.js'); window.__g = m.game; window.__gl = () => k.gl; window.__ev = []; m.game.bus.on('*', (n) => window.__ev.push(n)); m.game.fixedScale = 0.3; });
 await check('the page loads and shows the title', async () => {
-  await page.goto(`http://localhost:${server.address().port}/index.html?q=low&res=512${process.env.GEAR ? '&gear=' + process.env.GEAR : ''}`);
-  await page.evaluate(async () => { const m = await import('/js/main.js'), k = await import('/js/gl.js'); window.__g = m.game; window.__gl = () => k.gl; window.__ev = []; m.game.bus.on('*', (n) => window.__ev.push(n)); m.game.fixedScale = 0.3; });
-  await until((g) => g.state === 'title' && !g.busy, 90000); for (const l of LEVELS) must(await button(l.name).isVisible(), `${l.name} is not on the title`); return picture();
+  await page.goto(`http://localhost:${server.address().port}/index.html?q=low&res=512${part === 'daily' ? '&rooms' : ''}${process.env.GEAR ? '&gear=' + process.env.GEAR : ''}`);
+  await known(); await until((g) => g.state === 'title' && !g.busy, 90000); for (const l of LEVELS) must(await button(l.name).isVisible(), `${l.name} is not on the title`); return picture();
 });
 
 // Time without drawing: `steps` sixtieths of a second at once, painting one in 40 of them. `window.__hands(game, said)` lists the
@@ -110,6 +128,13 @@ if (part === 'ride') {
   await check('Free Ride: New mountain raises a different one', async () => { const was = await G((g) => [g.seed, g.mountain]); await click('New mountain'); await page.waitForFunction((s) => window.__g.seed !== s && window.__g.state === 'brief' && window.__g.ready && !window.__g.busy, was[0], { timeout: 90000 }); return picture(); });
   await check('the briefing on a phone, upright and on its side', () => sizes(['Drop in', 'All levels', 'New mountain']));
   await check('all levels on a phone, upright and on its side', async () => { await click('All levels'); await until((g) => g.state === 'title'); return sizes(LEVELS.map((l) => l.name)); });
+  await check('how far somebody has come fits on its board, however wide the page', async () => {
+    await G((g) => { for (const e of document.querySelectorAll('.trips .asks')) e.textContent = 'Farthest: 123.4\u00a0km'; }); const seen = [];
+    for (const [width, height] of [[820, 1080], [700, 860], [1280, 720], [960, 540], [390, 844], [360, 640], [844, 390], [667, 375]]) {
+      await page.setViewportSize({ width, height }); await page.waitForFunction(([a, b]) => window.__g.w === a && window.__g.h === b, [width, height]); await page.waitForTimeout(200);
+      const out = await page.evaluate(() => [...document.querySelectorAll('.trips .run')].map((b) => { const box = b.getBoundingClientRect(), words = document.createRange(); words.selectNodeContents(b.querySelector('.asks')); return words.getBoundingClientRect().right - box.right; })); must(out.length === 2 && out.every((o) => o < 0), `cut off at ${width}x${height}: ${out}`); seen.push(`${width}x${height}`);
+    } await page.setViewportSize({ width: 960, height: 540 }); return seen.join(', ');
+  });
   // Opened while the mountain is still going up, the wardrobe has to stay, and somebody has to stand in it once there is snow to stand on.
   await check('the wardrobe: opened while a level loads, something changed, tried and taken back, on every shape of page', async () => {
     const back = async (s) => { await page.waitForTimeout(400); await page.keyboard.press('Escape'); await page.waitForFunction((k) => window.__g.state === k, s); }, look = () => G((g) => ({ ...g.settings.look })), cell = (row, i) => page.locator(`[data-row="${row}"] .cell`).nth(i).click();
@@ -200,6 +225,42 @@ if (part === 'ride') {
     await until((g) => g.state === 'title' && !g.busy, 90000); must(/Farthest: \d/.test(await read()), 'forgotten'); await choose(ENDLESS); must(/Farthest/.test(await read()), 'the briefing does not know it'); const was = await hill(); must(was[2] === 'jumps', 'the kind of country is forgotten');
     await click('New mountain'); await page.waitForFunction((s) => window.__g.seed !== s, was[0]); await stands(); return `${was[1]}, then ${(await hill())[1]}`;
   });
+  }
+} else if (part === 'daily') {
+  const sign = page.locator('button[value="day"]:visible'), sheet = page.locator('.sheet.brief'), beside = page.locator('.beside:visible'), rows = page.locator('.today [role="radio"]:visible'), oneYellow = async () => { const n = await page.locator('.finger:visible').count(); must(n === 1, `${n} yellow boards`); };
+  const open = async () => { await page.waitForTimeout(720); await sign.click(); await until((g) => g.state === 'brief' && g.ready && !g.busy, 90000); must((await sheet.innerText()).includes('Run of the day'), 'the briefing is of something else'); };
+  // All the way down, with points and a time that somebody could have had: a run of a few seconds is not handed in.
+  const down = async (score) => { await G((g, n) => { g.R.score = n; g.R.time = 151; }, score); await finish(); }, again = async () => { await page.reload(); await known(); await until((g) => g.state === 'title' && !g.busy, 90000); };
+  await check('it stands on the title, once and in nobody\'s name, on every shape of page', async () => {
+    must((await sign.count()) === 1, `${await sign.count()} signs`); await oneYellow(); const said = await read(); must(/run of the day/i.test(said), 'nothing says so'); must(!/Maja|Otter/.test(said), 'the name of a stranger'); must(!hall.asked, 'it asked the board although nobody has ridden');
+    const seen = []; for (const [width, height] of [[820, 1080], [390, 844], [844, 390], [360, 640], [667, 375], [960, 540]]) { await page.setViewportSize({ width, height }); await page.waitForTimeout(500); const b = await sign.boundingBox(); must(b.x >= 0 && b.y >= 0 && b.x + b.width <= width + 1 && b.y + b.height <= height, `off the screen at ${width}x${height}`); await oneYellow(); seen.push(`${width}x${height}`); } return seen.join(', ');
+  });
+  if (only[0] !== 'gone') {
+  await check('its briefing: the best of today, and nothing to choose but who comes along', async () => {
+    await open(); await sheet.getByText('Maja').first().waitFor(); const said = await sheet.innerText(); for (const s of ['5 people so far', 'Somebody', 'half the time count double', 'A new mountain comes at']) must(said.includes(s), `it does not say "${s}"`); must(!/New mountain|Ride together|Reach|First light/.test(said), said); must((await rows.count()) === 5, `${await rows.count()} rows`); await oneYellow(); return picture();
+  });
+  await check('who rides beside you: somebody from the list, or nobody', async () => {
+    const on = () => page.locator('.today [aria-checked="true"]:visible').count(); await page.waitForTimeout(720); await rows.nth(2).click(); await beside.getByText('Tom').waitFor(); must((await on()) === 1, `${await on()} chosen`);
+    await button('Ride alone').click(); await beside.getByText('nobody').waitFor(); must((await on()) === 0, 'still chosen'); await button('Take somebody').click(); await beside.getByText('Tom').waitFor();
+  });
+  await check('on a phone, upright and on its side', async () => { const s = await sizes(['Drop in', 'All levels', 'Settings', 'Ride alone']); await page.setViewportSize({ width: 960, height: 540 }); return s; });
+  await check('down it goes, and the results say where that puts you', async () => {
+    await dropIn(); await until((g) => g.others.list.some((p) => p.id === 'ghost' && p.name === 'Tom')); await page.waitForTimeout(3000); await page.screenshot({ path: process.env.GHOST || '/dev/null', type: 'png' });
+    const gap = await G((g) => { const p = g.others.list.find((o) => o.id === 'ghost'); return Math.hypot(p.R.pos[0] - g.R.pos[0], p.R.pos[2] - g.R.pos[2]); }); must(gap < 60, `the ghost is ${gap | 0} m away after three seconds`); await down(41000); await page.locator('.plate:visible').getByText('4th of 6 today').waitFor(); const said = await read(); for (const s of ['Your first today', 'Under what name?', 'Tom', 'more and you pass Tom']) must(said.includes(s), `it does not say "${s}"`); await oneYellow(); must(!/New mountain/.test(said), 'another mountain on the run of the day'); return picture(); });
+  await check('the question for a name and what has been won leave the buttons on the page', async () => { 
+    // Measured as it stands: sizes() would scroll to them first, and then nothing is ever off the page.
+    const seen = []; for (const [w, h] of [[844, 390], [667, 375], [390, 844], [360, 640]]) { await page.setViewportSize({ width: w, height: h }); await page.waitForTimeout(700); for (const name of ['All levels', 'Wardrobe', 'No name']) { const b = await button(name).boundingBox(); must(b && b.y + b.height <= h - 8, `${name} ends ${b && Math.round(h - b.y - b.height)} px above the edge at ${w}x${h}`); } seen.push(`${w}x${h}`); }
+    await page.setViewportSize({ width: 960, height: 540 }); return seen.join(', ');
+  });
+  await check('Enter in the field puts the name up and does not start a run', async () => { const n = hall.handed.length; await page.locator('.naming input').fill('Pip'); await page.waitForTimeout(720); await page.keyboard.press('Enter'); await page.locator('.near-me').getByText('Pip').waitFor(); must((await G((g) => g.state)) === 'results', 'it rides'); must(hall.handed.length > n && hall.handed.at(-1).name === 'Pip', 'the board never heard'); must(!await page.locator('.naming').isVisible(), 'it still asks'); });
+  await check('once more, and a worse run changes nothing', async () => { await click('Again'); await until((g) => g.state === 'run'); must((await G((g) => g.R.score)) < 41000, 'the score was kept'); await down(1200); await page.getByText('Your best today is').waitFor(); must((await read()).includes('4th of 6 today'), 'another place'); must(!/Under what name/.test(await read()), 'it asks again'); });
+  await check('the title knows how it stands', async () => { await click('All levels'); await until((g) => g.state === 'title'); await sign.getByText('You are 4th of 6 today').waitFor(); await oneYellow(); return picture(); });
+  }
+  if (only[0] !== 'up') {
+  const late = page.locator('.placed [role="status"]:visible');
+  await check('a board that is down: the mountain is there all the same', async () => { hall.mode = 'down'; await again(); await open(); await sheet.getByText('No board right now').waitFor(); await dropIn(); await down(50000); await late.getByText(/No board right now|did not answer/).waitFor(); await oneYellow(); return picture(); });
+  await check('a board that never answers keeps nobody waiting', async () => { hall.mode = 'never'; await again(); must(/Your best today: \d/.test(await sign.innerText()), await sign.innerText()); await open(); must(/Looking who has been down it|No board right now/.test(await sheet.innerText()), await sheet.innerText()); await dropIn(); await down(20000); await late.getByText(/Looking where that puts you|No board right now|did not answer/).waitFor(); must(await button('Again').isVisible(), 'no way on'); return picture(); });
+  await check('and what was owed goes up once it is back', async () => { hall.mode = 'ok'; await again(); await sign.getByText('You are 3rd of 6 today').waitFor({ timeout: 20000 }); must(hall.handed.at(-1).score === 50000, `${hall.handed.at(-1).score}`); });
   }
 } else if (part === 'lessons') {
   await check('First Tracks, by somebody who only does what the boards say', async () => {

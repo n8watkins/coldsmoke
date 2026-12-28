@@ -18,6 +18,9 @@
 //   ?screen=loading|title|wardrobe|settings|moves|ride|pause|results|error   &scene=dawn|bluebird|aurora   &device=keyboard|gamepad|touch
 //   ride only: &state=...  (see STATES)   &live=1 plays a whole made-up run   &at=ms freezes the movement at that moment
 import { UI, mountainName } from '../js/hud.js';
+import { dayLevel } from '../js/daily.js';
+import { seedOf } from '../js/days.js';
+import { FROM } from '../js/days-table.js';
 import { Input } from '../js/input.js';
 import { PRIZES, prizeOf, readLook } from '../js/looks.js';
 import { TABS } from '../js/wardrobe.js';
@@ -93,7 +96,19 @@ function paint() {
 
 // ---- Made-up data -------------------------------------------------------------------------------
 // The runs without a finish: &level=endless or &level=avalanche, &far=12340 the farthest so far (0: never been there), &gap=14 how close the avalanche is.
-const asked = levelOf(q.get('level') || 'old-growth'), chase = !!asked.chase, leg = TRIPS.includes(asked) && { ...asked, ...legOf(seed, 0, { taste: chase ? 'chase' : 'mix', light: cond }), id: asked.id }, far = +(q.get('far') ?? 12340);
+// The run of the day: &level=day, on the title &day=. What the board says: &day= new (not ridden yet), done, lead, only, far (41st), out (312th of 640), first (nobody yet), wait, off, with &why=none|down|full|old|over|browser, at the bottom also name (still to go up) and hushed (taken off).
+// &alone: nobody beside you, &foxy: somebody from further down than the list goes. &flat: not the yellow one. And at the bottom &how= less (not their best), ask, refused, turned, nowhere (no place for them), long (more than eight minutes; with &day=new their first); &wild: names as people should not write them, and with day=lead one of them right below you, with more points than there is room for. The buttons under it change the made-up board.
+const DAY = q.get('day') || (q.get('level') === 'day' && 'done'), dayN = q.has('n') ? +q.get('n') : FROM, wide = q.has('wild') ? ['WWWWWWWWWWWW', '<b>Maja</b>', '\u202eajaM\u202d'] : [], mineOf = { done: [33400, 5], lead: [64100, 1], only: [33400, 1], far: [6120, 41], out: [1980, 312], wait: q.has('mine') && [33400, null], off: q.has('mine') && [33400, null] }[DAY];
+const FOLK = [['Maja', 61240, 141], ['Frosty Otter', 58900, 133], ['Tom', 47310, 160], ['', 35250, 172], ['Lucky Moose', 31080, 149], ['Jürgen', 28800, 188], ['Quick Hare', 24160, 158], ['', 19900, 201], ['Ida', 14420, 176], ['Pip', 9870, 214]].map(([name, total, time], i) => ({ id: `id${i}`, name: wide[i] ?? name, total: wide.length ? total * 31 : total, time, you: false }));
+const today = DAY && (() => {
+  const how = q.get('how'), mine = mineOf ? { score: Math.round(mineOf[0] * 151 / 170), time: DAY === 'lead' ? 139 : 151, total: mineOf[0], place: how === 'nowhere' ? null : mineOf[1] } : null, me = mine && { id: 'mine', name: q.get('me') ?? '', total: mine.total, time: mine.time, you: true };
+  let rows = DAY === 'only' ? [] : FOLK.map((r) => ({ ...r })), places = rows.map((_, i) => i + 1), of = { done: 39, lead: 39, only: 1, far: 213, out: 640 }[DAY] || 38; if (/first|wait|off/.test(DAY)) { rows = []; of = 0; }
+  if (DAY === 'far') { rows = [...rows.slice(0, 4), ...[6900, 6640, 6310].map((total, i) => ({ id: `u${i}`, name: ['Ann', '', 'Sunny Fox'][i], total, time: 180 + i * 9, you: false })), me, ...[5980, 5410].map((total, i) => ({ id: `d${i}`, name: '', total, time: 200 + i, you: false }))]; places = [1, 2, 3, 4, 38, 39, 40, 41, 42, 43]; } else if (mine?.place && mine.place < 11) { rows.splice(mine.place - 1, 0, me); rows = rows.slice(0, 10); places = rows.map((_, i) => i + 1); }
+  rows = rows.map((r, i) => ({ ...r, place: places[i] })); const at = mine?.place, above = rows.find((r) => r.place === at - 1) || null, below = rows.find((r) => r.place === at + 1) || null;
+  const beside = q.has('alone') ? null : q.has('foxy') ? { id: 'foxy', place: 13, name: wide[0] ?? 'Foxy' } : above ? above : mine ? { id: 'me' } : rows[9] || null, run = how === 'long' ? { score: 98000, time: 505, total: 23287, percent: -76, fresh: false, was: mine?.total || 0, long: true } : how === 'less' ? { score: 25600, time: 173, total: 27010, percent: -8, fresh: false, was: 33400 } : { score: mine?.score || 24500, time: 151, total: mine?.total || 33400, percent: +(q.get('percent') ?? 12), fresh: true, was: +(q.get('was') || 0) };
+  return { n: dayN, seen: q.has('flat'), mine, board: { state: { off: 'off', wait: 'wait' }[DAY] || 'ok', why: q.get('why') || '', of, rows }, beside, yesterday: { n: dayN - 1, name: 'Sunny Fox', total: 48900 }, run, above, below, ask: /ask|refused/.test(how) || q.has('ask') ? 'Frosty Otter' : null, refused: how === 'refused', turned: how === 'turned' || q.has('turned') };
+})(), todayCard = DAY && { ...dayLevel(dayN), mountain: q.get('name') || mountainName(seedOf(dayN)), goals: [], medal: null, best: 0 };
+const asked = q.get('level') === 'day' ? todayCard : levelOf(q.get('level') || 'old-growth'), chase = !!asked.chase, leg = TRIPS.includes(asked) && { ...asked, ...legOf(seed, 0, { taste: chase ? 'chase' : 'mix', light: cond }), id: asked.id }, far = +(q.get('far') ?? 12340);
 const level = leg || asked, plan = planCourse(level.seed || seed, level), bus = new Bus(), log = [];
 if (q.has('device')) { // pretend: what the media query and the last event would have said
   const d = q.get('device');
@@ -103,7 +118,7 @@ if (q.has('fresh')) try { localStorage.removeItem('coldsmoke.learned'); } catch 
 else if (!(q.get('state') || '').startsWith('coach')) try { localStorage.setItem('coldsmoke.learned', '{"steer":1,"jump":1,"spin":1,"grab":1,"boost":1}'); } catch { /* fine */ }
 const input = new Input(root), ui = new UI(root, bus, input); // What has been won: &won=5 the first five prizes, the last one of them new
 const wonNow = PRIZES.slice(0, +(q.get('won') ?? 6)), earn = { has: (k) => !k || wonNow.some((p) => p.key === k), open: (row, id) => earn.has(prizeOf(row, id)), at: (p) => (earn.has(p.key) ? p.of : Math.round(p.of * 0.4 * 10) / 10), fresh: q.has('old') ? [] : wonNow.slice(-1).map((p) => p.key) };
-ui.wardrobe(earn); ui.settings.look = readLook(q.get('look') ?? 0); ui.setSettings(q.has('gear') ? { gear: q.get('gear') } : {});
+ui.wardrobe(earn); ui.settings.look = readLook(q.get('look') ?? 0); ui.setSettings(q.has('gear') ? { gear: q.get('gear') } : {}); ui.lobby.offer(q.has('mates')); // &mates: there are rooms where this page comes from
 const R = {
   mode: 'ground', t: 1, time: 62, speed: 24.4, d: 1420, u: 0, altitude: 2310, height: 0, edge: 0, boost: 0.62, boosting: false, score: +(q.get('score') || 84250), zone: 'Glades',
   combo: { points: 0, mult: 1, timer: 0, names: [] }, crash: { t: 0 }, air: { t: 0, eta: 0, spin: 0, flip: 0, big: false, grab: null },
@@ -125,8 +140,8 @@ const trips = Object.fromEntries(TRIPS.map((l) => [l.id, { ...l, goals: [], meda
 for (let i = cards.length; i < +(q.get('many') || 0); i++) cards.splice(-1, 0, { ...cards[2 + i % 4], id: `extra${i}`, name: ['Pipe Dream', 'Park Avenue', 'Lost Property'][i % 3] });
 cards.forEach((c, i) => { c.n = i + 1; });
 const conditions = [{ id: 'dawn', name: 'First light' }, { id: 'bluebird', name: 'Bluebird' }, { id: 'aurora', name: 'Northern lights' }];
-const title = { levels: cards, level: (cards.find((c) => c.medal !== 'gold') || cards.at(-1)).id, settings: { quality: 'auto', music: 0.6, effects: 0.85, muted: false }, ...trips };
-const brief = (id = level.id, more = {}) => { const card = trips[id] || cards.find((c) => c.id === id); return { level: card, goals: card.goals, plan: null, conditions, condition: card.light || cond, mountain: q.get('name') || mountainName(levelOf(id).seed || seed), seed: levelOf(id).seed || seed, best: card.best, ...more }; };
+const title = { levels: cards, level: (cards.find((c) => c.medal !== 'gold') || cards.at(-1)).id, settings: { quality: 'auto', music: 0.6, effects: 0.85, muted: false }, ...trips, ...(DAY && { today: { level: todayCard, day: today, up: !q.has('flat') && !today.mine } }) };
+const brief = (id = level.id, more = {}) => { const card = trips[id] || (id === 'day' && todayCard) || cards.find((c) => c.id === id); if (id === 'day') more = { day: today, mountain: todayCard.mountain, seed: todayCard.seed, ...more }; return { level: card, goals: card.goals, plan: null, conditions, condition: card.light || cond, mountain: q.get('name') || mountainName(levelOf(id).seed || seed), seed: levelOf(id).seed || seed, best: card.best, ...more }; };
 const marks = (off = 4) => { const parts = [['Height', 25, 21], ['Difficulty', 25, 19], ['Variety', 20, 16], ['Landings', 15, 12], ['Flow', 15, 13]].map(([name, of, got]) => ({ name, of, got })); return { parts, off, total: parts.reduce((s, p) => s + p.got, 0) - off }; };
 const results = {
   ...(level.judged && { marks: marks(), over: plan.superpipe ? 12.7 : 0 }),
@@ -136,7 +151,7 @@ const results = {
 };
 // How the goals went: &got= one of new, before, open, lost for each, such as new,before,open. The next level is the one after.
 const outcome = (got = (q.get('got') || 'new,before,open').split(',')) => { const i = LEVELS.findIndex((l) => l.id === level.id), up = q.has('last') ? null : LEVELS.slice(0, -1)[i + 1];
-  const goals = tasks.map((g, k) => ({ ...g, done: /new|before/.test(got[k]), fresh: got[k] === 'new', lost: got[k] === 'lost' })); if (leg) return { goals: [], level: card, far, farther: q.has('new') || !far, air: { bigAir: q.has('left') ? results.bigAir : 0 } };
+  const goals = tasks.map((g, k) => ({ ...g, done: /new|before/.test(got[k]), fresh: got[k] === 'new', lost: got[k] === 'lost' })); if (level.id === 'day') return { goals: [], level: card, day: today }; if (leg) return { goals: [], level: card, far, farther: q.has('new') || !far, air: { bigAir: q.has('left') ? results.bigAir : 0 } };
   return { goals, medal: medalFor(goals.filter((g) => g.done).length), level: cards[i], next: up ? { id: up.id, name: up.name } : null }; };
 const snapshot = () => { const c = document.createElement('canvas'); c.width = 640; c.height = 360; c.getContext('2d').drawImage(scene, scene.width * 0.2, scene.height * 0.2, scene.width * 0.6, scene.width * 0.6 * 9 / 16, 0, 0, 640, 360); return c; };
 
@@ -151,7 +166,7 @@ const run = (s) => { for (let t = 0; t < s; t += 1 / 60) ui.update(R, 1 / 60); }
 const settle = () => { for (const a of document.getAnimations()) try { a.finish(); } catch { a.cancel(); } };
 const trick = (i, extra) => { const [name, detail, points] = TRICKS[i]; R.combo.points += points; R.combo.mult++; R.combo.timer = 1; R.combo.names.push(name); bus.emit('combo', R.combo); bus.emit('trick', { name, detail, points, air: 1.4, ...extra }); };
 // How far along the goals are in the middle of the ride.
-const card = trips[level.id] || cards.find((c) => c.id === level.id), tasks = card.goals.map((g) => ({ ...g, at: g.unit === 's' ? 22 : Math.floor(g.of * 0.44 / (g.unit === 'km/h' ? 5 : 1)) * (g.unit === 'km/h' ? 5 : 1), fresh: false, lost: false }));
+const card = trips[level.id] || (level.id === 'day' && todayCard) || cards.find((c) => c.id === level.id), tasks = card.goals.map((g) => ({ ...g, at: g.unit === 's' ? 22 : Math.floor(g.of * 0.44 / (g.unit === 'km/h' ? 5 : 1)) * (g.unit === 'km/h' ? 5 : 1), fresh: false, lost: false }));
 const drop = (goals = tasks) => ui.ride(plan, { level: card, goals, trip: leg && { far: +(q.get('way') || 5230), n: 3 } });
 // The avalanche is there as soon as the run has one.
 if (chase) { R.slide = { ...noSlide(), on: 1, gap: +(q.get('gap') || 62), d: 0 }; R.slide.d = R.d - R.slide.gap; }
@@ -217,9 +232,9 @@ function play() {
 // Pretends to raise the mountain, as slowly as &slow= says, and drops in if that was asked for meanwhile.
 let turn = 0, eager = false;
 async function raise(id, s = levelOf(id).seed || seed) {
-  const mine = ++turn, card = brief(id, { seed: s, mountain: mountainName(s) }); eager = false; ui.brief(card);
+  const mine = ++turn, card = brief(id, id === 'day' ? {} : { seed: s, mountain: mountainName(s) }); eager = false; ui.brief(card);
   for (let p = 0; p < 1; p += 0.04) { await new Promise((r) => setTimeout(r, 80 * +(q.get('slow') || 1))); if (mine !== turn) return; ui.loading(p, ['Raising the mountains', 'Letting it snow', 'Planting the forest', 'Finding the sun', 'Hanging the lifts'][p * 5 | 0]); }
-  turn = 0; ui.brief({ ...card, plan: planCourse(s, levelOf(id)) }); if (eager) play();
+  turn = 0; ui.brief({ ...card, plan: id === 'day' ? planCourse(todayCard.seed, todayCard) : planCourse(s, levelOf(id)) }); if (eager) play();
 }
 ui.onAction((action, value) => {
   log.push([action, value]); console.info('action', action, value ?? '');
@@ -229,6 +244,8 @@ ui.onAction((action, value) => {
   if (action === 'songs') ui.dial.stock(value.length);
   if (action === 'next') raise(outcome().next.id);
   if (action === 'level' || action === 'reroll') raise(value || 'free', action === 'reroll' ? 1 + Math.floor(Math.random() * 9999) : undefined);
+  if (action === 'beside') { today.beside = value === 'me' ? { id: 'me' } : today.board.rows.find((r) => r.id === value) || null; ui.news(today); }
+  if (action === 'rename') { today.ask = today.board.rows.find((r) => r.you)?.name || 'Frosty Otter'; ui.news(today); } if (action === 'sign') { today.board.rows.find((r) => r.you).name = value; today.ask = null; ui.news(today); }
   if (action === 'wardrobe') ui.fitting({ look: ui.settings.look }); if (action === 'look') ui.setSettings({ look: value }); if (action === 'dressed') ui.title(title);
   if (action === 'quit') { turn = 0; ui.title(title); }
 });
@@ -253,7 +270,7 @@ try {
     if (screen === 'moves') { ui._moves(q.get('id')); ui.book.stop(); ui.book.play(+(q.get('t') || ui.book.act.best)); } // stands still at &t= seconds, or runs with &live
     if (screen === 'moves' && q.has('live')) ui.book.open(q.get('id'));
     if (screen === 'pause') { ui.title(title); drop(); ui.pause(true); }
-    if (screen === 'results') { ui.title(title); if (leg) ui.mountain = mountainName(seed); ui.results(results, { best: +(q.get('best') || 41200), isNew: q.has('new'), photo: q.has('nophoto') ? null : snapshot(), won: PRIZES.slice(0, +(q.get('prizes') || 0)), ...outcome() }); }
+    if (screen === 'results') { ui.title(title); if (leg) ui.mountain = mountainName(seed); ui.results(level.id === 'day' ? { ...results, score: today.run.score, time: today.run.time } : results, { best: +(q.get('best') || 41200), isNew: q.has('new'), photo: q.has('nophoto') ? null : snapshot(), won: PRIZES.slice(0, +(q.get('prizes') || 0)), ...outcome() }); }
     if (screen === 'error') {
       if (q.has('long')) ui.error('This device could not run the game with these graphics. Reload to try again with lighter ones.', 'Shader "forest" failed\nVS ' + "ERROR: 0:214: 'instanceMatrixOfTheSecondBranchLevel' : undeclared identifier\n".repeat(20));
       else ui.error('This game needs WebGL 2, and this browser did not offer it. A current Chrome, Edge, Firefox or Safari will do, with hardware acceleration on.');

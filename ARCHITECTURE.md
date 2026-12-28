@@ -30,6 +30,8 @@ no per-frame garbage in hot loops, no `texture()` with implicit derivatives insi
 | `finals.js` | The line of jumps of a slopestyle final, each built from the speed its run-in gives |
 | `judges.js` | Marks out of 100, worked out from the events of the ride |
 | `chain.js` `endless.js` `slices.js` | The run that never ends: which mountains, and the cloud between them; how the game rides it; long work in short pieces |
+| `days.js` `days-table.js` `daily.js` | The run of the day: which day it is and what a run is worth on it; the fair ones, written by `tools/days.mjs`; the mountain a day has |
+| `ghost.js` | The tape of a run on it, and somebody else's played back beside you |
 | `avalanche.js` `wall.js` `crown.js` | The avalanche: where it is and how fast it goes; the cloud, the blocks at its foot and what lies about afterwards; the crack and the slabs where it breaks loose |
 | `region.js` | 16 km of mountains around the run (GPU, read back) |
 | `world.js` | Kicker surfaces, rail lines, tree and rock placement, collision queries |
@@ -44,7 +46,8 @@ no per-frame garbage in hot loops, no `texture()` with implicit derivatives insi
 | `others.js` `company.js` | Everybody else on the hill: drawing them, whoever steers them; and the ones the computer steers |
 | `together.js` `net.js` `wire.js` `lobby.js` | Riding with friends: what the game makes of a room; the line to it; what goes over the line and how it is played back; the boards |
 | `voice.js` `speech.js` `mic.js` `talk.js` | Voice chat: who is heard, and what the microphone does; sound into bytes and back, when to send and when to play; the microphone on its own thread; switches and signs |
-| `../worker/` | The server the rooms live on. The game rides without it |
+| `standings.js` `daybook.js` `today.js` | The board of the run of the day: what goes to its board and what is believed; the page's side of it: own best, board, and whose ghost comes along; the boards one reads |
+| `../worker/` | The server that the rooms and the board of the day live on. The game rides without it |
 | `forest.js` `props.js` `signs.js` `particles.js` `trails.js` | Trees, man-made things, gates and signs, spray, tracks in the snow |
 | `pipework.js` `dress.js` | What the superpipe looks like; flags, nets, tents, crowd, height poles and the judges' stand of a competition |
 | `snows.js` `chunks.js` `sluff.js` | Which snow lies where and what flies in it; its solid pieces; the slide that runs beside you in a couloir |
@@ -356,6 +359,40 @@ colour and never by its size. Once it has them all signs go (`buried()`).
 **To look at it and hear it:** `dev/wall.html?views=front:20,ride:12,side:20,took:0.2,gone:60,wakes:2` is the cloud from every side, and `&gpu` says what it costs. `dev/play.html?level=avalanche&film=event:slab0.5,=2,buried0.3,dugout1` is the real ride; `&gap=25` holds it that far behind them, `&back` looks round (see `dev/film.js`).
 `dev/hud.html?screen=brief|ride|pause|results&level=avalanche&gap=14&state=slab|outran|buried` has the signs without a mountain, and `dev/audio.html` a slider for the metres.
 
+## The run of the day (`days.js`, `daily.js`, `ghost.js`, `daybook.js`)
+
+One mountain a day, the same one for everybody, and it is ridden against whoever has been down it. A day begins at 07:00 UTC and is a number: the days since 1970 (`dayOf()`). Everything else follows from that number, so the mountain comes without a server: `dayLevel(n)` makes a level of
+it (`id: 'day'`, `day: n`) that is not in `levels.js`. `level.day` is what everybody asks who has to do with it. `game.today()` keeps one object a day, because the game tells by the object whether the right mountain stands.
+
+**Which mountain.** `KINDS` in `daily.js` are fourteen kinds, each a pair or a trio of countries from `LEGS` in `chain.js`. They come in rounds of fourteen, each kind once a round, shuffled, and never a country or a light two days running. The seed is the day plus 100000 for every try, so it says itself which day it belongs to.
+Try 0 is taken unless `days-table.js` says otherwise: four digits a day, the try and the par. The par is the time that the plan says somebody takes who lets it run (`timeOf()`), and a run is worth its points times par over time (`totalOf()`): the same tricks in half the time count double.
+
+**The table.** `node tools/days.mjs` builds every day and sends ten bots down, from careful to wild. A mountain on which four of them fall within the same 15 m, or which one of them does not get down at all, is unfair, and the next try is taken; so is one whose name was there within 60 days. `--days=2192` makes it longer, for as long as `--minutes` allows, and
+the next call goes on from there. It keeps what is there: a day that has been is never changed. `tests/daily.test.mjs` says so from 180 days before the end, and fails 14 days before it. After the last day there is try 0 and a par of 120 s, so nothing breaks.
+
+**The generator must not change under a day that is being ridden.** Whoever changes the shape of mountains (`course.js`, `thicket.js`, `region.js`, `world.js`, `physics.js`) changes the one of today for whoever loads the game after the release, and the ghosts on the board ride through trees. `tests/daily.golden.json` has the print of fourteen days, one of each kind,
+and the test that fails then says what to do: make the table again (`--from=<today>`) and the prints (`GOLDEN=write`), and release just after 07:00 UTC, when a new day has begun. Raising `GEN` in `days.js` does not make up for a release in the middle of a day: it turns away what pages of the old
+version hand in and hides the old ghosts, but the old results stay on the board until the turn, and every browser goes on measuring itself against its best from the old mountain.
+
+**The ghost (`ghost.js`)** is a run played back beside you: the best on the board, somebody chosen there, or your own. It writes the states of `wire.js`, four a second (`take()` in every frame of a ride, `end()` on the line), and `Track` plays them back, as it does with friends in a room. `others.js` draws it.
+
+- It goes by the clock of the ride, so both leave the gate at 0, and it stands still when the game does. When yours has stopped at the line it runs on by itself, and after its own end it slides on for a second while it fades.
+- At the gate, where every run begins on the same spot, it stands 1.9 m to your right, which is undone between 12 and 60 m down. Wherever you two come within 2.4 m of each other it fades nearly all the way. It cannot be bumped into, throws no snow and has no part in the picture of the results.
+- There is none in a room, on another level, or where the day has no board.
+
+**What the game does with it.** The title gets `today: { level, day, up }`, the briefing and the results get `day`, all three from `Daybook` (`state()`, `result()`), which also says which day it is and who comes along. `up` says whether the day is the one to go for on the title: after a link with `?day`, and once a day for whoever has a medal and has neither
+looked at it nor ridden it. When something about the board changes, the game tells the screen with `ui.news(day)`, so that nobody has to build a screen anew while somebody is typing a name on it.
+
+- The day turns while somebody has the title or its briefing in front of them, or comes back to the tab: they get the new one and a note (`dawn()`). Whoever is riding, has stopped or reads their results is left alone, and their run counts for the day on which it left the gate. `depart()` sends nobody off on yesterday's mountain.
+- A run of the day goes to `Daybook.finish()` (`tally()`) and never into 'levels' or 'bests'. What the autopilot rides is worth nothing.
+- A room gets a level instead (`Together.hillOf()`).
+
+**The boards of the day** are in `today.js`. It is handed the `day` object of the day book and asks nobody anything. The sentences are plain functions at the top, so `tests/today.test.mjs` can read every one of them in every state. The leaf of the calendar has the same date everywhere (UTC); when the next one comes is told in local time.
+`hud.js` hangs the boards: on the title a sign in a fixed place, yellow only with `today.up`, and then no level is yellow; on the briefing the best of the day instead of goals; on the results the neighbours instead of goals. `ui.news(day)` changes only these boards: nothing is thrown, no focus moves, a row keeps its button for as long as its rider is
+on the board, and if the yellow button moves, clicks are ignored for 0.4 s. Names come from other people and are only ever written as text, through `cleanName`. `dev/hud.html?screen=brief&level=day` shows every state; `tools/flow.mjs daily` rides it on the real page against a small board of its own.
+
+**To try it:** `?day` in the address puts it on the title. `tests/madeup.mjs` has a `Daybook` with people on the board and a ghost from a run of the autopilot, and `game({ at })` in `tests/daily.test.mjs` a clock that can be set.
+
 ## Forward pass contract (anything drawn into the scene)
 
 Vertex shaders include `FRAME_GLSL` (gl.js) for `uViewProj`, `uCam`, `uSunDir`, `uShadowMat[3]`... and pass world position and normal.
@@ -589,11 +626,11 @@ What to know about it:
 - **Bears** are played by every browser for itself too, from the same riders. A bear minds whoever is nearest, and once it is after somebody it stays with them
   (`Bears.whose`). So all see it run after the same person, but only that one can be caught, shoved or paid for it. The others hear a growl over there.
 - **The room believes what it is told.** It does not know the mountain, so whoever changes their game can claim any score. That is all right among friends with a
-  link, and why there is no list of the best of all people. Own medals and best scores are kept by each browser, as alone.
+  link. The one list of the best of all people is the board of the day (below), which looks harder and still cannot know. Own medals and best scores are kept by each browser, as alone.
 - Nobody is asked for a name of their own: one is lent, and what is typed is up to 12 characters of plain text. Nobody can write to anybody. Addresses are never kept: the account of the day counts them for ten minutes under
   a number made with a salt of that day.
 
-What it costs. A visit is only files and free: `run_worker_first` in `wrangler.jsonc` sends the server nothing but `/room/*`. One person riding sends 10 states a
+What it costs. A visit is only files and free: `run_worker_first` in `wrangler.jsonc` sends the server nothing but `/room/*` and `/day/*`, and the title asks for neither before somebody has ridden today's run. One person riding sends 10 states a
 second (2 standing still, none paused), and Cloudflare counts 20 of those as one request; what goes out is free. Four people who ride for an hour without a break are
 144,000 messages, 7,200 requests. The room was measured here at about 0.5 ms of work a message: 72 s, 9 GB-s an hour, if Cloudflare only counts that. If it counts the room as awake
 all the time, because there is never a quiet moment, it is 450. The free plan has 100,000 requests and 13,000 GB-s a day, so 13 hours of four people by requests; paid, an hour is
@@ -601,7 +638,7 @@ less than a cent. Fifty people who ride close together all the time send 1,800,0
 Who talks sends ten more a second for as long as they talk, so an hour of somebody who never stops costs as much as an hour of somebody who never stops riding. With eight of the 64 talking all the time the room took 19 %.
 `limits.js` stops at 1,000,000 messages a day (50,000 requests: about 7 hours of four people, or 33 minutes of fifty; a variable `MESSAGES` in `wrangler.jsonc` sets another number), 400 new rooms a day, 8 for one address in ten minutes. The free plan also ends at 100,000 rows written
 a day, for everything the owner has there: a room writes a row for every change of who is there, ready or down, up to 60 at once and then ten a minute (`ink`), one to three more a minute while somebody is in,
-and all rooms together stop at 60,000. The counts are stored, not held in memory: an object that hears nothing for ten seconds forgets.
+and all rooms together stop at 60,000. The boards of two days, which are open within one of Cloudflare's, stop at 16,000 each. The counts are stored, not held in memory: an object that hears nothing for ten seconds forgets.
 What there is no limit to for one address alone is messages, because a whole school class may sit behind one: whoever opens as many lines as they are let and sends on every one as fast as they are let
 has used up the day for everybody in a few minutes (284,000 messages a minute on 150 lines, measured here). Then nobody rides together until midnight UTC, and riding alone goes on. It costs hardly anything more: `close()` does not end a line whose other end does not
 answer, but after 1,000 more messages (`DEAF`) the room ends itself with `ctx.abort()`, which does. Everybody else in it is back in their place a second later.
@@ -610,6 +647,40 @@ A room closes ten minutes after the last one has left and after four hours at th
 To try it: `npx wrangler dev`, then http://localhost:8787 in two windows, or `node tools/together.mjs run`. With a crowd: `node tools/crowd.mjs 40 600 8787 open` fills an open mountain with simulated riders for ten minutes and prints a link to it.
 To put it on the web: push to `main`. Cloudflare runs `node --test` and, if all of it passes, `npx wrangler deploy`. The same command does it by hand.
 Its Node may be newer than yours. What passes here and fails there can be tried with `npx -y node@24 --test`.
+
+### The board of the day (`standings.js`, `daybook.js`, `worker/board.js`)
+
+One list a day of the best runs on the same mountain, and the ghost of each. `days.js` says which day it is (it turns at 07:00 UTC) and what a run is worth.
+
+- `standings.js` is for both ends, like `wire.js`: a run on its way (`letter()`, `opened()`, `cleanRun()`), the ghost (`pack()`, `unpack()`), whether it can belong to that run (`doubts()`), names (`boardName()`), and where somebody is (`placeIn()`).
+  A ghost is states of `wire.js`, four a second by the clock of the run and one at the line, as columns of differences and then deflated: 12 KB for two minutes, 50 KB for eight. `Track` plays it back as it is.
+- `daybook.js` is the page's side, without page and game. `finish()` says at once what the run was worth; everything with the server goes on behind it, and `changed()` is called when `state()` or `result()` has something new. It keeps `days` and `day-tape` in the store.
+  A run that could not be handed in is owed until half an hour after the turn. The board carries `rev`, which only goes up, and the page keeps the higher one: what a browser has kept for a minute must not take a new place away again. It goes by the server's clock once its own is more than five minutes out.
+- `worker/boards.js` is the way in, `worker/board.js` the object, one for each day, `worker/board-logic.js` who gets which place. `tools/board.mjs` is for the owner: `list`, `hush` (a name goes, the run stays, and that browser has no name any more that day), `off` (the run goes, and that browser does not come back that day; a new one or a private window can), and `try`, which measures a server on this machine.
+  `hush` and `off` take several numbers at once, and with `all` everything on the board from the same households. After `off ... all` nobody from there gets on the board that day, which may also hit strangers behind the same address, and one household in 4096 by chance.
+
+| | |
+| --- | --- |
+| `GET /day/<n>` | `{v, n, rev, of, bins, rows}`: the best 100 with `{id, rev, gen, name, look, gear, score, time, total}`, how many have come down, and how many in which step of points. Kept for a minute by browser and data centre |
+| `GET /day/<n>/<id>/<rev>` | The ghost of that run. `rev` is another one with every better run, so it can be kept for a day |
+| `POST /day/<n>` | `{v, gen, key, name, look, gear, score, time, was}` and the ghost. Back come `{id, place, name, board}`, with `quiet: true` for somebody whose name the owner has taken off (no other one is taken either), or `{why}`: 400 `run`, 403 `from`, 404 `day`, 409 `send` (this one gets a place, so send the ghost too), 410 `over`, 413 `size`, 422 `ghost`, 426 `old`, 429 `slow` (too many at once) or `full` (this household has used its share of the day), 503 `full` or `off` |
+| `POST /day/<n>/hush`, `/off` | `{id, all}` with the owner's key, `id` one number or a list; back comes `{done}`, how many it was. Not there as long as none is set: `npx wrangler secret put OWNER_KEY`, once |
+
+- **A place belongs to a key** that the browser makes up and nobody else ever sees. The number on the board is made of it and the day, so nobody can take over a place, and nobody can tell that two days' runs are the same person's. A worse run changes nothing. Another browser is another person.
+- **It stops what cannot be, not who cheats.** A number typed in, another run's ghost, a squeezed clock, a start half way down: refused. A ghost with every bank four times as large gets through, and so does a bot. Riding it again on the server would take half a second of work and still not tell a bot from a person. So somebody has to look at the list now and then.
+  Whoever changes how one is put back on one's feet, or how fast one can get, changes what is honest: `tests/standings.test.mjs` rides down three mountains, well and badly, and must not doubt anybody.
+- **Names** are the only thing here that strangers write and strangers read: twelve letters, no emoji, at most four digits, no web addresses, and a short list of words that are kept out also with look-alike letters, digits, dots or spaces in them. No list catches everything: whatever else there is has to be taken off by hand, and that needs `OWNER_KEY`, so set it before the page goes live.
+- **Addresses** are not kept. One of 4096 numbers, made with a salt of that day, stands for each household: an address of the old kind, or a /56 of the new one (`houseOf()`; the rooms count a /64). None can have more than twelve places (`PER`), and none can use more than the fortieth part (`SHARE`) of the rows that are left,
+  390 on a fresh day. That is counted in the board itself (`ink`), so sleep does not wipe it out, and whoever is only counted among those who have come down pays one as well. 120 runs in ten minutes are counted in memory only and forgotten after ten quiet seconds: that is a brake and no limit.
+- A board writes two rows for a run that gets a place, and one in ten seconds at most for the tally of all the others; looking writes nothing. A day of 300 people who all improve three times is about 900 rows, one of 30,000 people about 9,000. At 16,000 (`WRITES`) it takes no more runs and can still be read. It throws itself away two days after its day.
+  It is one value in the storage, which must stay under 2 MB, and does by far: 26 KB on a full day, 310 KB if the owner had hushed and taken off every single one who ever got a place (`tests/board.test.mjs` does it).
+- **The worst that somebody can do.** From one household: 390 rows a day, 12 places and as many as 390 made-up people in the count. From many: it takes more than two hundred households together to use up the 16,000 rows of a day (somebody who has rented servers can have as many, and one person with a /48 of IPv6, which a tunnel broker gives away, has 256), and then the board takes no more runs until the turn; it can still be read, the rooms do not notice (60,000 and twice 16,000 stay below the plan's 100,000), and nobody's own best is lost.
+  Requests are another matter: each run handed in is one to the worker and one to the object, turned away or not, and whoever sends 100,000 of anything in a day, from one address or many, has used up the free plan for board and rooms. Nothing in here can stop that, only a rule for how often one address may ask, in Cloudflare's own settings.
+- Measured here under workerd, everything the process does for one request: a run handed in 2.1 ms, one without a place 0.55, the board 0.4 (13 KB, 2.7 packed), a ghost 0.5. Right after the server has started the first runs take 12 to 24.
+- It shares with the rooms only Cloudflare's own allowance, 100,000 requests a day on the free plan. When that is gone, or the server is, or `BOARD_OFF` is set (see `wrangler.jsonc`), the mountain, the own best and the own ghost are all still there.
+
+**A new class of object** needs its own entry at the end of `migrations` in `wrangler.jsonc`, with a new tag. Cloudflare applies what comes after the last tag it knows, together with the new code or not at all. `wrangler deploy --dry-run` does not notice when it is missing; `tests/deploy.test.mjs` does.
+Once such a version is live there is no way back to one from before it, only forward: a commit that takes the code out and leaves class, binding and migration where they are. A branch that adds one cannot be uploaded as a preview (`wrangler versions upload`), only deployed.
 
 ## Skis (`skis.js`, `skipose.js`, `gear.js`)
 
@@ -703,6 +774,7 @@ The rest drive headless Chromium (Playwright). Its graphics are done in software
 - `node tools/flow.mjs ride|menus|endless|avalanche|gear|lessons|levels|card` uses the real page like a person: chooses a level, drops in, steers, jumps, pauses, finishes, changes everything there is to change; goes from mountain to mountain on the run that never ends, and with an avalanche behind it until that has them; rides First Tracks as a beginner who only does what the boards say; rides every level to its end.
 - `node tools/together.mjs run|end|lost|doors|open|voice|crowd [port]` needs `npx wrangler dev` running: two browsers in one room over a line that is slow and stalls, and how far what each sees of the other is from what happened; `voice` has them talk to each other through a made-up microphone and listens to what comes out; `crowd` is one browser among forty simulated riders.
 - `node tools/crowd.mjs [people] [seconds] [port] [together|spread|open]`: so many riders without browsers. How long a state is on the way by distance, and what the server has to work for it. `VOICES=8` has eight of them talk all the time.
+- `node tools/board.mjs list|hush|off|try`: the board of the day from outside. `BOARD=http://localhost:8787 node tools/board.mjs try` hands in some hundred rides to `npx wrangler dev` and says what the server had to work for them.
 - `node tools/shot.mjs 'dev/x.html?a=1' out.png 1280 720` serves the folder, opens the page, waits for `window.__ready`, prints console errors and
   `window.__log`, and saves a screenshot.
 - `dev/play.html?film=...` rides the real game with the autopilot at a fixed 60 Hz and paints only the moments asked for: course distances

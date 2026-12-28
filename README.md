@@ -35,6 +35,11 @@ then on a wall of snow runs after you, about as fast as you ride and a little cl
 back at it. Tricks fill your boost, the boost gets you away, and a fall costs you 20 to 50 metres. Sooner or later it has you. How far you got by then is
 remembered too.
 
+**The run of the day** hangs at the top of the list: one new mountain every day at 07:00 UTC, the same for everybody. Ride it as often as you like, your
+best run counts. The same tricks in half the time count double. A see-through rider beside you is the run just above yours on the board, just as it was
+ridden, so there is always somebody to catch. Put a name to your run, or none. Without a line to the board the mountain is there all the same, and you
+ride against yourself.
+
 Spin, flip, grab and slide rails to build a combo. Ride through gates and pass close to trees to stretch it. Land it to bank the points;
 crash and they are gone. The biggest jump of every run is played back at the end.
 

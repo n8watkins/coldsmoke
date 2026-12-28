@@ -255,7 +255,7 @@ kbd.thumb { padding-inline: .8em; border-radius: 9em; gap: .35em; }
 .trip { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: calc(4 * var(--u)); margin-block: calc(4 * var(--u)) calc(9 * var(--u)); }
 .trip .board { display: flex; align-items: baseline; justify-content: space-between; gap: calc(8 * var(--u)); padding: calc(10 * var(--u)) calc(16 * var(--u)) calc(7 * var(--u)); line-height: 1.22; font-size: max(12px, 15.5 * var(--u)); text-wrap: balance; }
 .trip b { font: 800 calc(22 * var(--u)) / 1.1 var(--display); font-stretch: 84%; }
-.brief[data-endless] .mates { display: none; }
+.brief:is([data-endless], [data-day]) .mates { display: none; }
 .sheet > .trips { flex: none; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: calc(4 * var(--u)); margin-top: calc(16 * var(--u)); }
 .trips .code svg { height: calc(28 * var(--u)); max-width: calc(44 * var(--u)); }
 /* What there is to know before the avalanche: four plates and a line. */
@@ -707,6 +707,7 @@ kbd.thumb { padding-inline: .8em; border-radius: 9em; gap: .35em; }
 .cs[data-form="pane"] .front > .mark:has(+ .step[hidden]) { margin-bottom: auto; }
 .cs[data-form="pane"] .run:not(.finger) { min-height: calc(50 * var(--u)); }
 .cs[data-form="pane"] .run:not(.finger) .what { grid-template-columns: calc(212 * var(--u)) 1fr; align-items: center; }
+.cs[data-form="pane"] .trips .run:not(.finger) .what { grid-template-columns: auto auto; justify-content: space-between; } /* half as wide as the others, and how far somebody has come needs more than what they leave */
 .cs[data-form="pane"] .run .sky { width: calc(100 * var(--u)); }
 :is(.cs[data-form="pane"], .cs[data-form="tall"]) .goals[data-same] .goal:not(:last-child) { gap: calc(9 * var(--u)); padding-left: calc(10 * var(--u)); }
 :is(.cs[data-form="pane"], .cs[data-form="tall"]) .goals[data-same] .tick { width: calc(24 * var(--u)); height: calc(24 * var(--u)); }
@@ -854,7 +855,7 @@ kbd.thumb { padding-inline: .8em; border-radius: 9em; gap: .35em; }
   .cs[data-form="tall"] .brief :is(.key, .goal .tile, .goals[data-same] .goal:last-child) { display: none; }
   .cs[data-form="tall"] :is(.wild, .four) .tile svg { height: calc(32 * var(--u)); }
   /* So many names stand on the longest run that its map needs a line more. */
-  .cs[data-form="tall"] .brief:has(.goals:not([data-same])):has(.names > :nth-child(8)) .about { display: none; }
+  .cs[data-form="tall"] .brief:not([data-day]):has(.goals:not([data-same])):has(.names > :nth-child(8)) .about { display: none; }
   .cs[data-form="tall"] .brief:has(.names > :nth-child(8)) .goal .word { padding-block: calc(5 * var(--u)) calc(3 * var(--u)); }
 }
 
@@ -899,7 +900,7 @@ kbd.thumb { padding-inline: .8em; border-radius: 9em; gap: .35em; }
 .cs[data-form="short"] .run .code svg { height: calc(20 * var(--u)); }
 .cs[data-form="short"] .run.finger .what { padding-block: calc(14 * var(--u)) calc(6 * var(--u)); }
 .cs[data-form="short"] .run.finger .code svg { height: calc(32 * var(--u)); }
-.cs[data-form="short"] .run.finger .about { display: none; }
+.cs[data-form="short"] .run.finger:not(.day) .about, .cs[data-form="short"] .run.finger.day .asks { display: none; } /* there is room for one line: on the run of the day that is what it is */
 .cs[data-form="short"] .sheet.brief > .drop { width: calc(494 * var(--u)); padding-block: calc(7 * var(--u)) calc(6 * var(--u)); margin-bottom: calc(4 * var(--u)); }
 .cs[data-form="short"] .sheet.brief > .more { width: auto; }
 .cs[data-form="short"] .sheet.brief > .runmap { width: calc(100% - 510 * var(--u)); }
@@ -1330,3 +1331,75 @@ button.mates:hover { background: #2a7ac9; }
 .cs[data-form="short"] .hall > .voices { grid-area: 1 / 2 / 5 / 3; align-self: start; margin-top: calc(var(--card) + var(--ways)); }
 .cs[data-form="short"] .hall > .people { margin-top: calc(var(--card) + var(--ways) + var(--voices)); }
 .cs[data-form="short"] .hall > .people[data-many] { min-height: calc(100% - var(--card) - var(--ways) - var(--voices)); }
+
+/* ---- The run of the day ------------------------------------------------------------------------ */
+
+/* Where other runs have their sign it has a leaf of the calendar. */
+.leaf { display: grid; justify-items: center; align-content: center; gap: calc(1 * var(--u)); line-height: 1; }
+.leaf i { padding-top: .1em; font: 700 max(10.5px, 13 * var(--u)) / 1 var(--text); }
+.cs .leaf b { padding: 0; font: 800 calc(27 * var(--u)) / 1 var(--display); font-stretch: 72%; font-variant-numeric: tabular-nums; }
+.run.finger .leaf i, .plate .leaf i { font-size: max(12px, 16 * var(--u)); }
+.cs .run.finger .leaf b { font-size: calc(46 * var(--u)); } .cs .plate .leaf b { font-size: calc(44 * var(--u)); }
+.plate .code:has(.leaf) { gap: 0; } .plate .code:has(.leaf) > b { display: none; }
+.sheet > .day.finger { margin-block: calc(15 * var(--u)) calc(6 * var(--u)); }
+.sheet > .day.board { margin-bottom: calc(10 * var(--u)); }
+.cs[data-form="short"] .front > .day.finger { width: calc(494 * var(--u)); }
+
+/* The briefing: the best of the day, and who comes along. The board gives way when there is little room, and its list scrolls. */
+.today { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-height: 0; margin-block: calc(4 * var(--u)) 0; padding: calc(10 * var(--u)) calc(16 * var(--u)) calc(8 * var(--u)); }
+.sheet.brief > .today { flex: 0 1 auto; } .sheet.brief > .today:has(.list[hidden]) { flex-shrink: 0; }
+.brief > .beside { margin-block: calc(4 * var(--u)) calc(9 * var(--u)); }
+.today p { display: flex; justify-content: space-between; gap: 1em; color: var(--frost); font-size: max(12px, 14.5 * var(--u)); line-height: 1.22; }
+/* That there are more than one sees: the list ends on a whole row, so nothing looks cut off. */
+.today:has(.list[data-more]) > p:first-child > :last-child::after { content: ''; display: inline-block; margin-left: .5em; border: .32em solid transparent; border-top: .5em solid; border-bottom: 0; }
+.today .rules { display: block; text-wrap: balance; }
+.today .empty { flex-direction: column; gap: .3em; padding-block: calc(8 * var(--u)); color: var(--snow); font-size: max(13px, 17 * var(--u)); text-wrap: balance; } .today .empty span + span { color: var(--frost); }
+.list, .near-me { list-style: none; }
+.list { --row: calc(27 * var(--u)); min-height: 0; margin: calc(4 * var(--u)) calc(-8 * var(--u)); overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: none; scroll-padding-top: var(--row); pointer-events: auto; touch-action: pan-y; }
+.list::-webkit-scrollbar { display: none; }
+.list[data-more] { -webkit-mask-image: linear-gradient(#000 calc(100% - 10px), transparent calc(100% + 6px)); mask-image: linear-gradient(#000 calc(100% - 10px), transparent calc(100% + 6px)); }
+.cs[data-touch] .list { --row: 36px; scroll-snap-type: y mandatory; } /* a finger needs more of a row than the eye does */
+@media (max-height: 740px) { .cs[data-form="tall"][data-touch] .list { --row: 34px; } .cs[data-form="tall"] .today { padding-block: calc(7 * var(--u)) calc(5 * var(--u)); } } /* or a small phone has room for two of them only */
+.list li { position: relative; scroll-snap-align: end; }
+/* The best of the day stays in sight, however far down the one is who comes along. */
+.list li:first-child { position: sticky; top: 0; z-index: 1; background: var(--spruce); }
+.one { display: flex; align-items: center; gap: calc(10 * var(--u)); width: 100%; height: var(--row); padding: calc(2 * var(--u)) calc(8 * var(--u)) 0; font-size: max(13px, 17 * var(--u)); line-height: 1.25; }
+.one > b { flex: none; width: 1.35em; color: var(--frost); font-weight: 600; font-variant-numeric: tabular-nums; } .list[data-far] .one > b { width: 1.9em; }
+.one:hover, .list [data-you] .one { background: var(--spruce-lit); }
+.list [data-with] .one { background: var(--yellow); color: var(--ink); } .list [data-with] .one :is(b, .time) { color: inherit; }
+/* Between the first few and the ones around you there are others who are not shown. */
+.list [data-gap]::before { content: ''; position: absolute; z-index: 1; left: calc(8 * var(--u)); right: calc(8 * var(--u)); top: -1px; border-top: 2px dotted var(--frost); }
+.near-me [data-none] > .who, .list [data-none]:not([data-with]) .who { color: var(--frost); font-weight: 600; }
+:is(.one, .near-me) .sum { font-weight: 700; } :is(.one, .near-me) :is(.sum, .time) { font-variant-numeric: tabular-nums; } :is(.one, .near-me) .time { min-width: 2.7em; text-align: right; color: var(--frost); }
+.beside > p { flex: 1 1 auto; align-content: center; min-width: 0; line-height: 1.15; overflow-wrap: anywhere; }
+.cs[data-touch] .beside > button { min-height: 40px; }
+.brief[data-day] > .runmap { min-height: 0; }
+.go .under { text-wrap: balance; }
+.cs[data-form="wide"] .brief[data-day] > .drop { margin-top: auto; }
+.cs[data-form="tall"] .brief > :is(.today, .beside) { order: 2; margin-block: 0; }
+.cs[data-form="pane"] .brief > .today { margin-block: 0; }
+/* On its side, who comes along stands over the map. */
+.cs[data-form="short"] .today { padding-block: calc(7 * var(--u)) calc(5 * var(--u)); margin-bottom: calc(6 * var(--u)); }
+.cs[data-form="short"] .brief > .beside { margin: 0; position: absolute; right: 0; top: 0; width: calc(100% - 510 * var(--u)); }
+
+/* At the bottom: the one above, you in green if this was your best, the one below, and the question for a name. */
+.placed, .near-me { display: grid; grid-template-columns: minmax(0, 1fr); gap: calc(4 * var(--u)); }
+.near-me li { display: flex; align-items: center; gap: calc(12 * var(--u)); min-height: calc(40 * var(--u)); padding: calc(3 * var(--u)) calc(16 * var(--u)) 0 0; font-size: max(13px, 17 * var(--u)); line-height: 1.2; }
+.near-me .pos { flex: none; min-width: calc(78 * var(--u)); padding-inline: calc(8 * var(--u)); text-align: center; color: var(--frost); font-weight: 700; }
+.near-me [data-you] { min-height: calc(58 * var(--u)); background: var(--spruce-lit); }
+.cs .near-me [data-you] :is(.pos, .sum) { padding-top: .1em; font: 800 calc(25 * var(--u)) / 1 var(--display); font-stretch: 84%; color: var(--snow); }
+.near-me [data-fresh] { background: #1c8a48; } .near-me [data-fresh] .time { color: #fff; }
+.placed > p { text-wrap: balance; }
+.naming { grid-template-columns: minmax(0, 1fr) auto auto; padding-block: calc(10 * var(--u)) calc(12 * var(--u)); }
+.naming > p { grid-column: 1 / -1; font-size: max(12.5px, 16 * var(--u)); line-height: 1.2; text-wrap: balance; }
+.total .made { padding-top: calc(3 * var(--u)); font-size: max(12px, 15.5 * var(--u)); }
+.cs:is([data-form="tall"], [data-form="pane"]) .naming > button.small { padding-inline: calc(10 * var(--u)); }
+.cs[data-form="tall"] .naming input { font-size: max(16px, 21 * var(--u)); }
+.cs[data-form="pane"] .naming input { font-size: calc(21 * var(--u)); }
+.cs[data-form="short"] .naming { column-gap: calc(6 * var(--u)); } .cs[data-form="short"] .naming > button.small { padding-inline: calc(10 * var(--u)); } .cs[data-form="short"] .naming input { font-size: 16px; } /* smaller, and an iPhone would zoom in on it */
+.cs[data-form="short"] .near-me li { min-height: calc(34 * var(--u)); } .cs[data-form="short"] .near-me [data-you] { min-height: calc(46 * var(--u)); }
+.cs[data-form="short"] .placed:has(.naming:not([hidden])) .near-me li:last-child:not([data-you]) { display: none; }
+/* And where there is something else to say as well, only their own row is left. */
+.cs[data-form="short"] .placed:has(> .small:not([hidden])):has(.naming:not([hidden])) .near-me li:not([data-you]) { display: none; }
+.cs[data-form="short"] .placed:has(.naming:not([hidden])) ~ .prize { display: none; } /* it is back once they have answered, and Wardrobe has its dot */
+.cs[data-form="short"] .placed:has(> .small:not([hidden])):has(~ .prize:not([hidden])) .near-me li:not([data-you]) { display: none; }
