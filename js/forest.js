@@ -981,7 +981,7 @@ export class Forest {
   // How far up each tree direct sun begins, for the parts of the mountain no shadow cascade reaches.
   sunlit(sun) { atOnce(this.lighting(sun)); }
   *lighting(sun) {
-    const { data, n, world, sun: out } = this, flat = hypot(sun[0], sun[2]), sx = sun[0] / flat, sz = sun[2] / flat, tan = sun[1] / flat, R = world.region;
+    this.light = sun; const { data, n, world, sun: out } = this, flat = hypot(sun[0], sun[2]), sx = sun[0] / flat, sz = sun[2] / flat, tan = sun[1] / flat, R = world.region;
     if (R) { // the mountains: carry the height of their shadow edge across the map, row by row from the sunward side
       const { H, w, h, cell, x0, z0 } = R, hz = max(-sun[2], 0.05), dx = sun[0] / hz, rise = (sun[1] / hz) * cell, last = floor((z0 - 124) / cell);
       const j1 = min(h - 1, floor((z0 + 4070) / cell) + 1), N = j1 - last + 1, edge = new Float32Array(N * w);
@@ -1044,7 +1044,7 @@ export class Forest {
   prepare(view, dt) {
     if (!this.n) return;
     const t0 = performance.now(), { data, e, seen, seenD, order, count, first, fill, start, sorted, stats, id } = this;
-    if (view.light !== this.light) { this.light = view.light; this.sunlit(view.light.sun); }
+    if (view.light.sun !== this.light) this.sunlit(view.light.sun);
     this.bounce(dt); this.a2c = !!view.post.ms;
     const cam = view.cam.pos, P = view.planes, tan = Math.tan(view.cam.fov / 2), k = clamp(0.554 / tan, 0.75, 1.6), far = this.range[2] * k, fixed = this.force; // force: 0..2 one mesh level, 3 pictures only (dev page)
     // Shadow meshes: round the rider, and ahead of the camera, a little sunward because that is where the shadows in view start.

@@ -179,7 +179,7 @@ out vec2 vUV; out vec3 vSun; out float vZ; flat out vec3 vT,vAir;
 flat out vec3 vLp,vLn,vUp,vUn,vAmbT,vAmbB; flat out vec4 vK,vD; flat out vec2 vHG;
 void main(){
   vec3 p=aPos.xyz,F=uCam.xyz-p; float r=aPos.w,dist=length(F); F/=dist;
-  float z=-(uView*vec4(p,1.0)).z, op=aLook.y;
+  float z=-(uView*vec4(p,1.0)).z, op=aLook.y*exp(-uFog.w*max(dist-uFog.y,0.0)); // in a cloud there is less of it to see
   if(op<0.004||z<0.3){ gl_Position=vec4(0.0,0.0,-2.0,1.0); return; }
   vec3 R=normalize(cross(vec3(0.0,1.0,0.0),F)),U=cross(F,R); float cs=cos(aAxis.w),sn=sin(aAxis.w); vec2 sc=vec2(1.0);
   vec3 A=aAxis.xyz-F*dot(aAxis.xyz,F); float al=length(A), k=smoothstep(0.02,0.25,al);
@@ -200,7 +200,8 @@ void main(){
   vSun=sunC*ex*sh*lift*(0.60*exp(-tau*mix(vec3(1.0),vec3(1.14,1.04,0.88),cool))+0.40*exp(-tau*mix(vec3(0.22),vec3(0.31,0.24,0.15),cool)));   // straight through, and handed on from grain to grain
   if(cell>5.5) vSun*=mix(vec3(0.66,0.74,0.86),vec3(1.0),max(uMood.x,smoothstep(0.35,0.85,dot(-F,L)))); // a sheet of cut snow turns its shaded side to you, and has to be told from the white slope behind it; against the sun it glows
   vec3 lamp=lampAt(p,F)*ex, field=uSunCol.rgb*ex*lift*uGlow*mix(sh,1.0,0.3)*mix(vec3(0.85),vec3(0.52,0.74,1.30),cool);  // light coming back off the open slope
-  vAmbT=amb(vec3(0.0,1.0,0.0))*ex*lift*0.86+field*0.02+lamp; vAmbB=amb(vec3(0.0,1.0,0.0))*ex*lift*0.30+field*0.17+lamp;
+  vec3 round=uSH[0].rgb*ex*1.1;   // in a cloud it comes from everywhere, or there would be smoke behind the board
+  vAmbT=mix(amb(vec3(0.0,1.0,0.0))*ex*lift*0.86+field*0.02,round,uMood.z)+lamp; vAmbB=mix(amb(vec3(0.0,1.0,0.0))*ex*lift*0.30+field*0.17,round,uMood.z)+lamp;
   if(abs(aLook.w)>1.5){ vec3 t=tinted(p); vSun*=t; vAmbT*=t; vAmbB*=t; }
   vK=vec4(op,aLook.z,1.0/(0.25+r*0.55),r*0.45); vD=vec4(aTau.w,step(5.5,cell),0.5+min(r,1.6)*0.6,fract(aAxis.w*3.7));
   vHG=vec2(0.55*max(hg(dot(-F,L),0.62)-0.7,0.0),max(log2(947.0*vD.z*uProj.y*dist*uPx.y/(r*uRes.y)),0.0));   // glow, and which mip of the noise is a pixel wide

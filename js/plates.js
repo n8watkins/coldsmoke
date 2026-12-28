@@ -21,6 +21,8 @@ export const flag = (el, name, on) => { if (on) el.dataset[name] = ''; else dele
 export const num = (n) => String(Math.round(n)).replace(/\B(?=(\d{3})+$)/g, ',');
 export const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 export const count = (x) => (Array.isArray(x) ? x.length : x || 0);
+// How far somebody has come.
+export const away = (m) => (m < 1000 ? `${Math.round(m / 10) * 10}\u00a0m` : `${(m / 1000).toFixed(1)}\u00a0km`);
 export const units = (n) => `calc(${+n.toFixed(2)} * var(--u))`;
 
 // ---- Trail symbols and skies ----------------------------------------------------------------------
@@ -30,8 +32,9 @@ export const CODE_COLOUR = { green: '#23934a', blue: '#1f66ad', black: '#0b211b'
 const CODE_SHAPE = {
   green: '<circle cx="20" cy="20" r="16"/>', blue: '<path d="M5 5h30v30H5z"/>', black: '<path d="M20 1l17 19-17 19L3 20z"/>',
   double: '<path d="M18 1l16 19-16 19L2 20zM50 1l16 19-16 19-16-19z"/>', park: '<ellipse cx="27" cy="20" rx="25" ry="15"/>',
+  endless: '<path fill="none" stroke="#0b211b" stroke-width="8" d="M34 20C27 10 22 7 17 7a13 13 0 1 0 0 26c5 0 10-3 17-13s12-13 17-13a13 13 0 1 1 0 26c-5 0-10-3-17-13z"/>', // all of them, one after the other
 };
-const CODE_WIDTH = { double: 68, park: 54 };
+const CODE_WIDTH = { double: 68, park: 54, endless: 68 };
 export const GRADE = { green: 'Easy', blue: 'Medium', black: 'Hard', double: 'Very hard' };
 export const codeSvg = (c) => `<svg viewBox="0 0 ${CODE_WIDTH[c] || 40} 40" fill="${CODE_COLOUR[c]}" aria-hidden="true">${CODE_SHAPE[c]}</svg>`;
 export const codeOf = (zone) => ZONES[zone]?.code || 'blue';
@@ -47,6 +50,18 @@ const VIEWS = {
 // The sky of a condition, by its id. A level that takes any light shows a strip of each.
 const strip = (id, i) => `<svg x="${i * 48}" width="48" height="64" viewBox="${[72, 60, 20][i]} 0 48 64">${VIEWS[id].replace(/^<svg[^>]*>|<\/svg>$/g, '')}</svg>`;
 export const viewOf = (id) => VIEWS[id] || `<svg viewBox="0 0 144 64" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${Object.keys(VIEWS).map(strip).join('')}</svg>`;
+
+// What an endless run can be made of (TASTES in chain.js), cut from the same enamel.
+const fir = (x, y, s) => `<path fill="${s > 9 ? '#1c5644' : '#2b6b57'}" d="M${x} ${y - 3.1 * s}l${0.72 * s} ${1.5 * s}h${-0.34 * s}l${0.7 * s} ${1.6 * s}h${-2.16 * s}l${0.7 * s}-${1.6 * s}h${-0.34 * s}z"/>`;
+const land = (what) => `<svg viewBox="0 0 144 64" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><path fill="#2f7fd0" d="M0 0h144v64H0z"/>${what}</svg>`;
+const kicker = '<path fill="#a5c8ea" d="M0 50h144v14H0z"/><path fill="#f4f8fb" d="M0 40 40 52c14 3 22-1 29-12l3-5v29H0zM144 64H88l6-16 50 9z"/>';
+const COUNTRY = {
+  mix: land(`<path fill="#f4f8fb" d="M-4 64 22 30 33 40 53 8 71 38 90 64Z"/><path fill="#a5c8ea" d="M53 8 49 32 57 40 52 52 60 64H36L45 46ZM22 30 20 44 27 52 21 64h-9z"/><path fill="#f4f8fb" d="M60 64c20-10 50-12 84-8v8z"/>${fir(82, 60, 10)}${fir(94, 62, 7.5)}<path fill="#f0741f" stroke="#0b211b" stroke-width="1.6" d="M101 58c10 0 16-4 20-13l2 0v13z"/>`),
+  trees: land(`<path fill="#a5c8ea" d="M0 30c40-8 100-8 144 0v34H0z"/>${[4, 24, 44, 63, 84, 104, 122, 141].map((x, i) => fir(x, 44 - (i % 3), 8.4)).join('')}<path fill="#f4f8fb" d="M0 46c40-5 100-5 144 0v18H0z"/>${fir(16, 60, 13)}${fir(112, 62, 14)}${fir(136, 57, 11)}<path fill="none" stroke="#a5c8ea" stroke-width="3" d="M66 47c-9 5 20 7 8 17"/>`),
+  jumps: land(`${kicker}<path fill="none" stroke="#f4f8fb" stroke-width="2.4" stroke-dasharray="5 4" d="M72 33C84 8 104 8 116 47"/><g transform="translate(94 15) rotate(-14)"><path stroke="#0b211b" stroke-width="3.6" stroke-linecap="round" d="M-9 6H9"/><path fill="#ffc21a" stroke="#0b211b" stroke-width="1.6" d="M-4.5 4c-1-8 9-8 8 0z"/><circle cy="-5.4" r="3.2" fill="#f4f8fb" stroke="#0b211b" stroke-width="1.6"/></g>`),
+  steep: land(`<path fill="#f4f8fb" d="M14 64 58 3 74 20 92 6 134 64z"/><path fill="#5d6f80" d="M58 3 52 26 60 34 48 64H14zM92 6 88 22 97 36 92 64h42z"/><path fill="#a5c8ea" d="M74 20 71 34 77 46 72 64h20l5-28-9-14 4-16z"/><path fill="none" stroke="#cf2e24" stroke-width="3" d="M69 17c-7 12 6 17-1 28-3 6-2 12-1 19"/>`),
+};
+export const countryOf = (id) => COUNTRY[id];
 
 // An outfit, as the rider wears it from the waist up.
 export const bust = (o) => `<svg viewBox="0 -1 64 35" aria-hidden="true"><g fill="${o.ink}" stroke="${o.ink}" stroke-width="2.6" stroke-linejoin="round"><path d="M9 35c0-11 6-15.5 16-15.5h14c10 1 16 5.5 16 15.5z"/><path d="M21 14.5C21 6 25.5 2 32 2s11 4 11 12.5l-3 1.5H24z"/></g>

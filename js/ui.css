@@ -249,6 +249,14 @@ kbd.thumb { padding-inline: .8em; border-radius: 9em; gap: .35em; }
 .goal:hover .tile span { background: var(--yellow); color: var(--ink); }
 .goals[data-same] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .goals[data-same] .goal:last-child { grid-column: 1 / -1; }
+.tiles.four { grid-template-columns: repeat(4, 1fr); margin-top: calc(9 * var(--u)); }
+.four .tile svg { height: calc(52 * var(--u)); }
+.four .tile span { padding: calc(6 * var(--u)) calc(8 * var(--u)) calc(3 * var(--u)); font-size: max(11.5px, 15 * var(--u)); }
+.trip { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: calc(4 * var(--u)); margin-block: calc(4 * var(--u)) calc(9 * var(--u)); }
+.trip .board { display: flex; align-items: baseline; justify-content: space-between; gap: calc(8 * var(--u)); padding: calc(10 * var(--u)) calc(16 * var(--u)) calc(7 * var(--u)); line-height: 1.22; font-size: max(12px, 15.5 * var(--u)); text-wrap: balance; }
+.trip b { font: 800 calc(22 * var(--u)) / 1.1 var(--display); font-stretch: 84%; }
+.brief[data-endless] .mates { display: none; }
+.sheet > .sand { flex: none; text-align: left; margin-top: calc(16 * var(--u)); }
 .wild { display: grid; gap: calc(4 * var(--u)); }
 .wild .name { flex: 1 1 auto; }
 .wild .tile svg { height: calc(44 * var(--u)); }
@@ -280,6 +288,8 @@ kbd.thumb { padding-inline: .8em; border-radius: 9em; gap: .35em; }
 .aim[data-state="done"] { padding-right: calc(14 * var(--u)); }
 .aim[data-state="done"]:not([data-fresh]) { color: var(--frost); }
 .aim[data-fresh] { background: #1c8a48; }
+.aim[data-far] { min-height: calc(56 * var(--u)); }
+.aim[data-far] .let { font-size: calc(34 * var(--u)); color: var(--snow); white-space: nowrap; }
 .aim[data-fresh] b { padding: .3em .7em .16em; background: var(--yellow); color: var(--ink); transform: rotate(-3deg); }
 .aim::after { content: ''; position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; }
 
@@ -353,6 +363,9 @@ kbd.thumb { padding-inline: .8em; border-radius: 9em; gap: .35em; }
 
 .place { position: absolute; right: var(--aside, 0px); top: 0; width: calc(200 * var(--u)); height: calc(92 * var(--u)); }
 .place svg { width: 100%; height: 100%; overflow: visible; }
+/* On a run that never ends, how far and on which mountain: a bar under the map, whose line may go anywhere. */
+.place p { position: absolute; left: 0; right: 0; top: 100%; padding: 0 calc(12 * var(--u)) calc(6 * var(--u)); background: var(--spruce); display: flex; align-items: baseline; justify-content: space-between; white-space: nowrap; font-size: max(11px, 14 * var(--u)); line-height: 1.2; color: var(--frost); }
+.place b { font: 800 calc(25 * var(--u)) / 1.1 var(--display); font-stretch: 84%; font-variant-numeric: tabular-nums; color: var(--snow); }
 .place i { position: absolute; inset: 0; will-change: transform; }
 .place i::before { content: ''; position: absolute; left: calc(-8 * var(--u)); top: calc(-8 * var(--u)); width: calc(16 * var(--u)); height: calc(16 * var(--u)); border-radius: 50%; background: var(--yellow); border: calc(3 * var(--u)) solid var(--ink); }
 
@@ -484,6 +497,9 @@ kbd.thumb { padding-inline: .8em; border-radius: 9em; gap: .35em; }
 /* Belongs to no screen, so it hangs over all of them. */
 .note { position: absolute; left: 0; right: 0; top: calc(var(--t) + 78 * var(--u)); display: flex; justify-content: center; }
 .note .board { opacity: 0; padding: calc(9 * var(--u)) calc(16 * var(--u)) calc(6 * var(--u)); }
+/* On a phone it keeps clear of the map, where the distance stands. */
+.cs[data-form="tall"] .note { top: calc(var(--t) + 156 * var(--u)); }
+.cs[data-form="short"]:has(> .hud:not([hidden])) .note:not(.station) { right: calc(var(--aside, 0px) + 206 * var(--u)); }
 
 /* ---- Touch ------------------------------------------------------------------------------------- */
 
@@ -628,6 +644,8 @@ kbd.thumb { padding-inline: .8em; border-radius: 9em; gap: .35em; }
 .cs[data-form="pane"] .brief > * { width: calc(50% - 6 * var(--u)); }
 .cs[data-form="pane"] .brief > .plate { margin-bottom: auto; }
 .cs[data-form="pane"] .brief > .drop { margin-top: 0; }
+.cs[data-form="pane"] .brief > .more button { padding-inline: calc(9 * var(--u)); } /* the map stands right beside them */
+.cs[data-form="pane"] .brief > .more kbd { display: none; }
 .cs[data-form="pane"] .halted > * { width: auto; }
 .cs[data-form="pane"] .halted .go { grid-area: 4 / 1; }
 .cs[data-form="pane"] .halted .stand { grid-area: 5 / 1; }
@@ -667,7 +685,7 @@ kbd.thumb { padding-inline: .8em; border-radius: 9em; gap: .35em; }
 .cs[data-form="tall"] .brief > .plate { margin-bottom: auto; }
 .cs[data-form="tall"] .brief > .runmap { position: relative; right: auto; bottom: auto; order: 1; }
 .cs[data-form="tall"] .brief > .wild { order: 2; }
-.cs[data-form="tall"] .brief > .goals { order: 3; margin-block: 0; }
+.cs[data-form="tall"] .brief > :is(.goals, .tiles, .trip) { order: 3; margin-block: 0; }
 .cs[data-form="tall"] .brief > .drop { order: 4; margin: calc(4 * var(--u)) 0; }
 .cs[data-form="tall"] .brief > .more { order: 5; }
 .cs[data-form="tall"] .halted > * { width: auto; }
@@ -705,6 +723,10 @@ kbd.thumb { padding-inline: .8em; border-radius: 9em; gap: .35em; }
 .cs[data-form="tall"] .pot .let { font-size: calc(23 * var(--u)); padding-inline: calc(10 * var(--u)); }
 .cs[data-form="tall"] .now { margin-top: calc(30 * var(--u)); }
 .cs[data-form="tall"] .place { width: calc(126 * var(--u)); height: calc(58 * var(--u)); }
+.cs[data-form="tall"] .place p { left: calc(9 * var(--u)); right: auto; top: auto; bottom: calc(3 * var(--u)); padding: 0; background: none; }
+.cs[data-form="tall"] .place p b { font-size: calc(19 * var(--u)); }
+.cs[data-form="tall"] .place p span { display: none; }
+.cs[data-form="short"][data-touch] .place p b { font-size: calc(21 * var(--u)); }
 /* The next part of the run is announced under the map, over the speed for as long as it takes to read. */
 .cs[data-form="tall"] .gantry { top: calc(92 * var(--u)); right: 0; justify-content: flex-end; z-index: 1; }
 .cs[data-form="tall"] .zone { padding-top: 0; }
@@ -759,7 +781,7 @@ kbd.thumb { padding-inline: .8em; border-radius: 9em; gap: .35em; }
   .cs[data-form="tall"] .book > .plates { grid-template-rows: auto; }
   .cs[data-form="tall"] .book > .mark { display: none; }
   .cs[data-form="tall"] .brief :is(.key, .goal .tile, .goals[data-same] .goal:last-child) { display: none; }
-  .cs[data-form="tall"] .wild .tile svg { height: calc(32 * var(--u)); }
+  .cs[data-form="tall"] :is(.wild, .four) .tile svg { height: calc(32 * var(--u)); }
   /* So many names stand on the longest run that its map needs a line more. */
   .cs[data-form="tall"] .brief:has(.goals:not([data-same])):has(.names > :nth-child(8)) .about { display: none; }
   .cs[data-form="tall"] .brief:has(.names > :nth-child(8)) .goal .word { padding-block: calc(5 * var(--u)) calc(3 * var(--u)); }
@@ -810,6 +832,10 @@ kbd.thumb { padding-inline: .8em; border-radius: 9em; gap: .35em; }
 .cs[data-form="short"] .sheet.brief > .drop { width: calc(494 * var(--u)); padding-block: calc(7 * var(--u)) calc(6 * var(--u)); margin-bottom: calc(4 * var(--u)); }
 .cs[data-form="short"] .sheet.brief > .more { width: auto; }
 .cs[data-form="short"] .sheet.brief > .runmap { width: calc(100% - 510 * var(--u)); }
+.cs[data-form="short"] .four .tile svg { height: calc(12 * var(--u)); }
+.cs[data-form="short"] .brief > .four { margin-top: calc(4 * var(--u)); }
+.cs[data-form="short"] .brief > .trip { margin-block: calc(3 * var(--u)) calc(5 * var(--u)); }
+.cs[data-form="short"] .trip .board { padding-block: calc(6 * var(--u)) calc(4 * var(--u)); }
 .cs[data-form="short"] .goals { gap: calc(3 * var(--u)); margin-block: calc(3 * var(--u)); }
 .cs[data-form="short"] .goal .let { font-size: calc(19 * var(--u)); }
 .cs[data-form="short"] .goal .tell { font-size: max(12px, 14.5 * var(--u)); line-height: 1.15; }
@@ -906,6 +932,7 @@ kbd.thumb { padding-inline: .8em; border-radius: 9em; gap: .35em; }
 .cs .note.station[data-beside] { left: auto; right: var(--r); top: var(--t); }
 .cs[data-touch] .station .board { min-height: 44px; }
 .cs[data-form="short"][data-touch] .tasks { right: var(--aside); }
+.cs[data-touch]:is([data-form="wide"], [data-form="pane"]) .hud:has(.place > p) .motion { top: calc(130 * var(--u)); } /* and under the distance */
 .cs[data-touch]:is([data-form="wide"], [data-form="pane"]) .motion, .cs[data-form="wide"][data-touch] .tasks { right: var(--aside); } /* on a tablet the hand that waves would lie across the speed. Upright the goals have no room to give */
 .cs[data-form="tall"] .tuned { gap: calc(9 * var(--u)); padding-inline: calc(9 * var(--u)); }
 .cs[data-form="tall"] .tuned b { font-size: calc(21 * var(--u)); }
@@ -1035,6 +1062,8 @@ kbd.thumb { padding-inline: .8em; border-radius: 9em; gap: .35em; }
 /* Upright, the top of the page is for what is said to the player: there it goes above Boost. */
 .cs[data-form="tall"] .hail { top: auto; right: calc(env(safe-area-inset-right, 0px) + 37px); bottom: calc(env(safe-area-inset-bottom, 0px) + 224px); }
 .hail svg { width: 26px; height: 26px; fill: var(--snow); }
+/* A phone on its side is often lower than its screen, by the bars of the browser. Then there is room for two of them above Boost, and the radio can be turned in a pause as well. */
+@media (max-height: 368px) { .cs[data-form="short"] .tuner { display: none; } .cs[data-form="short"] .hail { top: calc(var(--t) + 50px); } }
 .cs[data-still] .touch > .hail { opacity: .25; }
 .cs[data-form="tall"] .row.four button { padding-inline: calc(11 * var(--u)); }
 

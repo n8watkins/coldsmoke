@@ -14,6 +14,7 @@ import { TAU, clamp, sat, lerp, smooth, wrapPi, sign, rng, damp, sphereInFrustum
 import { trunkRadius, TREE } from './world.js';
 import { BearPose } from './bearpose.js';
 import { BearBody, coat } from './bear.js';
+import { atOnce } from './slices.js';
 
 const { sin, cos, atan2, max, min, abs, sqrt } = Math;
 const len = (x, y, z = 0) => sqrt(x * x + y * y + z * z);
@@ -71,20 +72,22 @@ export function inSight(world, x, z) {
   return n;
 }
 
-export function placeBears(world, count) {
+export const placeBears = (world, count) => atOnce(placing(world, count));
+function* placing(world, count) { // in slices: see slices.js
   const { plan, lineX } = world, { at } = plan, r = rng(plan.seed * 613 + 77), { inLane, roomFrom } = lanesOf(world), out = [], D = world.trees.data;
   const finish = plan.marks.finish, top = 80, end = finish - 50;
   const free = (x, z, wide) => { let ok = true; world.treesNear(x, z, wide, () => { ok = false; }); if (ok) world.rocksNear(x, z, wide + 1, (i, q) => { if (q < (world.rocks.data[i * 8 + 3] + wide - 0.4) ** 2) ok = false; }); return ok; };
-  const look = (d0, d1, want, apart, tries, room = 0, near = 0) => {
+  const look = function* (d0, d1, want, apart, tries, room = 0, near = 0) {
     let best = null, found = 0;
     for (let k = 0; k < tries && found < 24; k++) {
+      if (!(k & 31)) yield;
       const d = r.range(d0, d1), side = r.sign(), off = lerp(OFF[0], near || OFF[1], r() ** 1.7), x = lineX(d) + side * off, z = -d;
       if (roomFrom(d) < room || inLane(x, d) || abs(x - at(plan.cx, d)) > at(plan.W, d) + 7 || out.some((o) => abs(o.d - d) < apart) || world.gates.some((g) => abs(g.d - d) < 7 && abs(g.x - x) < g.w / 2 + 2.5)) continue;
       const e = 1.2, slope = len(world.terrainAt(x + e, z) - world.terrainAt(x - e, z), world.terrainAt(x, z + e) - world.terrainAt(x, z - e)) / (2 * e);
       if (slope > 0.9 || !free(x, z, 1.7)) continue;
       // A bear must not stand in the only gap there is: on the line itself and on its other side it is open.
       if (!free(lineX(d), z, 1.6)) continue;
-      const seen = inSight(world, x, z); if (seen < want) continue;
+      yield; const seen = inSight(world, x, z); if (seen < want) continue;
       const score = seen * 1.5 - abs(off - 6) * 0.35 - slope * 2 + r(); found++;
       if (!best || score > best.score) best = { d, x, z, side, off, seen, score, room: roomFrom(d) };
     }
@@ -92,14 +95,14 @@ export function placeBears(world, count) {
   };
   // The first one early on. Then one with open hill below it, to give chase. The others go where the gaps are widest.
   const add = (o, temper) => { if (o) out.push({ ...o, temper }); }, early = top + (end - top) * 0.13, all = [top, end];
-  const best = (...tries) => { for (const [d0, d1, want, apart, room, near] of tries) { const o = look(d0, d1, want, apart, 800, room, near); if (o) return o; } return null; };
-  if (count > 0) add(best([top, early, 6, 0, 0, 7.5], [top, early, 5, 0, 0, 8], [top, early, 4, 0, 0, 8], [top, early * 1.6, 4, 0], [top, early, 3, 0], [top, early * 2, 2, 0], [...all, 1, 0]), 'roar');
-  if (count > 1) { const from = early + 60; add(best([from, end, 5, 150, CHASE.room * 1.7], [from, end, 4, 120, CHASE.room], [from, end, 3, 60, CHASE.room]), 'chase'); }
+  const best = function* (...tries) { for (const [d0, d1, want, apart, room, near] of tries) { const o = yield* look(d0, d1, want, apart, 800, room, near); if (o) return o; } return null; };
+  if (count > 0) add(yield* best([top, early, 6, 0, 0, 7.5], [top, early, 5, 0, 0, 8], [top, early, 4, 0, 0, 8], [top, early * 1.6, 4, 0], [top, early, 3, 0], [top, early * 2, 2, 0], [...all, 1, 0]), 'roar');
+  if (count > 1) { const from = early + 60; add(yield* best([from, end, 5, 150, CHASE.room * 1.7], [from, end, 4, 120, CHASE.room], [from, end, 3, 60, CHASE.room]), 'chase'); }
   const rest = r() < 0.5 ? ['mother', 'watch', 'roar', 'watch'] : ['watch', 'mother', 'watch', 'roar'];
   for (let n = 0; out.length < count && n < count; n++) {
     const ds = [top - 40, ...out.map((o) => o.d).sort((a, b) => a - b), end + 40], gaps = ds.slice(1).map((d, i) => [ds[i], d]).sort((a, b) => b[1] - b[0] - a[1] + a[0]);
-    let o = null; for (const [a, b] of gaps) { const w = (b - a) * 0.22; if ((o = best([a + w, b - w, 5, 35], [a + w, b - w, 4, 35]))) break; }
-    add(o || best([...all, 3, 30], [...all, 1, 25]), rest[n % rest.length]);
+    let o = null; for (const [a, b] of gaps) { const w = (b - a) * 0.22; if ((o = yield* best([a + w, b - w, 5, 35], [a + w, b - w, 4, 35]))) break; }
+    add(o || (yield* best([...all, 3, 30], [...all, 1, 25])), rest[n % rest.length]);
   }
   out.sort((p, q) => p.d - q.d);
   const first = r.pick(FIRST);
@@ -161,17 +164,22 @@ export class Bears {
   }
   build(tick) { return this.body?.build(tick); }
 
-  setWorld(world, level) {
-    for (const b of this.list) { const k = this.world.movers.indexOf(b); if (k >= 0) this.world.movers.splice(k, 1); }
-    this.world = world; this.list = []; const { inLane, roomFrom } = lanesOf(world); this.inLane = inLane; this.roomFrom = roomFrom;
-    for (const s of placeBears(world, level?.bears || 0)) {
-      const m = new Bear(world, s, this.list.length); this.list.push(m);
+  setWorld(world, level) { this.take(atOnce(this.raising(world, level))); }
+  // The ones who live on another mountain, in slices. Nothing changes here until take() goes over to them.
+  *raising(world, level) {
+    const list = [], { inLane, roomFrom } = lanesOf(world);
+    for (const s of yield* placing(world, level?.bears || 0)) {
+      const m = new Bear(world, s, list.length); list.push(m); yield;
       if (s.temper !== 'mother') continue;
-      for (let k = 0, n = 1 + (this.list.length + world.plan.seed) % 2; k < n; k++) { // the cubs keep to the far side of her
-        const a = k ? 1.1 : -0.4, x = s.x + s.side * (1.9 + k), z = s.z + a * 1.6; this.list.push(new Bear(world, { ...s, x, z, yaw: a * 2, size: 0.46 + 0.05 * k, coat: s.coat }, this.list.length, m));
+      for (let k = 0, n = 1 + (list.length + world.plan.seed) % 2; k < n; k++) { // the cubs keep to the far side of her
+        const a = k ? 1.1 : -0.4, x = s.x + s.side * (1.9 + k), z = s.z + a * 1.6; list.push(new Bear(world, { ...s, x, z, yaw: a * 2, size: 0.46 + 0.05 * k, coat: s.coat }, list.length, m)); yield;
       }
     }
-    world.movers.push(...this.list); this.leapt = null; this.later = 0;
+    return { world, list, inLane, roomFrom };
+  }
+  take(den) {
+    for (const b of this.list) { const k = this.world.movers.indexOf(b); if (k >= 0) this.world.movers.splice(k, 1); }
+    Object.assign(this, den); this.world.movers.push(...this.list); this.leapt = this.ask.me = null; this.later = 0;
   }
   reset() { for (const b of this.list) b.reset(); this.leapt = null; this.later = 0; }
 

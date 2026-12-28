@@ -103,6 +103,12 @@ export class RunMap {
     if (this.drawn !== k) { this.drawn = k; this.art.innerHTML = this.draw(Math.max(1, k * 0.62)); }
   }
 
+  // The cloud that an endless run goes on in, across the foot of the picture.
+  puffs(end, k, { shade, snow }) {
+    const y = this.drop, heap = (dy, list, fill) => `<g fill="${fill}">${list.map(([dx, r]) => `<circle cx="${(end + dx * k).toFixed(1)}" cy="${(y + dy * k).toFixed(1)}" r="${(r * k).toFixed(1)}"/>`).join('')}</g>`;
+    return heap(-17, [[-78, 9], [-60, 17], [-33, 25], [-2, 29], [26, 22]], shade) + heap(2, [[-98, 11], [-82, 15], [-58, 20], [-30, 25], [2, 27], [30, 26]], snow);
+  }
+
   // k: how much larger than life the small things are painted, so that they can still be told apart on a phone.
   draw(k) {
     const { plan, sky, tall, x, y, zones, things, wanted } = this, end = plan.marks.finish, c = PAINT[this.light] || PAINT.bluebird, r = rng(plan.seed + 5), foot = tall - sky;
@@ -138,6 +144,6 @@ ${back}<path fill="${c.snow}" d="M${flank}L${line(BACK, WIDE)}V${foot}H0z"/>
 <path fill="${c.shade}" d="M${flank}L112 30 118 52 96 84 104 104 70 142 60 176 30 190 0 ${Math.min(236, foot)}z"/>${front}
 <g fill="none" stroke-width="13"><path stroke="${c.snow}" d="M${line(BACK, WIDE, 4)}"/></g><g fill="none" stroke-width="5.4">${runs}</g>
 ${mark('cliff', 10)}${mark('gap', 1)}${mark('rail', 12)}${mark('jump', 13)}${mark('gate', 4.6)}${wood}
-<path stroke="#0b211b" stroke-width="2" d="M${x(end)} ${this.drop + 1}v-24"/><path fill="#cf2e24" stroke="#0b211b" stroke-width="1.2" d="M${x(end)} ${this.drop - 23}h-17v11h17z"/></svg>`;
+${plan.cloud?.below ? this.puffs(x(end), k, c) : `<path stroke="#0b211b" stroke-width="2" d="M${x(end)} ${this.drop + 1}v-24"/><path fill="#cf2e24" stroke="#0b211b" stroke-width="1.2" d="M${x(end)} ${this.drop - 23}h-17v11h17z"/>`}</svg>`;
   }
 }

@@ -29,6 +29,7 @@ no per-frame garbage in hot loops, no `texture()` with implicit derivatives insi
 | `superpipe.js` `wallride.js` `pipebot.js` | The superpipe: its shape, exact at every point; riding it, a part of `Physics`; how the bot rides it |
 | `finals.js` | The line of jumps of a slopestyle final, each built from the speed its run-in gives |
 | `judges.js` | Marks out of 100, worked out from the events of the ride |
+| `chain.js` `endless.js` `slices.js` | The run that never ends: which mountains, and the cloud between them; how the game rides it; long work in short pieces |
 | `region.js` | 16 km of mountains around the run (GPU, read back) |
 | `world.js` | Kicker surfaces, rail lines, tree and rock placement, collision queries |
 | `physics.js` `tricks.js` `autopilot.js` | The ride, scoring, and a bot that rides it |
@@ -277,6 +278,26 @@ Elbow Room and No Elbow Room have no gates and no groomed road: the trees are th
 - Goals: `{ kind: 'row', n }` near misses while one combo lives; `{ kind: 'brakeless' }` down without leaning back and without a crash.
 
 The list on the title scrolls inside itself (`_sight`, `_long` in `hud.js`), with the next level in view: levels can be added without touching the layout. `dev/hud.html?screen=title&many=12` shows it with more.
+
+## The run that never ends (`chain.js`, `endless.js`, `slices.js`)
+
+A course is one fixed map of 4 km, so an endless run is a row of whole mountains. At its foot each goes into a cloud, and in there the snow of all of them is the same: `CLOUD.slope` degrees,
+straight, even and groomed. In the middle of it `Endless.over()` moves the rider from one mountain to the next, by the `x, y, z` that `seam()` works out, and nobody can tell.
+
+- `legOf(run, n, { taste, light })` is leg `n` of a run, a level like any other without a finish, and the same for everybody who asks. `LEGS` are the kinds of mountain; `TASTES` is what a player can ask
+  for, each a list of kinds. A new kind needs a `gate` (it may be the first), a `link` (what is over the brow when it is not) and a `course`; `tests/endless.test.mjs` rides them and says what is missing.
+- `plan.cloud` is `{ above, below }`, or missing on every other level. `cloudAt(plan, d)` is how deep in it one is, and `view.white` is the same for whoever the camera looks at: the sun goes, the air thickens
+  4 m from the lens (`uFog.yz`, `uMood.z`), the band and the wind are muffled. Nothing solid stands in a cloud but the last tower of the lift, on the way in: the lift ends above the line, where the mountain does.
+- **Whatever remembers a place from one frame to the next has to come along**, or the crossing shows. That is what the `shift(…, by)` of `Chase`, `Pose`, `SkiPose`, `Trails`, `Particles`, `Chunks`, `Sluff` and `View` is for,
+  and `Physics.carry()`. `tests/crossing.test.mjs` rides two of everything, one across and one straight on, and compares.
+- If the next mountain is not there yet the cloud goes on: `step()` moves the rider back up by `CLOUD.lap`, as often as it takes.
+- The next mountain goes up while somebody rides. Everything that builds a part of one is a generator which stops every half a millisecond or so; `Slices.run(ms)` takes 1 to 4 ms of every frame, 8 in a pause, 12 in the white.
+  Loading uses the same generators, with `atOnce` or `withBreaks`. Work for the graphics card that has to be waited for yields `WAIT`: with `atOnce` that would wait for ever, so ask for it in one go there
+  (`strips` 0 of `surveying`). Do not keep anything between two `yield`s in a buffer that another mountain could use: `tests/slices.test.mjs` raises three at once and compares every number.
+- `twin()` of the terrain, forest, props and signs is a second one that shares shaders and pictures but owns what stands. `take()` hands that over and gives back what the first had. A part that keeps something else about
+  the mountain needs it in both.
+- Two lights at a crossing are blended in `between()`, half on the way in and half on the way out, in steps that look alike.
+- There is no finish: `leave()` (pause, **End the run**) makes the board, and `note()` writes the distance down on every pause and every new mountain.
 
 ## Forward pass contract (anything drawn into the scene)
 
@@ -548,7 +569,7 @@ Each has a test in `tests/repairs.test.mjs` that begins with the name of the fau
 
 The rest drive headless Chromium (Playwright). Its graphics are done in software, so they are slow, and nothing they time says much about a real GPU.
 
-- `node tools/flow.mjs ride|menus|gear|lessons|levels|card` uses the real page like a person: chooses a level, drops in, steers, jumps, pauses, finishes, changes everything there is to change; rides First Tracks as a beginner who only does what the boards say; rides every level to its end.
+- `node tools/flow.mjs ride|menus|endless|gear|lessons|levels|card` uses the real page like a person: chooses a level, drops in, steers, jumps, pauses, finishes, changes everything there is to change; goes from mountain to mountain on the run that never ends; rides First Tracks as a beginner who only does what the boards say; rides every level to its end.
 - `node tools/together.mjs run|end|lost|doors [port]` needs `npx wrangler dev` running: two browsers in one room over a line that is slow and stalls, and how far what each sees of the other is from what happened.
 - `node tools/shot.mjs 'dev/x.html?a=1' out.png 1280 720` serves the folder, opens the page, waits for `window.__ready`, prints console errors and
   `window.__log`, and saves a screenshot.

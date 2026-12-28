@@ -2,6 +2,7 @@
 // Uses the real page the way a person would and checks what happens at each step.
 //   node tools/flow.mjs ride            choose a level, read the briefing, drop in, steer, jump, pause, finish, go on to the next one, leave
 //   node tools/flow.mjs menus           every briefing, Free Ride's mountains and lights, phone sizes, the wardrobe
+//   node tools/flow.mjs endless         the run without a finish: from one mountain to the next, a pause, the end of it, once more, and what is remembered
 //   node tools/flow.mjs lessons [touch] a beginner who does what the boards of First Tracks say, and nothing else
 //   node tools/flow.mjs levels [id..]   a bot rides every level to the end, with the screen watched all the way
 //   node tools/flow.mjs gear            board or skis: from the title, in the middle of a run, and after coming back another day
@@ -9,7 +10,7 @@
 //   node tools/flow.mjs card            quality change, lost graphics card
 import { createRequire } from 'node:module';
 import { serve } from './serve.mjs';
-import { LEVELS } from '../js/levels.js';
+import { LEVELS, ENDLESS } from '../js/levels.js';
 import { MOVES, describeGoal } from '../js/goals.js';
 const { chromium } = createRequire(import.meta.url)('playwright');
 
@@ -67,6 +68,12 @@ const run = (steps) => G((g, steps) => {
 const ride = async (limit) => { for (;;) { const s = await run(240); if (s.state !== 'run') { await G((g) => { g.held = false; g.last = performance.now(); }); return s; } must(s.t < limit, `still at ${s.d.toFixed(0)} m (${s.mode}) after ${s.t.toFixed(0)} s`); } };
 const finish = async () => { await G((g) => { window.__seen = null; g.ride.respawn(g.world.plan.marks.finish - 25); }); must((await ride(60)).state === 'results', 'no results after the finish'); };
 
+// Everything you may want to press has to be on the screen, whatever its shape. The list of levels scrolls.
+const sizes = async (names) => { const seen = []; for (const [w, h] of [[390, 844], [844, 390], [360, 640], [960, 540]]) {
+  await page.setViewportSize({ width: w, height: h }); await page.waitForFunction(([a, b]) => window.__g.w === a && window.__g.h === b, [w, h]); await page.waitForTimeout(900);
+  for (const name of names) { must(await button(name).isVisible(), `no ${name} button at ${w}x${h}`); await button(name).scrollIntoViewIfNeeded(); const b = await button(name).boundingBox(); must(b.x >= 0 && b.y >= 0 && b.x + b.width <= w + 1 && b.y + b.height <= h + 1, `${name} is off the screen at ${w}x${h}: ${JSON.stringify(b)}`); }
+  seen.push(`${w}x${h}`); } return seen.join(', '); };
+
 if (part === 'ride') {
   const [first, second] = LEVELS;
   await check('a level opens its briefing', async () => { await choose(first); const said = await read(); for (const goal of first.goals) must(said.includes(describeGoal(goal).text), `the briefing does not say "${describeGoal(goal).text}"`); return picture(); });
@@ -100,11 +107,6 @@ if (part === 'ride') {
     must(new Set(seen).size === seen.length && !seen.some((s) => taken.includes(s)), `mountains ${seen.join(', ')}`); return `mountains ${seen.join(', ')}`;
   });
   await check('Free Ride: New mountain raises a different one', async () => { const was = await G((g) => [g.seed, g.mountain]); await click('New mountain'); await page.waitForFunction((s) => window.__g.seed !== s && window.__g.state === 'brief' && window.__g.ready && !window.__g.busy, was[0], { timeout: 90000 }); return picture(); });
-  // Everything you may want to press has to be on the screen, whatever its shape. The list of levels scrolls.
-  const sizes = async (names) => { const seen = []; for (const [w, h] of [[390, 844], [844, 390], [360, 640], [960, 540]]) {
-    await page.setViewportSize({ width: w, height: h }); await page.waitForFunction(([a, b]) => window.__g.w === a && window.__g.h === b, [w, h]); await page.waitForTimeout(900);
-    for (const name of names) { must(await button(name).isVisible(), `no ${name} button at ${w}x${h}`); await button(name).scrollIntoViewIfNeeded(); const b = await button(name).boundingBox(); must(b.x >= 0 && b.y >= 0 && b.x + b.width <= w + 1 && b.y + b.height <= h + 1, `${name} is off the screen at ${w}x${h}: ${JSON.stringify(b)}`); }
-    seen.push(`${w}x${h}`); } return seen.join(', '); };
   await check('the briefing on a phone, upright and on its side', () => sizes(['Drop in', 'All levels', 'New mountain']));
   await check('all levels on a phone, upright and on its side', async () => { await click('All levels'); await until((g) => g.state === 'title'); return sizes(LEVELS.map((l) => l.name)); });
   // Opened while the mountain is still going up, the wardrobe has to stay, and somebody has to stand in it once there is snow to stand on.
@@ -113,6 +115,34 @@ if (part === 'ride') {
     await page.locator('button:visible', { hasText: LEVELS[2].name }).first().click(); await click('Wardrobe'); await until((g) => g.state === 'fitting'); await until((g) => g.ready && !g.busy && g.R === g.mirror.R, 90000); const was = await look();
     const shapes = await sizes(['Outfits', 'Extras', 'Surprise me', 'Done']); await click('Head'); await cell('head', 3); must((await G((g) => g.rider.wear.head)) === 'ears', 'nothing to see of what is tried on'); must((await look()).head === was.head, 'kept something that has yet to be won');
     await click('Jacket'); await cell('main', 13); const now = await look(); must(now.main !== was.main, 'no other colour'); await back('brief'); must((await G((g) => g.rider.wear.head)) === was.head, 'still wearing what was only tried on'); must((await look()).main === now.main, 'forgot the colour'); await back('title'); return shapes;
+  });
+} else if (part === 'endless') {
+  const stands = (ms = 90000) => until((g) => g.state === 'brief' && g.ready && !g.busy, ms), hill = () => G((g) => [g.seed, g.level.kind, g.level.taste, g.endless.first() === g.level]);
+  // The next mountain all at once, and then down to the cloud and through it, with nobody at the keys.
+  const onwards = async () => {
+    await page.evaluate(async () => { const e = window.__g.endless; while (!e.next && e.on) { e.slices.run(40); await new Promise((ok) => setTimeout(ok)); } });
+    const n = await G((g) => { g.ride.respawn(g.world.plan.marks.finish - 60); return g.endless.n; });
+    for (let i = 0; (await G((g) => g.endless.n)) === n; i++) { must(i < 12, 'the next mountain never came'); must((await run(60)).state === 'run', 'the run ended'); }
+    await G((g) => { g.held = false; g.last = performance.now(); });
+  };
+  await check('the briefing says what it is, and what to ask for', async () => { await choose(ENDLESS); const said = await read(); for (const s of ['No goals and no clock', 'Everything', 'Trees', 'Jumps', 'Steep']) must(said.includes(s), `it does not say "${s}"`); return picture(); });
+  await check('another kind of country is another mountain', async () => { const was = await hill(); await click('Jumps'); await until((g) => g.level.taste === 'jumps'); await stands(); const now = await hill(); must(now[1] !== was[1] && now[3], now.join()); return `${was[1]}, then ${now[1]}`; });
+  await check('another light', async () => { await page.locator('.cs :visible', { hasText: 'Northern lights' }).last().click(); await until((g) => g.level.light === 'aurora'); await stands(); must(await G((g) => g.view.cond.id) === 'aurora', 'the sky is another one'); return picture(); });
+  await check('on a phone, upright and on its side', async () => { const s = await sizes(['Drop in', 'All levels', 'New mountain', 'Everything', 'Steep']); await page.setViewportSize({ width: 960, height: 540 }); return s; });
+  await check('the next mountain goes up while somebody rides', async () => { await dropIn(); await until((g) => g.endless.on && g.endless.slices.spent > 5); return `${await G((g) => g.endless.slices.longest.toFixed(1))} ms at most in one piece`; });
+  await check('through the cloud and on, and nothing says that this was it', async () => {
+    const was = await hill(); await onwards(); const now = await hill(); must(now[0] !== was[0], 'the same mountain'); must(await G((g) => g.R === g.ride.state && g.endless.far > 1000 && g.view.cond.id === g.level.light), 'not where they should be'); must(!/All levels/.test(await read()), 'there is a board'); return `${was[1]}, then ${now[1]}; ${await picture()}`;
+  });
+  await check('a pause says how far it was, and writes it down', async () => {
+    await page.keyboard.press('Escape'); await until((g) => g.state === 'pause'); const said = await read(); must(/km, mountain 2/.test(said), said.slice(0, 200)); const far = await G((g) => g.endless.far); must(Math.abs(await G((g) => g.entry().far) - far) < 1, 'not written down'); return `${far.toFixed(0)} m`;
+  });
+  await check('the end of it has a board', async () => { await click('End the run'); await until((g) => g.state === 'results'); const said = await read(); for (const s of ['Over 2 mountains', 'Your first']) must(said.includes(s), `it does not say "${s}": ${said.slice(0, 300)}`); for (const s of ['Ride again', 'New mountain', 'All levels']) must(await button(s).isVisible(), `no ${s}`); return picture(); });
+  await check('once more, from the top of the mountain that stands', async () => { const was = await hill(); await click('Ride again'); await until((g) => g.state === 'run' && g.endless.on); const now = await hill(); must(now[0] === was[0], 'another mountain'); const [d, far, n] = await G((g) => [g.R.d, g.endless.far, g.endless.n]); must(d < 160 && far < 100 && n === 1, `${d} m down, ${far} m on the clock, mountain ${n}`); });
+  await check('whoever gives up at once is back with the levels', async () => { await G((g) => { g.endless.far = 20; g.R.d = 64; }); await page.keyboard.press('Escape'); await until((g) => g.state === 'pause'); await G((g) => { g.endless.far = 20; }); await click('End the run'); await until((g) => g.state === 'title'); must(/Farthest: \d/.test(await read()), 'the farthest is not on the title'); return picture(); });
+  await check('it is remembered the next day, and New mountain is another run', async () => {
+    await page.reload(); await page.evaluate(async () => { const m = await import('/js/main.js'), k = await import('/js/gl.js'); window.__g = m.game; window.__gl = () => k.gl; m.game.fixedScale = 0.3; });
+    await until((g) => g.state === 'title' && !g.busy, 90000); must(/Farthest: \d/.test(await read()), 'forgotten'); await choose(ENDLESS); must(/Farthest/.test(await read()), 'the briefing does not know it'); const was = await hill(); must(was[2] === 'jumps', 'the kind of country is forgotten');
+    await click('New mountain'); await page.waitForFunction((s) => window.__g.seed !== s, was[0]); await stands(); return `${was[1]}, then ${(await hill())[1]}`;
   });
 } else if (part === 'lessons') {
   await check('First Tracks, by somebody who only does what the boards say', async () => {

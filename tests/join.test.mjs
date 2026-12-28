@@ -69,6 +69,11 @@ test('what the autopilot does wins nothing, and what the player had is still the
   assert.deepEqual(e.won, ['joy.flip']); assert.deepEqual(store.all.prizes, had);
 });
 
+test('on a run that never ends the speed counts for the prize, although nobody finishes it', () => {
+  const store = storage(), { bus, e } = earn(store); bus.emit('enough', { topSpeed: 35 }); assert(!e.has('deck.comet'));
+  bus.emit('enough', { topSpeed: 37 }); assert(e.has('deck.comet')); assert(store.all.prizes.won.includes('deck.comet')); assert(!e.has('head.beanie'), 'that one is for a finish');
+});
+
 test('R spoils a clean run for the prize as it does for the goal; being put back by the game does not', () => {
   const won = (e) => { const t = earn(storage()); t.bus.emit('respawn', e); t.bus.emit('finish', { topSpeed: 1 }); return t.e.has('head.beanie'); };
   assert(!won({ asked: true })); assert(won({ asked: false })); assert(won({}));

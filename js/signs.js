@@ -66,6 +66,11 @@ class Art {
     g.save(); g.translate(...end); g.rotate(aim(0.995)); this.poly(h, 0, -head * 0.1 - grow, -h * 0.8, -head * 0.1 - grow, h * 0.8); g.restore();
   }
 }
+// A sheet to paint on.
+function blank(width, height, gear) {
+  const g = Object.assign(document.createElement('canvas'), { width, height }).getContext('2d'), a = new Art(g); a.gear = gear;
+  g.fillStyle = '#000'; g.fillRect(0, 0, width, height); return a;
+}
 const ring = (cx, cy, rx, ry, from, to) => (t) => { const a = lerp(from, to, t) * PI / 180; return [cx + cos(a) * rx, cy + sin(a) * ry]; };
 const curve = (a, b, c, d) => (t) => {
   const u = 1 - t, k = [u * u * u, 3 * u * u * t, 3 * u * t * t, t * t * t];
@@ -454,11 +459,11 @@ class Geo {
     }
   }
 
-  // Everything fn draws is one thing: it is culled as a whole. What close() draws is only there when you stand near.
-  thing(fn) {
+  // Everything this work draws is one thing: it is culled as a whole. What close() draws is only there when you stand near.
+  *thing(work) {
     const { core, fine } = this, t = { core: core.length, fine: fine.length }, from = this.n;
     const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
-    fn();
+    yield* work;
     t.nCore = core.length - t.core; t.nFine = fine.length - t.fine;
     for (let i = from; i < this.n; i++) for (let k = 0; k < 3; k++) {
       const q = this.f[i * 8 + k];
@@ -574,16 +579,16 @@ const archKey = (s) => `arch ${s.zone} ${round(s.w * 4)}`; // the same name on a
 const codeOf = (zone) => ZONES[zone]?.code || 'blue';
 
 // picture: of the banner, flag: for the flags on the towers, ink and flagInk: the numbers of their dark inks, hex: the colour of pads and pennants.
-function gateway(G, { w, wide, tall, under, picture, ink, flag, flagInk, hex }, low) {
+function* gateway(G, { w, wide, tall, under, picture, ink, flag, flagInk, hex }, low) {
   const half = w / 2, b = wide / 2, sag = w * 0.035;
   let snow = -1e9;
   for (let x = -b - 2; x <= b + 2; x += 2) snow = max(snow, G.snow(x, 0)); // where the slope tilts the high side counts
   const foot = snow + under, head = foot + tall;
   const tops = [-1, 1].map((k) => max(head + 0.62 + sag, G.snow(k * half, 0) + under));
   const cable = (x) => lerp(tops[0], tops[1], (x / half + 1) / 2) - sag * (1 - (x / half) ** 2);
-  [-1, 1].forEach((k, i) => tower(G, k * half, tops[i], k, w > 20 ? 1 : 0.8, { flag, flagInk, hex }, low));
-  line(G, cable, half, b, hex, low);
-  banner(G, b, foot, head, picture, ink, low);
+  for (const [i, k] of [-1, 1].entries()) { tower(G, k * half, tops[i], k, w > 20 ? 1 : 0.8, { flag, flagInk, hex }, low); yield; }
+  line(G, cable, half, b, hex, low); yield;
+  banner(G, b, foot, head, picture, ink, low); yield;
 
   G.pen(M.PAINT, HEX.iron, { par: 0.5, thin: 0.012 });
   for (const x of [-b - 0.1, -b * 0.36, b * 0.36, b + 0.1]) G.pole([[x, head + 0.1, 0], [x, cable(x), 0]], 0.012, 3, { ends: false });
@@ -1057,8 +1062,8 @@ uniform float uPower; flat out vec4 vPos, vBox, vTint, vFoot; flat out float vOn
 void main(){
   vec2 q=vec2(gl_VertexID&1,gl_VertexID>>1)*2.0-1.0;
   vec3 d=aPos.xyz-uCam.xyz; float l=length(d), R=aTint.w;
-  vPos=vec4(d,aPos.w); vBox=aBox; vTint=aTint; vFoot=aFoot; vOn=uPower*smoothstep(560.0,340.0,l);
-  if (vOn<=0.0) { gl_Position=vec4(2.0,2.0,2.0,1.0); return; }
+  vPos=vec4(d,aPos.w); vBox=aBox; vTint=aTint; vFoot=aFoot; vOn=uPower*smoothstep(560.0,340.0,l)*exp(-uFog.w*max(l-uFog.y,0.0));
+  if (vOn<=0.002) { gl_Position=vec4(2.0,2.0,2.0,1.0); return; }
   if (l<R*1.2) { gl_Position=vec4(q,0.0,1.0); return; } // inside it, or nearly: it may be anywhere in the picture
   vec3 f=d/l, r=normalize(cross(f,vec3(0.0,1.0,0.0))+vec3(1e-5,0.0,0.0)), u=cross(r,f);
   gl_Position=uViewProj*vec4(aPos.xyz+(r*q.x+u*q.y)*R/sqrt(1.0-R*R/(l*l)),1.0);
@@ -1116,11 +1121,11 @@ const INST = 20;             // floats of an instance, see PLACE_GLSL
 
 // The typeface comes over the net and may be late: letter everything again when it is here. Asked for by name, because Safari does not tell
 // by itself, and only once: whoever waits stays in memory, and there are new signs after every change of quality.
-let latest = null, asked = null;
+let latest = null, asked = null, cuts = 0;
 async function typeface() {
   const link = document.querySelector('link[href*="Anybody"]');
   if (link && !link.sheet) await new Promise((r) => link.addEventListener('load', r, { once: true }));
-  if ((await document.fonts.load('800 50px Anybody')).length) latest.letter();
+  if ((await document.fonts.load('800 50px Anybody')).length) { cuts++; latest.letter(); }
 }
 
 // One shape, drawn in many places at once.
@@ -1166,10 +1171,7 @@ export class Signs {
     for (const s of signs) {
       if (s.kind === 'flag') continue;
       G.o = [s.x, s.y, s.z]; G.yaw = s.yaw || 0;
-      G.thing(() => {
-        const first = G.n, lamps = this.build(G, s, pics);
-        if (lamps) G.shine(lamps, first, G.n);
-      });
+      yield* G.thing(this.putUp(G, s, pics));
       yield;
     }
     this.solid = G.n ? G.mesh() : null; this.pools = poolMesh(G.pools); yield;
@@ -1198,26 +1200,37 @@ export class Signs {
   }
   letter() { return atOnce(this.lettering()); }
   *lettering() {
-    if (!this.world) return null;
-    const k = this.low ? 0.5 : 1, w = WIDE * k, h = this.high * k, canvas = Object.assign(document.createElement('canvas'), { width: w, height: h });
-    const g = canvas.getContext('2d'), a = new Art(g); a.gear = this.gear;
-    g.fillStyle = '#000'; g.fillRect(0, 0, w, h);
-    for (const p of this.all) { a.at(p.x * k, p.y * k, k, () => p.draw(a, p.w, p.h)); yield; }
+    if (!this.world) return null; this.cut = cuts;
+    const k = this.low ? 0.5 : 1, w = WIDE * k, h = this.high * k, o = { w, h, ifmt: gl.RGBA8, fmt: gl.RGBA, type: gl.UNSIGNED_BYTE, mips: true, aniso: true };
+    if (this.like?.t) { // beside a mountain that stands: the graphics card copies what is on both, and only the names are painted
+      const e = APART / 2, atlas = this.atlas = new Tex({ ...o, mips: false }); atlas.copy(this.like, ceil(this.deep * k)); yield;
+      for (const p of this.all) if (p.y > this.deep) {
+        const x = floor((p.x - e) * k), y = floor((p.y - e) * k), sheet = blank(ceil((p.x + p.w + e) * k) - x, ceil((p.y + p.h + e) * k) - y, this.gear);
+        sheet.at(p.x * k - x, p.y * k - y, k, () => p.draw(sheet, p.w, p.h)); yield; atlas.put(x, y, sheet.g.canvas); yield;
+      }
+      atlas.shrink(); yield; return null;
+    }
+    const sheet = blank(w, h, this.gear);
+    for (const p of this.all) { sheet.at(p.x * k, p.y * k, k, () => p.draw(sheet, p.w, p.h)); yield; }
     this.atlas?.free();
-    this.atlas = new Tex({ w, h, ifmt: gl.RGBA8, fmt: gl.RGBA, type: gl.UNSIGNED_BYTE, data: canvas, mips: true, aniso: true });
-    return canvas; // to look at in dev/signs.html
+    this.atlas = new Tex({ ...o, data: sheet.g.canvas });
+    return sheet.g.canvas; // to look at in dev/signs.html
   }
 
+  *putUp(G, s, pics) {
+    const first = G.n, lamps = yield* this.build(G, s, pics);
+    yield; if (lamps) G.shine(lamps, first, G.n);
+  }
   // Returns the lamps of the sign, if it has any.
-  build(G, s, pics) {
+  *build(G, s, pics) {
     const { low } = this;
     if (s.kind === 'arch') {
       const code = codeOf(s.zone), [, , ink, hex] = CODES[code], wide = bannerWidth(s.w);
-      return gateway(G, { ...ARCH, w: s.w, wide, picture: pics[archKey(s)], ink, flag: pics['flag ' + code], flagInk: ink, hex }, low);
+      return yield* gateway(G, { ...ARCH, w: s.w, wide, picture: pics[archKey(s)], ink, flag: pics['flag ' + code], flagInk: ink, hex }, low);
     }
     if (s.kind === 'lesson') {
       const picture = pics['lesson ' + s.id], flag = pics['flag green'];
-      return gateway(G, { ...LESSON, w: s.w || LESSON.w, picture, ink: 0, flag, flagInk: 1, hex: HEX.yellow }, low);
+      return yield* gateway(G, { ...LESSON, w: s.w || LESSON.w, picture, ink: 0, flag, flagInk: 1, hex: HEX.yellow }, low);
     }
     if (s.kind === 'fork') return fork(G, [pics['left ' + s.left], pics['right ' + s.right]], low);
     if (s.kind === 'jump') jumpBoard(G, s, pics['warn ' + s.what], pics['word ' + s.what], low);
@@ -1248,10 +1261,10 @@ export class Signs {
 
   connect(bus) {
     const gate = (name, fn) => bus.on(name, (e) => { const i = this.index?.get(e.run * 1000 + e.i); if (i !== undefined) fn(i); });
-    const off = [gate('gate', (i) => this.take(i)), gate('gateMiss', (i) => { this.mark[i] = 2; }), bus.on('start', () => this.reset())];
+    const off = [gate('gate', (i) => this.through(i)), gate('gateMiss', (i) => { this.mark[i] = 2; }), bus.on('start', () => this.reset())];
     return () => off.forEach((f) => f());
   }
-  take(i) {
+  through(i) {
     const { state, swing } = this, l = hypot(this.vx, this.vz) || 1;
     this.mark[i] = state[i * 5] = state[i * 5 + 1] = state[i * 5 + 4] = 1;
     for (let p = i * 4; p < i * 4 + 4; p++) { swing[p * 2] += this.vx / l * 1.6; swing[p * 2 + 1] += this.vz / l * 1.6; }
@@ -1346,7 +1359,7 @@ export class Signs {
       if (FINE[quality]) this.span(view.planes, true, FINE[quality]);
       gl.disable(gl.CULL_FACE);
     }
-    if (this.count) {
+    if (this.count || this.trying) {
       p.inst.use().set(shared()).set(set);
       for (const f of this.flocks) this.flock(f);
     }
@@ -1356,7 +1369,7 @@ export class Signs {
     const { setS, p, shade } = this, { radius, size } = this.view.shadows;
     setS.uVP = viewProj; setS.uTexel = 2 * radius[i] / size;
     if (this.solid) { p.solidS.use().set(setS); this.span(planes, false, FAR); }
-    if (this.count && this.within(shade, planes)) { p.instS.use().set(setS); this.flock(shade); }
+    if (this.trying || this.count && this.within(shade, planes)) { p.instS.use().set(setS); this.flock(shade); }
   }
   // Over the finished picture, and only at night: by day nobody would see it.
   light(post) {
@@ -1374,8 +1387,8 @@ export class Signs {
     return false;
   }
   flock(f) {
-    if (!f.n) return;
-    f.mesh.draw(f.n); this.stats.calls++; this.stats.tris += f.n * f.mesh.count / 3;
+    if (!f.n && !this.trying) return;
+    f.mesh.draw(f.n || 1); this.stats.calls++; this.stats.tris += f.n * f.mesh.count / 3;
   }
   // One call from the first sign in view to the last, or for their small parts. They stand in a row down the hill, so few in between are
   // out of view.
@@ -1394,6 +1407,6 @@ export class Signs {
     freeMesh(this.solid); freeMesh(this.pools); this.atlas?.free();
     this.solid = this.pools = this.atlas = this.world = null; this.count = 0;
   }
-  twin() { return twin(this, { solid: null, pools: null, atlas: null, world: null, sheet: [...this.sheet] }); }
-  take(second) { take(this, second); }
+  twin() { return twin(this, { solid: null, pools: null, atlas: null, world: null, sheet: [...this.sheet], like: this.atlas }); }
+  take(second) { take(this, second); this.like = null; if (this.cut !== cuts) this.letter(); }
 }

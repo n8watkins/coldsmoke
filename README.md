@@ -26,6 +26,10 @@ Ten runs, and all of them are open from the start. Each has three goals: reach o
 | **Top to Bottom** | The whole mountain, crevasse and all | 3.4 km from a summit above the clouds to a village in the valley |
 | **Free Ride** | A new mountain every time | Every seed is a different mountain with its own name, at first light, on a bluebird day or under the northern lights |
 
+**Endless** stands below them and has no goals and no finish line. At the foot of a mountain you ride into a cloud, and out of it you come onto the next
+one, which went up while you were riding. Ask for everything, or only for trees, for jumps or for steep country. Blue sky turns to northern lights and
+those to a sunrise as you go. When you have had enough, pause and end the run: the farthest you ever came is remembered.
+
 Spin, flip, grab and slide rails to build a combo. Ride through gates and pass close to trees to stretch it. Land it to bank the points;
 crash and they are gone. The biggest jump of every run is played back at the end.
 

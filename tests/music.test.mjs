@@ -203,6 +203,20 @@ test('the chime of the button that starts a ride is heard to its end', async () 
   }
 });
 
+test('in a cloud the band plays from behind it, and out of it nothing is missing', async () => {
+  for (const { id = 'front' } of loud) {
+    const { bus, audio, ride, R } = await onAir(id), { mix } = audio, { shut } = mix; let lid = 20000; mix.shut = function (f, ...a) { lid = f; return shut.call(this, f, ...a); };
+    audio.setScene('run'); bus.emit('start', {}); ride(8); assert.equal(lid, 20000, id);
+    let last = lid; for (let w = 0; w <= 1; w += 0.02) { audio.white = Math.min(w, 1); ride(1 / 30); assert.ok(lid <= last, `${id}: ${lid} after ${last}`); last = lid; } audio.white = 1; ride(0.1); assert.equal(Math.round(lid), 900, `${id}: deep in it`);
+    bus.emit('takeoff', { big: true }); R.mode = 'air'; R.air = { big: true, eta: 1 }; ride(0.6, (r) => { r.air.eta -= 1 / 30; }); assert.equal(lid, 420, `${id}: a jump has a lid of its own`);
+    R.mode = 'ground'; R.air = null; bus.emit('land', { quality: 'perfect', impact: 0.6 }); ride(1); assert.equal(Math.round(lid), 900, `${id}: and then the cloud is still there`);
+    audio.setScene('pause'); ride(0.3); assert.equal(lid, 360); audio.setScene('run'); ride(0.3); assert.equal(Math.round(lid), 900, `${id}: also after a pause`);
+    audio.white = 0; ride(0.1); assert.equal(lid, 20000, `${id}: out of it`); audio.white = 1; ride(0.1); audio.setScene('results'); ride(0.2); assert.equal(lid, 20000, `${id}: no cloud over the board at the end`);
+    let echo = 1; mix.wash.gain.setTargetAtTime = (v) => { echo = v; }; audio.setScene('run'); bus.emit('start', {}); ride(1); assert.equal(echo.toFixed(1), '1.6'); audio.setScene('pause'); ride(0.3); audio.setScene('results'); ride(0.3);
+    assert.equal(echo, 1, `${id}: nor its echo, also when the run was ended from a pause`); assert.equal(audio.errors, 0);
+  }
+});
+
 test('instruments that could not be made are tried again', async () => {
   const { audio } = await onAir('front'), { bank } = audio, { load } = bank;
   bank.load = async () => { throw new Error('no memory'); }; await assert.rejects(bank.own(songOf('thaw')));

@@ -8,7 +8,7 @@
 // The game never waits for any of it: a run goes on when the line is down, and the others only see somebody fade away.
 import { Net, roomsAt, linkTo, anyName } from './net.js';
 import { Track, headOf, cleanCode, cleanName, printOf } from './wire.js';
-import { LEVELS, levelOf } from './levels.js';
+import { ENDLESS, LEVELS, levelOf } from './levels.js';
 import { CONDITIONS } from './atmosphere.js';
 import { dress, packLook, readLook } from './looks.js';
 import { sat } from './math.js';
@@ -43,13 +43,13 @@ export class Together {
   get level() { return levelOf((this.want || this.room.hill).level); }
   // The mountain and the light of the room, for Game.choose: a level's own everywhere but on a free ride. null when we are on our own.
   at(level) { const h = this.on && (this.want || this.room.hill); return h && h.level === level.id ? h : null; }
-  hillOf(level) { const { game } = this, light = level.light || game.settings.condition; return { level: level.id, seed: level.seed || game.settings.seed, light }; }
+  hillOf(level) { const { game } = this; if (level.id === ENDLESS.id) level = game.nextUp(); const light = level.light || game.settings.condition; return { level: level.id, seed: level.seed || game.settings.seed, light }; }
 
   // The picture is being built afresh, after it was lost or for another quality. There is nothing to draw in and nowhere to go until home().
   get shut() { const { busy, raising } = this.game; return busy && !raising; }
 
   // The one the game has chosen, wherever it came from.
-  get stands() { const { level, seed, condition } = this.game; return { level: level.id, seed, light: condition.id }; }
+  get stands() { const { level, seed, condition } = this.game; if (level.id === ENDLESS.id) return this.hillOf(level); return { level: level.id, seed, light: condition.id }; }
 
   // ---- What the player presses -------------------------------------------------------------------------------------------------------
   // True when a press was about the room, so the game need not look at it.

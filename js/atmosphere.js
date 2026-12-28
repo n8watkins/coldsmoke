@@ -2,6 +2,7 @@
 // work out the sun's colour and the ambient light, so snow and sky always agree.
 import { gl, Program, Target, FS_VS, fullscreen, fmtHDR, FRAME_GLSL } from './gl.js';
 import { DEG, clamp, lerp, norm, dot } from './math.js';
+import { atOnce } from './slices.js';
 
 const dir = (az, el) => { const a = az * DEG, e = el * DEG; return [Math.sin(a) * Math.cos(e), Math.sin(e), -Math.cos(a) * Math.cos(e)]; };
 
@@ -60,7 +61,8 @@ function skyRadiance(v, sun, power, mie) {
 }
 
 // Second-order spherical harmonics of the light arriving from sky and sunlit snow, as irradiance / pi.
-export function light(cond) {
+export const light = (cond) => atOnce(lighting(cond));
+export function* lighting(cond) { // in slices: see slices.js
   const sun = norm(cond.sun);
   let sunCol, sky;
   if (cond.night) {
@@ -79,7 +81,8 @@ export function light(cond) {
     const y = 1 - (2 * (i + 0.5)) / N, r = Math.sqrt(1 - y * y), p = i * 2.399963;
     dirs.push([Math.cos(p) * r, y, Math.sin(p) * r]);
   }
-  const rad = dirs.map((d) => { if (d[1] <= 0) return null; const s = sky(d); for (let k = 0; k < 3; k++) E[k] += s[k] * d[1] * (4 * Math.PI) / N; return s; });
+  const rad = [];
+  for (const d of dirs) { if (d[1] <= 0) { rad.push(null); continue; } const s = sky(d); for (let k = 0; k < 3; k++) E[k] += s[k] * d[1] * (4 * Math.PI) / N; rad.push(s); if (!(rad.length & 7)) yield; }
   const bounce = [0, 1, 2].map((k) => 0.80 * (E[k] / Math.PI + sunCol[k] * sun[1] * 0.62));
   for (let i = 0; i < N; i++) {
     const [x, y, z] = dirs[i], L = rad[i] || bounce, w = (4 * Math.PI) / N;
@@ -218,9 +221,9 @@ export class Atmosphere {
     this.auroraP = new Program('aurora', FS_VS, AURORA_FS);
     this.rt = new Target(256, 256, { color: [{ ...fmtHDR(), wrap: gl.CLAMP_TO_EDGE }] });
   }
-  set(cond) {
+  set(cond, L = light(cond)) {
     this.cond = cond;
-    this.L = light(cond);
+    this.L = L;
     this.rt.bind();
     gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND);
     this.bakeP.use().set({ uSun: this.L.sun, uPower: cond.power, uMie: cond.mie, uNight: cond.night, uHorizon: cond.horizon });

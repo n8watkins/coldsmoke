@@ -25,7 +25,9 @@ import { Physics } from './physics.js';
 import { Autopilot } from './autopilot.js';
 import { MEDALS } from './tricks.js';
 import { settingsFrom, addLevels, addBests, addMoves, addSettings, marks } from './keep.js';
-import { LEVELS, levelOf } from './levels.js';
+import { LEVELS, ENDLESS, levelOf } from './levels.js';
+import { Endless } from './endless.js';
+import { TASTES } from './chain.js';
 import { Goals, describeGoal, medalFor, movesIn } from './goals.js';
 import { Judges } from './judges.js';
 import { Lessons } from './lessons.js';
@@ -140,6 +142,7 @@ export class Game {
     this.losses = [];                               // when the picture was lost, lately
     this.earn = new Earn({ bus, store, record: () => this.record, light: () => this.condition?.id, watched: this.bot });
     this.judges = new Judges(bus); this.goals = new Goals(bus); this.lessons = new Lessons(bus);
+    this.endless = new Endless(this);
     // ?level=night-shift opens a level, ?seed=12 any mountain, ?cond=0 to 2 any light.
     this.choose(query.has('level') ? levelOf(query.get('level')) : query.has('seed') || !ui.brief ? levelOf('free') : this.nextUp());
     this.asked = query.has('level') || query.has('seed') ? this.level : null; // the one to have chosen on the first title
@@ -168,8 +171,8 @@ export class Game {
   // Whatever the storage holds, made into settings. What this version does not know stays in there.
   tidy(saved) {
     const loud = (v) => v >= 0 && v <= 1, tier = (v) => Object.hasOwn(TIERS, v);
-    const s = settingsFrom(saved, { quality: 'auto', music: 0.7, effects: 0.8, muted: false, station: 'front', gear: 'board', keys: true, seed: 7, condition: 'bluebird' },
-      { quality: (v) => v === 'auto' || tier(v), auto: tier, music: loud, effects: loud, own: (v) => readyOf(readLook(v)) < 0, seed: (v) => Number.isInteger(v) && v > 0, condition: (v) => CONDITIONS.some((c) => c.id === v) });
+    const s = settingsFrom(saved, { quality: 'auto', music: 0.7, effects: 0.8, muted: false, station: 'front', gear: 'board', keys: true, seed: 7, condition: 'bluebird', taste: 'mix' },
+      { quality: (v) => v === 'auto' || tier(v), auto: tier, music: loud, effects: loud, own: (v) => readyOf(readLook(v)) < 0, seed: (v) => Number.isInteger(v) && v > 0, condition: (v) => CONDITIONS.some((c) => c.id === v), taste: (v) => TASTES.some((t) => t.id === v) });
     s.look = readLook(s.look ?? s.outfit); delete s.outfit; // it used to be the number of one of four
     return s;
   }
@@ -199,12 +202,13 @@ export class Game {
   // ---- Levels -------------------------------------------------------------------------------------
   // Free Ride goes wherever and whenever the player likes. The others have a mountain and a light of their own.
   choose(level) {
+    if (level.id === ENDLESS.id) level = this.endless.first();
     const { query, settings } = this, shared = this.together?.at(level), light = (!shared && CONDITIONS[query.get('cond') ?? -1]) || CONDITIONS.find((c) => c.id === (shared?.light || level.light || settings.condition)) || CONDITIONS[0];
     this.level = level; this.seed = shared?.seed || this.seedOf(level);
     if (light !== this.condition) { this.condition = light; this.recolour = light; }
   }
   // Its own mountain, else the one in the address, else the player's. (?level=old-growth&seed=5 tries that level elsewhere.)
-  seedOf(l) { const asked = +this.query.get('seed'); return asked && (!l.seed || l.id === this.query.get('level')) ? asked : l.seed || this.settings.seed; }
+  seedOf(l) { if (l.run) return l.seed; const asked = +this.query.get('seed'); return asked && (!l.seed || l.id === this.query.get('level')) ? asked : l.seed || this.settings.seed; }
   entry(l = this.level) { return this.record[l.id] ||= { done: [false, false, false], best: 0 }; }
   // The score to beat here. On a free ride that is the best on this mountain, not on any other.
   best() { return this.level.seed ? this.entry().best : this.bests[this.seed] || 0; }
@@ -221,7 +225,7 @@ export class Game {
   // What a menu shows of a level.
   card(l) {
     const { id, n, name, grade, about, light } = l, { done } = this.entry(l);
-    return { id, n, name, grade, about, light, goals: l.goals.map((g, i) => ({ ...describeGoal(g), done: done[i] })), medal: this.medal(l), best: this.entry(l).best };
+    return { id, n, name, grade, about, light, leg: l.run && l, goals: l.goals.map((g, i) => ({ ...describeGoal(g), done: done[i] })), medal: this.medal(l), best: this.entry(l).best, far: this.entry(l).far };
   }
 
   // ---- Loading ------------------------------------------------------------------------------------
@@ -337,12 +341,16 @@ export class Game {
       gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); // wait for the driver to have done it
       await breathe(); if (this.dead) throw new Error(LOST);
     }
+    // Lumps of snow come off only at speed. And a run without an end gets to gates, a crevasse and a night while nobody is loading anything.
+    const { cond } = view, more = plan.cloud ? [this.particles.chunks, this.signs, this.props] : [this.particles.chunks]; for (const p of more) p.trying = true;
+    if (plan.cloud && !cond.night) view.cond = { ...cond, night: 0.03 };
+    this.paint(this.chase.update(this.R, 1 / 60)); view.cond = cond; for (const p of more) p.trying = false; gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); await breathe(); if (this.dead) throw new Error(LOST);
   }
 
   // ---- Screens ------------------------------------------------------------------------------------
   // Behind the menu the autopilot rides, starting somewhere new each time. The first time it waits at the gate for the view.
   attract() {
-    const { zones } = this.world.plan, spots = [0, ...zones.slice(1, -1).map((z) => z.d0 - 30)];
+    const { zones, cloud } = this.world.plan, spots = [...(cloud?.above ? [] : [0]), ...zones.slice(1, -1).map((z) => z.d0 - (cloud?.above ? 0 : 30))]; // not in a cloud
     this.demo.reset(); this.pilot.reset();
     const d = spots[(this.turn = (this.turn ?? -1) + 1) % spots.length];
     this.wait = d ? 0 : 9;
@@ -366,10 +374,10 @@ export class Game {
   show() {
     if (this.together.show()) return;
     const { ui, level, seed, settings } = this, sky = { conditions: CONDITIONS, condition: this.condition.id, mountain: mountainName(seed), seed, best: this.best() };
-    if (this.state === 'title') ui.title({ levels: LEVELS.map((l) => this.card(l)), level: (this.asked || this.nextUp()).id, next: this.nextUp().id, settings, ...sky });
-    else { const card = this.card(level); ui.brief({ level: card, goals: card.goals, plan: this.ready ? this.world.plan : null, ...sky }); }
+    if (this.state === 'title') ui.title({ levels: LEVELS.map((l) => this.card(l)), level: (this.asked || this.nextUp()).id, next: this.nextUp().id, settings, endless: this.card(ENDLESS), ...sky });
+    else { const card = this.card(level); ui.brief({ level: card, goals: card.goals, plan: this.ready ? this.world.plan : null, taste: settings.taste, ...sky }); }
   }
-  quiet() { this.goals.stop(); this.lessons.stop(); }
+  quiet() { this.goals.stop(); this.lessons.stop(); this.endless.stop(); }
   // Somebody wants to set off. If these graphics have been too much, with lighter ones, which take a while: nobody sets off in a tab that nobody looks at.
   async depart() {
     this.eager = false;
@@ -380,18 +388,18 @@ export class Game {
     this.drop();
   }
   drop() {
-    const { ride, goals, lessons, level, world } = this;
+    const { ride, goals, lessons, level, world } = this; this.endless.stop(); // while it is still known what the last one was worth
     this.audio.unlock(); this.asked = null;
     const wait = this.together.gate(), alone = !this.together.n; ride.aside = this.together.aside;
     this.state = 'run'; this.R = ride.state; this.R.gear = this.settings.gear; ride.reset(); this.pilot.reset(); this.replay.reset(); this.fresh(); this.forest.reset();
     this.judges.start(level.judged ? world.plan : null);
     const { done } = this.entry(), all = level.goals.findIndex((g) => g.kind === 'moves'); // whoever still has to try all the moves is told when for each, known or not
     goals.set(level.goals, done, world.plan); lessons.set(world, all >= 0 && !done[all] ? [] : this.known);
-    this.ui.ride(world.plan, { level: this.card(level), goals: goals.report(), taught: alone }); this.audio.setScene('run'); this.time = 1; this.over = 0;
-    this.earn.start(ride.state); this.gate = wait; if (!wait) this.off();
+    this.ui.ride(world.plan, { level: this.card(level), goals: goals.report(), taught: alone, trip: level.run ? this.endless : null }); this.audio.setScene('run'); this.time = 1; this.over = 0;
+    this.endless.begin(); this.earn.start(ride.state); this.gate = wait; if (!wait) this.off();
   }
   // Go. With friends that is when the three seconds are up, and nobody's lessons hold up the others.
-  off() { this.gate = false; this.goals.start(this.ride.state); if (!this.together.n) this.lessons.start(); this.ride.start(); }
+  off() { this.gate = false; this.goals.start(this.ride.state); if (!this.together.n) this.lessons.start(); this.ride.start(); if (this.endless.gate) this.ride.respawn(this.endless.gate); }
   // ---- The wardrobe -------------------------------------------------------------------------------
   // The player in the snow in front of you, see mirror.js. It opens from the title, the briefing and the results and goes back there.
   fitting(row = null) {
@@ -417,7 +425,7 @@ export class Game {
     const on = this.waving > 0; this.waving = Math.max(0, this.waving - dt);
     R.wave = on ? damp(R.wave, 1, 8, dt) : R.wave < 0.005 ? 0 : damp(R.wave, 0, 7, dt); R.look = on ? this.company.near(R, 45) || this.together.near(R, 45) : null;
   }
-  pause() { if (this.state !== 'run' || this.over) return; this.state = 'pause'; this.ui.pause(true); this.audio.setScene('pause'); this.bus.emit('pause', {}); }
+  pause() { if (this.state !== 'run' || this.over) return; this.state = 'pause'; this.endless.note(); this.ui.pause(true); this.audio.setScene('pause'); this.bus.emit('pause', {}); }
   resume() { if (this.state !== 'pause') return; this.state = 'run'; this.ui.pause(false); this.audio.setScene('run'); this.bus.emit('resume', {}); }
   // Over the line. What it was worth is written down at once: the page may be closed before the board comes up, which waits for the cheering.
   // Once: whoever is put back on the line after running into something may cross it again.
@@ -429,12 +437,12 @@ export class Game {
     this.keep('levels'); this.keep('bests'); return { best, isNew };
   }
   results() {
-    const { result: r, level, goals, banked: { best, isNew } } = this;
+    const { result: r, level, goals, banked: { best, isNew, far, farther } } = this;
     this.state = 'results'; this.quiet();
     const photo = this.replay.best ? this.photograph() : null;
     this.fresh(); this.clip();
-    const up = this.upNext = this.nextUp(level), next = this.ui.brief ? up && { id: up.id, name: up.name } : Object.entries(MEDALS).map(([medal, score]) => ({ medal, score })).filter((m) => m.score > r.score).sort((a, b) => a.score - b.score)[0] || null;
-    this.told = [r, { best, isNew, photo, next, level: this.card(level), goals: goals.report(), medal: goals.medal, won: this.earn.take() }]; this.was = this.settings.look; this.tell(); this.audio.setScene('results');
+    const up = this.upNext = level.id === ENDLESS.id ? null : this.nextUp(level), next = this.ui.brief ? up && { id: up.id, name: up.name } : Object.entries(MEDALS).map(([medal, score]) => ({ medal, score })).filter((m) => m.score > r.score).sort((a, b) => a.score - b.score)[0] || null;
+    this.told = [r, { best, isNew, photo, next, level: this.card(level), goals: goals.report(), medal: goals.medal, won: this.earn.take(), ...(level.run && { far, farther, air: { bigAir: this.replay.best?.air } }) }]; this.was = this.settings.look; this.tell(); this.audio.setScene('results');
   }
   clip() { if (this.replay.best) { this.R = this.replay.rewind(); this.cinema.cover(this.replay); } else { this.R = this.ride.state; this.cinema.orbit(); } }
   tell() { this.retake(); this.told[1].friends = this.together.board(); this.ui.results(...this.told); }
@@ -450,7 +458,7 @@ export class Game {
     for (const end = up + (down - up) * 0.5; replay.pos < end;) { replay.play(1 / 60); rider.update(R, 1 / 60, world); }
     const cam = this.cinema.still(R, view.light.sun), keep = [view.focus, view.fade, view.motionBlur, view.blur];
     this.canvas.width = W; this.canvas.height = H; view.resize(W, H, 1);
-    this.dip = 1; this.expose(R, 1); // set the exposure for where the jump was, not for where the run ended
+    this.dip = 1; this.endless.air(R, 1); this.expose(R, 1); // set the exposure for where the jump was, not for where the run ended
     if (view.cond.night) { // night photographers bring a flash, and hold it well off to one side
       const [dx, , dz] = cam.dir, at = [cam.pos[0] - dz * 3.2, cam.pos[1] + 1.8, cam.pos[2] + dx * 3.2];
       view.lamp = { pos: at, dir: norm([R.pos[0] - at[0], R.pos[1] + 0.8 - at[1], R.pos[2] - at[2]]), power: 1.7 };
@@ -472,7 +480,7 @@ export class Game {
       await this.depart();
     }
     else if (name === 'resume') this.resume();
-    else if (name === 'quit') this.title();
+    else if (name === 'quit') { if (!this.endless.leave()) this.title(); } // a run without a finish ends here, and has a board too
     else if (name === 'level' || name === 'next') {
       const level = name === 'level' ? levelOf(value) : this.upNext;
       if (!level) return;
@@ -481,12 +489,14 @@ export class Game {
     }
     else if (name === 'reroll') {
       this.reseed(); this.query.delete('seed');
-      if (this.ui.brief) return this.brief(levelOf('free'));
+      if (this.ui.brief) return this.brief(levelOf(this.level.id === ENDLESS.id ? ENDLESS.id : 'free'));
       this.choose(this.level); this.audio.setScene('title'); this.state = 'boot';
       try { await this.climb(); this.title(); } catch (e) { if (this.dead) this.recover(); else this.fail(e); }
     } else if (name === 'condition') {
       const c = CONDITIONS.find((k) => k.id === value);
-      if (c && c !== this.condition) { this.condition = c; this.recolour = c; this.settings.condition = c.id; this.query.delete('cond'); this.save(); } // what they pick counts for more than what the link said
+      if (c && c !== this.condition) { this.condition = c; this.recolour = c; this.settings.condition = c.id; this.query.delete('cond'); this.save(); if (this.level.id === ENDLESS.id && this.state === 'brief') this.brief(); } // what they pick counts for more than what the link said
+    } else if (name === 'taste') { // what an endless run goes through
+      if (value !== this.settings.taste) { this.settings.taste = value; this.save(); if (this.state === 'brief') this.brief(); }
     } else if (name === 'wardrobe') this.fitting(value);
     else if (name === 'dressed') this.leave();
     else if (name === 'look') {
@@ -601,8 +611,8 @@ export class Game {
     if (this.busy || this.held) return;
     try {
       const dt = Math.min(real, 0.05), cam = this.advance(dt);
-      if (!this.sized || this.gov.update(real)) this.fit();
-      this.gov.begin(); this.paint(cam); this.gov.end(); this.together.tell();
+      if (!this.sized || !this.endless.hard && this.gov.update(real)) this.fit();
+      this.gov.begin(); this.paint(cam); this.gov.end(); this.together.tell(); this.endless.work(real);
       this.ui.update(this.R, this.state === 'pause' ? 0 : dt);
       // Still too slow at the lowest resolution: step down a tier, but only behind the menu, never mid-run.
       if ((this.state === 'title' || this.state === 'brief') && this.heavy && this.lighten()) this.requality();
@@ -634,13 +644,13 @@ export class Game {
     if (live) {
       if (this.state === 'title' || this.state === 'brief') {
         if (this.wait > 0) { if ((this.wait -= t) <= 0) this.demo.start(); else this.demo.idle?.(t); } else this.demo.step(this.pilot.control(R, t), t);
-        if (R.mode === 'finish' && R.t > 4) this.attract();
+        if (R.mode === 'finish' ? R.t > 4 : this.world.plan.cloud?.below && R.d > this.world.plan.marks.finish - 90) this.attract();
       } else if (this.state === 'fitting') {
         if (this.R === this.mirror.R && this.mirror.row === 'trail' && (this.puff = (this.puff || 0) - dt) < 0) { this.puff = 2.2; this.demoBus.emit('land', { quality: 'clean', impact: 10, air: 2, height: 3 }); } // to see what flies
       } else if (this.state === 'results') {
         if (this.replay.best && !this.replay.play(t, (name, e) => this.demoBus.emit(name, e))) { this.replay.rewind(); this.R = this.replay.R; this.fresh(); this.cinema.cover(this.replay); }
       } else {
-        if (!this.gate) this.ride.step(keys, t);
+        if (!this.gate) { this.ride.step(keys, t); this.endless.step(); }
         this.party.update(R, t); this.earn.update(R); this.waved(R, t);
         if (!this.over) this.replay.update(R, t); else if ((this.over += dt) > 3.6 && (this.party.over || this.over > 14)) { this.results(); }
       }
@@ -663,9 +673,9 @@ export class Game {
     const menu = this.state === 'title' || this.state === 'brief';
     view.focus = this.state === 'fitting' ? this.mirror.dist : this.state === 'results' || (menu && this.cinema.kind !== 'drone') ? this.cinema.dist : 0;
     view.blur = this.state === 'results' ? 0.7 : this.cinema.kind === 'gate' ? 0.3 : 0.5;
-    this.expose(R, dt);
+    this.endless.air(R, dt); this.expose(R, dt);
     this.dip = Math.max(0, (this.dip || 0) - dt * 2.6); view.fade = smooth(0, 1, this.dip);
-    this.particles.calm = this.still.matches; audio.snow = live ? this.particles.heard : null;
+    this.particles.calm = this.still.matches; audio.snow = live ? this.particles.heard : null; audio.white = view.white;
     if (live) this.particles.update(R, t, this.world, view);
     audio.update(R, dt);
     return this.cam = cam;
@@ -680,7 +690,7 @@ export class Game {
   // The eye adjusts: open up in shade and on flat ground at low sun, close down on slopes that face the light.
   expose(R, dt) {
     const { view } = this, L = view.light, s = L.sun, lum = (c) => c[0] * 0.3 + c[1] * 0.6 + c[2] * 0.1;
-    const lit = Math.max(dot(R.n, s), 0) * lum(L.sunCol) * view.terrain.sunAt(R.pos[0], R.pos[2]) + lum(L.skyE), ref = 0.46 * lum(L.sunCol) + lum(L.skyE);
+    const sun = lum(L.sunCol) * (1 - view.white), lit = Math.max(dot(R.n, s), 0) * sun * view.terrain.sunAt(R.pos[0], R.pos[2]) + lum(L.skyE), ref = 0.46 * sun + lum(L.skyE);
     const want = clamp(Math.pow(ref / Math.max(lit, 1e-4), 0.42), 0.88, 1.5);
     view.adapt = this.dip > 0.95 ? want : damp(view.adapt, want, 1.1, dt);
     const posing = this.state === 'fitting'; this.props.power = posing ? 0.3 : 1; // the floodlights of the park would drown the colours
@@ -689,7 +699,7 @@ export class Game {
       const v = R.speed > 1 ? R.vel : [0, -0.2, -1], h = Math.hypot(v[0], v[2]) || 1, k = this.lampDir ||= [0, -0.3, -1];
       for (let i = 0; i < 3; i++) k[i] = damp(k[i], i === 1 ? clamp(v[1] / h, -0.7, 0.2) - 0.16 : v[i] / h, 5, dt);
       const { lamps, superpipe, marks } = this.world.plan, power = superpipe ? 0.8 : lamps ? 1.4 : lerp(5.2, 2.2, smooth(marks.park - 60, marks.park + 10, R.d)); // floodlit from there on: with both, the snow burns white
-      view.lamp = { pos: [R.pos[0] + R.n[0] * 1.55, R.pos[1] + R.n[1] * 1.55, R.pos[2] + R.n[2] * 1.55], dir: norm(k), power };
+      view.lamp = { pos: [R.pos[0] + R.n[0] * 1.55, R.pos[1] + R.n[1] * 1.55, R.pos[2] + R.n[2] * 1.55], dir: norm(k), power: lerp(power, 3.5, view.white) * view.cond.night }; // in a cloud the same on every mountain, or it would jump from one to the next
     } else view.lamp = null;
   }
 }

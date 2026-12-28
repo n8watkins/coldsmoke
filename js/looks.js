@@ -218,7 +218,7 @@ export const PRIZES = [
   { row: 'back', id: 'cape', how: 'Fly twelve metres high', of: 12, unit: 'm', most: true, hear: (n, e) => (n === 'land' ? Math.floor(e.height * 10) / 10 : 0) },
   { row: 'trail', id: 'rose', how: 'Fifteen gates in a row', of: 15, most: true, hear: (n, e) => (n === 'gate' ? e.streak : 0) },
   { row: 'joy', id: 'dance', how: 'Score 25,000 in one run', of: 25000, unit: 'points', most: true, hear: (n, e, now) => (n === 'bank' ? now.R.score : 0) },
-  { row: 'deck', id: 'comet', how: 'Reach 130 km/h', of: 130, unit: 'km/h', most: true, hear: (n, e) => (n === 'finish' ? Math.floor(e.topSpeed * 3.6) : 0) },
+  { row: 'deck', id: 'comet', how: 'Reach 130 km/h', of: 130, unit: 'km/h', most: true, hear: (n, e) => (n === 'finish' || n === 'enough' ? Math.floor(e.topSpeed * 3.6) : 0) }, // 'enough': the end of a run that has no finish
   { row: 'joy', id: 'guitar', how: 'Land a 720 or bigger', hear: count((n, e) => n === 'trick' && e.half > 0 && e.half * 180 + Math.abs(e.flips) * 360 >= 720) },
   { row: 'deck', id: 'bear', how: 'Hop over a bear, or outrun one', hear: count((n, e) => n === 'trick' && e.kind === 'bear') },
   { row: 'cut', id: 'bear', how: 'Five close calls with bears', of: 5, hear: count((n, e) => (n === 'trick' && e.kind === 'bear') || (n === 'near' && e.what === 'bear')) },

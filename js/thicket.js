@@ -209,7 +209,7 @@ const STEP = 3, CELL = 0.4, MOST = 5, KS = MOST * 2 + 1, WISH = 3.4;
 
 // The line with the most room beside it, as metres right of the middle for every metre of the run. Another seed likes other trees.
 export const wayThrough = (plan, options) => atOnce(finding(plan, options));
-function* finding(plan, { seed = 0, via = plan.wood.via } = {}) {
+export function* finding(plan, { seed = 0, via = plan.wood.via } = {}) {
   const { wood: { trees, d0, d1, W: most }, boulders, signs, W, at } = plan, from = Math.min(d0, 0), rows = Math.ceil((d1 + 20 - from) / STEP) + 1;
   const wide = Math.ceil((most + 2) / CELL), cols = wide * 2 + 1;
   const toll = new Float32Array(rows * cols), r = rng(seed * 97 + 3);

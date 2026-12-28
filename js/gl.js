@@ -181,15 +181,34 @@ export class Tex {
     gl.bindTexture(T, null);
   }
   mipmap() { gl.bindTexture(this.target, this.t); gl.generateMipmap(this.target); gl.bindTexture(this.target, null); }
+  // The small copies for looking at it from afar, of a picture that has come together bit by bit.
+  shrink() {
+    const T = this.target; this.mipmap(); this.o.mips = true;
+    gl.bindTexture(T, this.t); gl.texParameteri(T, gl.TEXTURE_MIN_FILTER, this.o.filter === gl.LINEAR ? gl.LINEAR_MIPMAP_LINEAR : gl.NEAREST_MIPMAP_NEAREST); gl.bindTexture(T, null);
+  }
+  // Something painted, at x and y.
+  put(x, y, canvas) {
+    const T = this.target; gl.bindTexture(T, this.t); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    gl.texSubImage2D(T, 0, x, y, this.o.fmt, this.o.type, canvas); gl.bindTexture(T, null);
+  }
+  // The first so many rows of another one as wide as this, and black below them. The graphics card does it by itself.
+  copy(from, rows) {
+    const T = gl.TEXTURE_2D, F = gl.FRAMEBUFFER, fb = gl.createFramebuffer(), on = (t) => gl.framebufferTexture2D(F, gl.COLOR_ATTACHMENT0, T, t, 0);
+    gl.bindFramebuffer(F, fb); on(this.t); gl.disable(gl.SCISSOR_TEST); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
+    on(from.t); gl.bindTexture(T, this.t); gl.copyTexSubImage2D(T, 0, 0, 0, 0, 0, this.w, rows); gl.bindTexture(T, null);
+    gl.bindFramebuffer(F, null); gl.deleteFramebuffer(fb);
+  }
   // The same picture, handed over a few rows at a time, for work in slices (slices.js).
   static *slowly({ data, mips, ...o }, rows = 128) {
-    const tex = new Tex(o), T = tex.target, n = data.length / (o.w * o.h);
-    for (let y = 0; y < o.h; y += rows) {
-      gl.bindTexture(T, tex.t); gl.texSubImage2D(T, 0, 0, y, o.w, Math.min(rows, o.h - y), o.fmt, o.type, data, y * o.w * n); gl.bindTexture(T, null);
-      yield;
-    }
-    if (mips) { tex.mipmap(); tex.o.mips = true; gl.bindTexture(T, tex.t); gl.texParameteri(T, gl.TEXTURE_MIN_FILTER, tex.o.filter === gl.LINEAR ? gl.LINEAR_MIPMAP_LINEAR : gl.NEAREST_MIPMAP_NEAREST); gl.bindTexture(T, null); yield; }
-    return tex;
+    const tex = new Tex(o), T = tex.target, n = data.length / (o.w * o.h); let whole = false;
+    try {
+      for (let y = 0; y < o.h; y += rows) {
+        gl.bindTexture(T, tex.t); gl.texSubImage2D(T, 0, 0, y, o.w, Math.min(rows, o.h - y), o.fmt, o.type, data, y * o.w * n); gl.bindTexture(T, null);
+        yield;
+      }
+      if (mips) { tex.shrink(); yield; }
+      whole = true; return tex;
+    } finally { if (!whole) tex.free(); }
   }
   free() { if (this.t) gl.deleteTexture(this.t); this.t = null; }
 }
@@ -256,13 +275,15 @@ export class MSTarget {
 // attrs: [{ loc, size, type?, norm?, int?, stride?, offset?, div?, data | buffer }]
 // A buffer filled a megabyte at a time, for work in slices (slices.js).
 export function* bufferSlowly(target, data) {
-  const b = gl.createBuffer(), one = data.BYTES_PER_ELEMENT, step = (1 << 20) / one;
-  for (let i = 0; i === 0 || i < data.length; i += step) {
-    gl.bindVertexArray(null); gl.bindBuffer(target, b); if (!i) gl.bufferData(target, data.byteLength, gl.STATIC_DRAW); // an index buffer belongs to whichever array object is bound
-    gl.bufferSubData(target, i * one, data, i, Math.min(step, data.length - i));
-    yield;
-  }
-  return b;
+  const b = gl.createBuffer(), one = data.BYTES_PER_ELEMENT, step = (1 << 20) / one; let whole = false;
+  try {
+    for (let i = 0; i === 0 || i < data.length; i += step) {
+      gl.bindVertexArray(null); gl.bindBuffer(target, b); if (!i) gl.bufferData(target, data.byteLength, gl.STATIC_DRAW); // an index buffer belongs to whichever array object is bound
+      gl.bufferSubData(target, i * one, data, i, Math.min(step, data.length - i));
+      yield;
+    }
+    whole = true; return b;
+  } finally { if (!whole) gl.deleteBuffer(b); }
 }
 export class Mesh {
   constructor({ attrs, index = null, count = 0, mode = null, ib = null }) { // ib: the index, if a buffer has it already
@@ -341,13 +362,13 @@ layout(std140) uniform Frame {
   vec4 uSH[9];         // 124 ambient irradiance
   vec4 uRes;           // 160 w,h,1/w,1/h
   vec4 uCascade;       // 164 far distances, w: shadow texel
-  vec4 uFog;           // 168 density, height falloff, haze base, wind
+  vec4 uFog;           // 168 density; metres of clear air round the lens, how much hangs in every metre beyond them (snow falling, a cloud), and how much of that is cloud
   vec4 uDeck;          // 172 cloud-deck base, thickness, opacity, local fog
   vec4 uTrailWin;      // 176 center xz, size, 1/size
   vec4 uRider;         // 180 xyz, speed
   vec4 uLamp;          // 184 xyz, intensity
   vec4 uLampDir;       // 188 xyz, cos cone
-  vec4 uMood;          // 192 night, dusk, storm, snowfall
+  vec4 uMood;          // 192 night, dusk, how deep in a cloud, snowfall
 };`;
 export class FrameUBO {
   constructor() {

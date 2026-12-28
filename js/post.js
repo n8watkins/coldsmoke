@@ -68,10 +68,11 @@ vec3 air(vec3 c, float z){
   float tb=clamp((deckY-cam.y)/(abs(rd.y)<0.004?0.004:rd.y),0.0,min(dist,9000.0)); vec2 bp=cam.xz+rd.xz*(tb>0.0?tb:min(dist,3000.0));
   float bank=smoothstep(0.42,0.70,fbm2(bp/4700.0+uCam.w*0.0002)+0.16*(textureLod(uNoiseTex,bp/1100.0,0.0).r-0.5));
   float od=layer(cam.y,wp.y,deckY-20.0+wob,dw*1.35,min(dist,3200.0))*uDeck.w*(1.0-above*0.75)*mix(bank*0.55,1.0,near);
-  od+=uFog.z*min(dist,2500.0);
+  od+=uFog.z*max(min(dist,2500.0)-uFog.y,0.0);
   float ta=1.0-exp(-od);
   vec3 mist=amb*vec3(0.80,0.90,1.02)+sun*(0.10+hg*mix(0.85,0.22,night))*(0.35+0.95*shaft);
   mist=mix(mist,mist*0.55+vec3(0.008,0.024,0.026)*ex,night);
+  mist=mix(mist,amb*vec3(1.03,1.04,1.06)+sun*hg*1.6,uMood.z); // inside a cloud: as white as the snow, and brighter towards the sun
   c=mix(c,mist,ta);
   c+=sun*shaft*hg*(0.050+0.10*ta)*(1.0-night*0.8);
   return c;

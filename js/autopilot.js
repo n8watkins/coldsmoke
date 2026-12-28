@@ -7,7 +7,8 @@ import { TAU, clamp, sat, lerp, smooth, damp, wrapPi, sign, rng } from './math.j
 import { D0, MAP_H } from './course.js';
 import { trunkRadius, TREE } from './world.js';
 import { RIDE } from './physics.js';
-import { wayThrough } from './thicket.js';
+import { finding } from './thicket.js';
+import { atOnce } from './slices.js';
 import { PipeBot } from './pipebot.js';
 
 const LOOK = 0.95;          // seconds ahead of the board it steers at
@@ -32,9 +33,9 @@ const MENU = [
 // What sort of rider it is: tricks, skill (0..1) and seed; pace, the speed in m/s they like and brake down to; swing, how wide their turns are when
 // there is nothing to aim for and how far it is from one to the next, in metres; nerve, how many of the ramps and rails they dare to take (0..1).
 // Whoever steers them through company may set `lane` at any time, metres to the right of their own line, `calm`, 0 to stop swinging about,
-// and `every`, how many seconds go by between two looks round for something in the way.
+// and `every`, how many seconds go by between two looks round for something in the way. The line takes a while to plan: rising() does it in slices.
 export class Autopilot {
-  constructor(world, { tricks = true, skill = 1, seed = 1, pace = Infinity, swing = null, nerve = 1 } = {}) {
+  constructor(world, { tricks = true, skill = 1, seed = 1, pace = Infinity, swing = null, nerve = 1, later = false } = {}) {
     this.world = world; this.tricks = tricks; this.skill = skill; this.seed = seed;
     this.pace = pace; this.swing = swing; this.nerve = nerve; this.lane = 0; this.calm = 1; this.every = 0.07;
     this.rand = rng(world.plan.seed * 977 + seed * 31 + 5);
@@ -53,19 +54,21 @@ export class Autopilot {
       this.near[k] = D[o]; this.near[k + 1] = D[o + 2]; this.near[k + 2] = D[o + 3] * 0.95 + 0.3; this.nNear++;
     };
     this.pipe = world.plan.superpipe ? new PipeBot(this) : null;
-    this.reset();
+    this.reset(later);
   }
+  static *rising(world, options) { const bot = new Autopilot(world, { ...options, later: true }); yield* bot.planning(); return bot; }
 
-  reset() {
+  reset(later = false) {
     this.pipe?.reset();
     this.steer = 0; this.stickX = this.stickY = 0; this.sidestep = 0; this.think = 0; this.trick = null; this.lastD = -1e3; this.was = '';
     this.miss = this.late = 0; this.landedAt = 0; this.idleJump = 0;
     this.open = 0; this.steady = false; this.burning = 0; // seconds of clear run ahead, going straight, seconds into a boost
-    this.planLine();
+    if (!later) this.planLine();
   }
 
   // --- The line ------------------------------------------------------------------------------------
-  planLine() {
+  planLine() { atOnce(this.planning()); }
+  *planning() {
     const { world: w, rand: r } = this, { plan } = w, { at } = plan;
     const cx = (d) => at(plan.cx, d), picks = [];
     const pick = (d, x, o) => picks.push({ d, x, from: d - 30, to: d + 34, kind: 'lip', ...o });
@@ -106,19 +109,20 @@ export class Autopilot {
       }
     }
     picks.sort((a, b) => a.d - b.d);
-    this.picks = picks;
+    this.picks = picks; yield;
 
     // One x for every metre: the flow line where nothing is planned, straight through each pick, easing between.
     const line = this.line = new Float32Array(MAP_H);
     for (let i = 0; i < MAP_H; i++) line[i] = w.lineX(i + D0);
     if (plan.wood) { // no lane to follow: everybody picks their own way between the trees, past the logs and jumps they fancy
-      const way = this.way ??= wayThrough(plan, { seed: this.seed, via: picks.flatMap((p) => [[p.from + 18, p.x], [p.d, p.x], [p.d + 10, p.x1 ?? p.x]].map(([d, x]) => [d, x - cx(d)])) });
+      const way = this.way ??= yield* finding(plan, { seed: this.seed, via: picks.flatMap((p) => [[p.from + 18, p.x], [p.d, p.x], [p.d + 10, p.x1 ?? p.x]].map(([d, x]) => [d, x - cx(d)])) });
       for (let i = 0; i < MAP_H; i++) { const d = i + D0; if (d > way.from && d < way.to) line[i] = lerp(line[i], cx(d) + way.at(d), smooth(way.to, way.to - 40, d)); }
     }
+    yield;
     const along = (p, d) => lerp(p.x, p.x1 ?? p.x, sat((d - p.d) / Math.max(p.to - p.d, 1)));
     const EASE = 58, { glade, gladeEnd, finish } = plan.marks, turn = { at: r() * TAU, long: 110, wide: 5 };
     for (let i = 0; i < MAP_H; i++) {
-      const d = i + D0;
+      const d = i + D0; if ((i & 1023) === 1023) yield;
       let prev = null, next = null;
       for (const p of picks) { if (p.from <= d) prev = p; if (p.from > d) { next = p; break; } }
       // Out in the open with nothing to aim for, a good rider links turns for the fun of it.
@@ -134,8 +138,8 @@ export class Autopilot {
       if (next) line[i] = lerp(line[i], next.x, smooth(next.from - EASE, next.from, d));
     }
     for (let pass = 0; pass < 2; pass++) { // round off the joins
-      const src = line.slice();
-      for (let i = 0; i < MAP_H; i++) { let s = 0; for (let k = -5; k <= 5; k++) s += src[clamp(i + k, 0, MAP_H - 1)]; line[i] = s / 11; }
+      const src = line.slice(); yield;
+      for (let i = 0; i < MAP_H; i++) { if ((i & 1023) === 1023) yield; let s = 0; for (let k = -5; k <= 5; k++) s += src[clamp(i + k, 0, MAP_H - 1)]; line[i] = s / 11; }
     }
   }
   dares() { return this.nerve >= 1 || this.rand() < this.nerve; }

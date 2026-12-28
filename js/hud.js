@@ -6,7 +6,8 @@
 import { rng, clamp, lerp } from './math.js';
 import { stickSteer, stickPitch } from './input.js';
 import { planCourse } from './course.js';
-import { ZONES, levelOf } from './levels.js';
+import { ENDLESS, ZONES, levelOf } from './levels.js';
+import { TASTES } from './chain.js';
 import { medalFor } from './goals.js';
 import { MOVES, SCENE, moveOf, riding, scene, tile } from './moves.js';
 import { GEARS, NAMES, known, said } from './gear.js';
@@ -16,7 +17,7 @@ import { Lobby } from './lobby.js';
 import { Closet } from './wardrobe.js';
 import { pictureOf, outfitVars } from './swatches.js';
 import { READY, dress, putOn, readLook, readyOf, same } from './looks.js';
-import { h, picture, flag, num, clock, count, units, CODE_COLOUR, GRADE, codeSvg, codeOf, viewOf, bust, medalDisc, tick, ARROW, ARROWS, key, stickCap, LEFT_HAND, ON_ARROWS, ON_PAD, UNDER_THUMB, PUSH,
+import { h, picture, flag, num, clock, count, away, units, CODE_COLOUR, GRADE, codeSvg, codeOf, viewOf, countryOf, bust, medalDisc, tick, ARROW, ARROWS, key, stickCap, LEFT_HAND, ON_ARROWS, ON_PAD, UNDER_THUMB, PUSH,
   LIGHTS, lamp, POSTER, trail, trailMap } from './plates.js';
 
 const FONTS = 'https://fonts.googleapis.com/css2?family=Anybody:wdth,wght@50..150,800&family=Overpass:wght@600..700&display=swap';
@@ -287,12 +288,12 @@ export class UI {
   }
 
   // The levels, as the list of runs at the foot of a lift. `level` is the one to ride next.
-  // level: the one to have chosen. next: the one that is up next, which may be another.
-  title({ levels, level, next = level, settings }) {
+  // level: the one to have chosen. next: the one that is up next, which may be another. endless: the run without a finish, which stands below them.
+  title({ levels, level, next = level, settings, endless }) {
     const from = this.screen;
     if (settings) this.setSettings(settings);
     this._hangers();
-    this._runs(levels, level, next);
+    this._runs(levels, level === ENDLESS.id ? next : level, next); this._sand(endless);
     if (from === 'title') return;
     const opening = from === 'loading', chosen = from === 'brief' && this._run(this.level.id);
     this._clear(opening);
@@ -307,26 +308,27 @@ export class UI {
   }
 
   // What a level asks for, with a map of its run. It is up at once: `plan` is null until the mountain stands, then the game calls again.
-  brief({ level, goals = level.goals, plan, conditions, condition, mountain, seed }) {
-    const first = this.screen !== 'brief', other = first || level.id !== this.level.id || seed !== this.seed, free = !level.light;
-    if (conditions) this._conditions(conditions);
+  brief({ level, goals = level.goals, plan, conditions, condition, mountain, seed, taste }) {
+    const { leg } = level, first = this.screen !== 'brief', other = first || level.id !== this.level.id || seed !== this.seed || leg !== this.level.leg, free = !level.light || !!leg;
+    if (conditions && first) this._conditions(conditions); // later on they are only marked: a tile that is made again has lost the ring
     this._hangers();
-    this._pick(condition);
+    this._pick(condition); if (leg) for (const t of this.tastes.children) t.setAttribute('aria-checked', t.value === taste);
     this.waiting = !plan;
     if (first) this._clear();
     if (other) {
       Object.assign(this, { level, seed, eager: false, mountain });
-      this.absent.brief = free ? [] : [this.wild];
+      this.absent.brief = leg ? [this.goals] : free ? [this.tastes, this.trip] : [this.wild, this.tastes, this.trip];
+      flag(this.sheets.brief, 'endless', !!leg); if (leg) this._trip(level);
       this.levelCode.innerHTML = codeSvg(level.grade); this.levelNumber.data = level.n;
       this.letters.paint(this.levelName, level.name, () => this.broad(true) - 112, () => (this.form === 'short' ? 38 : 52), { max: 112 });
-      this.levelAbout.data = `${GRADE[level.grade]}. ${level.about}`;
+      this.levelAbout.data = [GRADE[level.grade], level.about].filter(Boolean).join('. ');
       this.letters.paint(this.nameText, mountain || 'Unnamed peak', () => this.broad(true) - 190, () => (this.form === 'short' ? 26 : 30), { max: 120 });
       this._goals(goals);
-      this.map.show(plan || planCourse(seed, levelOf(level.id)), condition, goals);
+      this.map.show(plan || planCourse(seed, leg || levelOf(level.id)), condition, goals);
       this._raising(0);
     }
     if (plan) { if (this.eager) this.sound('start'); this._raising(1); }
-    if (!first) return this._settle();
+    if (!first) { if (other) for (const part of this.sheets.brief.children) part.hidden = this.absent.brief.includes(part); return this._settle(); }
     this.screen = 'brief';
     this._raise('brief');
     this._menu(this.sign, this.dropIn);
@@ -339,18 +341,21 @@ export class UI {
     flag(dropIn, 'wait', waiting); flag(dropIn, 'eager', waiting && eager);
     dropIn.style.setProperty('--p', p);
     this.letters.paint(this.dropText, waiting && eager ? 'Dropping in' : 'Drop in', () => this.broad(true) - (this.input.device === 'touch' ? 74 : 150), () => (this.form === 'short' ? 40 : 48), { max: 118 });
-    this.dropNote.data = !waiting ? 'Goals you reach stay ticked' : eager ? 'As soon as the mountain is up' : `${label}, ${Math.round(p * 100)}%`;
+    this.dropNote.data = !waiting ? (this.level.leg ? 'Ride as long as you like' : 'Goals you reach stay ticked') : eager ? 'As soon as the mountain is up' : `${label}, ${Math.round(p * 100)}%`;
   }
 
-  // taught: false while friends wait, then nobody is stopped for a lesson.
-  ride(plan, { level, goals = [], taught = true } = {}) {
+  // taught: false while friends wait, then nobody is stopped for a lesson. trip: how far somebody has come on an endless run, { far, n }.
+  ride(plan, { level, goals = [], taught = true, trip = null } = {}) {
     this._clear();
     this.screen = 'ride';
     this.level = level;
     this._menu(null);
-    this.rideHud.start(plan, goals, taught); this.lobby.uncount();
+    this.rideHud.start(plan, goals, taught, trip); this.lobby.uncount();
     this._device();
   }
+
+  // An endless run has come to its next mountain: another map, and what it is called.
+  further(plan, { name, n }) { this.mountain = name; this.rideHud.drawMap(plan); this.rideHud.x = -99; this.note(`Mountain ${n}: ${name}`, 3200); }
 
   update(R, dt) { if (this.screen === 'ride') this.rideHud.update(R, dt); }
 
@@ -360,9 +365,10 @@ export class UI {
     if (show) {
       this.screen = 'pause';
       this.rideHud.el.hidden = true;
-      const { goals } = this.rideHud, reached = goals.filter((g) => g.done).length;
-      this.pauseHead.replaceChildren(h('span', '', this.level?.name || 'This run'), h('b', '', goals.length ? `${reached} of ${goals.length} goals` : ''));
-      this._aims(this.pauseAims, goals, (g) => (g.done ? 'Reached' : stands(g)[1]));
+      const { goals, trip } = this.rideHud, reached = goals.filter((g) => g.done).length;
+      this.pauseHead.replaceChildren(h('span', '', this.level?.name || 'This run'), h('b', '', trip ? `${away(trip.far)}, mountain ${trip.n}` : goals.length ? `${reached} of ${goals.length} goals` : ''));
+      this.enough.textContent = trip ? 'End the run' : 'Leave the run';
+      this._aims(this.pauseAims, goals, (g) => (g.done ? 'Reached' : stands(g)[1])); this.pauseAims.hidden = !goals.length;
       this._device();
       this._raise('pause');
       this._menu(this.sign, this.resume);
@@ -378,7 +384,7 @@ export class UI {
 
   // `r` is the data of the `finish` event. `photo` is an image URL, a canvas or an image element. What was asked for comes first,
   // then the one thing to do next, and beside them how the run went.
-  results(r, { best, isNew, photo, goals = [], medal, next, level = this.level, won: prizes = [], friends = null } = {}) {
+  results(r, { best, isNew, photo, goals = [], medal, next, level = this.level, won: prizes = [], friends = null, far = 0, farther = false, air = r } = {}) {
     this._clear();
     this.screen = 'results';
     this.level = level;
@@ -387,10 +393,12 @@ export class UI {
     // The level, and the medal for the goals reached so far.
     this.sumCode.innerHTML = codeSvg(level?.grade || 'blue'); this.sumNumber.data = level?.n ?? '';
     L.paint(this.sumName, level?.name || 'This run', () => this.wing(this.broad(true)) - (this.form === 'short' ? 200 : 190), () => (this.form === 'short' ? 32 : 40), { max: 112 });
-    this.sumLine.data = won ? `${high(won)} medal${left ? `, ${left}\u00a0${left === 1 ? 'goal' : 'goals'} to go for gold` : '. Every goal reached.'}` : 'One goal is enough for bronze';
+    const trip = level?.leg && r.far; this.sumMedal.hidden = !!trip;
+    this.sumLine.data = trip ? (r.mountains > 1 ? `Over ${r.mountains} mountains` : 'On the first mountain') : won ? `${high(won)} medal${left ? `, ${left}\u00a0${left === 1 ? 'goal' : 'goals'} to go for gold` : '. Every goal reached.'}` : 'One goal is enough for bronze';
     this.sumMedal.replaceChildren(picture(medalDisc(won)));
-    this.plate.classList.toggle('yellow', !left && grown);
+    this.plate.classList.toggle('yellow', !trip && !left && grown);
     this._aims(this.sumAims, goals, (g) => (g.fresh ? 'New' : g.done ? 'Reached before' : missed(g, r)));
+    this.sumAims.setAttribute('aria-label', trip ? 'Distance' : 'Goals'); if (trip) this.sumAims.replaceChildren(h('div', 'board aim', { 'data-state': 'done', 'data-far': '', ...(farther && { 'data-fresh': '' }) }, h('span', 'let', away(trip)), h('b', '', !farther ? `Your farthest: ${away(far)}` : far ? 'Farther than ever' : 'Your first')));
     this._onward(r, goals, next, level); this._hangers(); this._prizes(prizes); this.lobby.table(friends);
 
     // How it went.
@@ -398,13 +406,14 @@ export class UI {
     this.record.data = !isNew ? `Your best here is ${num(best)}` : best ? `Your best yet, up from ${num(best)}` : 'Your first score here';
     this._panel(r.marks);
     this.photo.hidden = !photo;
+    const less = photo && (r.bigAir || 0) - (air.bigAir || 0) > 0.05, alone = !photo || less; // the picture is of the last mountain, and there may have been more on one before it
     if (photo) {
       const shot = typeof photo === 'string' ? h('img', '', { src: photo, alt: 'The rider in the air' }) : photo;
-      this.photo.replaceChildren(shot, h('figcaption', '', h('span', '', 'Biggest air'), h('b', '', this._air(r))));
+      this.photo.replaceChildren(shot, h('figcaption', '', h('span', '', less ? 'Biggest air on this mountain' : 'Biggest air'), h('b', '', this._air(air))));
     }
     const facts = [['Time', clock(r.time)], ['Top speed', `${Math.floor(r.topSpeed * 3.6)}`, 'km/h'], ['Near misses', num(count(r.nears))], ['Crashes', num(count(r.crashes))]];
-    if (!photo) facts.splice(2, 0, ['Biggest air', (r.bigAir || 0).toFixed(1), 's']);
-    flag(this.facts, 'many', !photo);
+    if (alone) facts.splice(2, 0, ['Biggest air', (r.bigAir || 0).toFixed(1), 's']);
+    flag(this.facts, 'many', alone);
     this.facts.replaceChildren(...facts.map(([k, v, unit]) => h('div', 'board', h('dt', '', k), h('dd', '', v, unit ? h('small', '', ` ${unit}`) : null))));
 
     // The same trick landed five times is one line, not five.
@@ -430,7 +439,7 @@ export class UI {
     // Then what is new is stamped on, one after the other, and the medal for it last.
     const stamps = [...this.sumAims.querySelectorAll('[data-fresh]')];
     stamps.forEach((b, i) => { for (const part of [b.firstChild, b.querySelector('b')]) slam(part, 700 + i * 320, 2.2, i % 2 ? -1 : 1); this.rideHud.glint(b, 740 + i * 320); });
-    if (grown) slam(this.sumMedal.firstChild, 760 + stamps.length * 320, 2.4, 1);
+    if (grown && !trip) slam(this.sumMedal.firstChild, 760 + stamps.length * 320, 2.4, 1);
     this._menu(this.resultsEl, this.onward);
     this._deaf(700, 700);
   }
@@ -446,12 +455,12 @@ export class UI {
   _onward(r, goals, next, level) {
     const open = goals.filter((g) => !g.done).sort((a, b) => nearly(b, r) - nearly(a, r)), done = goals.length - open.length, goal = open[0];
     const again = !next || (open.length > 0 && (!done || (open.length === 1 && nearly(goal, r) >= 0.6))), retry = goal ? 'Try again' : 'Ride again';
-    const [text, note, name] = again ? [retry, goal ? `For ${medalFor(done + 1)}: ${low(goal.text)}` : 'Every goal here is reached', 'restart'] : [`Next: ${next.name}`, levelOf(next.id).about, 'next'];
+    const [text, note, name] = level?.leg ? [retry, `From the top of ${this.mountain}`, 'restart'] : again ? [retry, goal ? `For ${medalFor(done + 1)}: ${low(goal.text)}` : 'Every goal here is reached', 'restart'] : [`Next: ${next.name}`, levelOf(next.id).about, 'next'];
     this.letters.paint(this.onwardText, text, () => this.wing(this.broad(true)) - (this.input.device === 'touch' ? 74 : 150), () => (this.form === 'short' ? 40 : 46), { max: 118 });
     this.onwardNote.data = note;
     this.onward.onclick = () => { this.sound(again ? 'start' : 'click'); this.fn(name, 'results'); };
     const button = (label, action, sound = 'click') => h('button', 'board small', { type: 'button', onclick: () => { this.sound(sound); this.fn(action, 'results'); } }, label);
-    this.others.replaceChildren(...[!again && button(retry, 'restart', 'start'), again && next && button(`Next: ${next.name}`, 'next'), level && !level.light && button('New mountain', 'reroll'), button('All levels', 'quit', 'back'), this.dressing()].filter(Boolean));
+    this.others.replaceChildren(...[!again && button(retry, 'restart', 'start'), again && next && button(`Next: ${next.name}`, 'next'), level && (!level.light || level.leg) && button('New mountain', 'reroll'), button('All levels', 'quit', 'back'), this.dressing()].filter(Boolean));
   }
 
   // The wardrobe, see wardrobe.js.
@@ -507,8 +516,9 @@ export class UI {
 
   // A line of news that belongs to no screen: note('Sound off').
   note(text, duration = 1400) {
-    this.news.textContent = text;
-    this.news.animate([{ opacity: 0 }, { opacity: 1, offset: 0.08 }, { opacity: 1, offset: 0.85 }, { opacity: 0 }], { duration });
+    this.told?.cancel(); this.news.textContent = text;
+    this.told = this.news.animate([{ opacity: 0 }, { opacity: 1, offset: 0.08 }, { opacity: 1, offset: 0.85 }, { opacity: 0 }], { duration });
+    this.told.onfinish = () => { this.news.textContent = ''; }; // or it could still be read aloud on every later screen
   }
 
   // ---- Building the signpost --------------------------------------------------------
@@ -532,7 +542,8 @@ export class UI {
     this.runs = h('div', 'runs', { role: 'group', 'aria-label': 'Levels' });
     this.runs.addEventListener('scroll', () => this._long(), { passive: true });
     const title = h('section', 'sheet front', { 'aria-label': 'Coldsmoke' }, this.mark, this.step,
-      h('p', 'board snow small rule', 'Every level has three goals. Reach all three for gold.', picture(medalDisc('gold'))), this.runs, gap(),
+      h('p', 'board snow small rule', 'Every level has three goals. Reach all three for gold.', picture(medalDisc('gold'))), this.runs,
+      this.sand = h('button', 'run board sand', { type: 'button', value: ENDLESS.id, onclick: () => { this.sound('click'); this.fn('level', ENDLESS.id); } }), gap(),
       h('div', 'row more', first, learn('Moves'), dressing(), button('', 'Settings', (e) => this._settings(e))));
 
     // The briefing. Free Ride also lets you choose the mountain and the light.
@@ -541,18 +552,23 @@ export class UI {
     this.tiles = h('div', 'tiles', { role: 'radiogroup', 'aria-label': 'Light' });
     this.wild = h('div', 'wild', h('div', 'row', h('p', 'board snow name', this.nameText), button('', 'New mountain', act('reroll', 'title'))), this.tiles);
     this.goals = h('div', 'goals', { role: 'group', 'aria-label': 'Goals' });
+    // An endless run is asked for by the kind of country, and has the farthest that anybody came where others have goals.
+    this.tastes = h('div', 'tiles four', { role: 'radiogroup', 'aria-label': 'Kind of country' }, ...TASTES.map(({ id, name }) => h('button', 'tile', { type: 'button', role: 'radio', value: id, onclick: () => {
+      for (const t of this.tastes.children) t.setAttribute('aria-checked', t.value === id); this.sound('click'); this.fn('taste', id);
+    } }, picture(countryOf(id)), h('span', '', name))));
+    this.trip = h('div', 'trip');
     this.map = new RunMap();
     this.dropText = h('span', 'let'); this.dropNote = new Text(); this.dropKey = h('span', 'cap');
     this.dropIn = h('button', 'finger go drop', { type: 'button', onclick: () => this._drop() }, h('i'), h('span', 'word', this.dropText, h('span', 'under', this.dropNote)), this.dropKey);
     const brief = h('section', 'sheet brief', { 'aria-label': 'About this level' },
       h('h2', 'board plate', h('span', 'code', this.levelCode, h('b', '', this.levelNumber)), h('span', 'what', this.levelName, h('span', 'about', this.levelAbout))),
-      this.wild, this.goals, this.map.el, this.dropIn, h('div', 'row more four', button('', 'All levels', act('quit', undefined, 'back')), second, learn('Moves'), dressing(), button('', 'Settings', (e) => this._settings(e))));
+      this.wild, this.tastes, this.trip, this.goals, this.map.el, this.dropIn, h('div', 'row more four', button('', 'All levels', act('quit', undefined, 'back')), second, learn('Moves'), dressing(), button('', 'Settings', (e) => this._settings(e))));
 
     this.resume = go('Resume', act('resume'));
     this.allControls = h('dl', 'board keys');
     this.pauseHead = h('p', 'board snow small tallied'); this.pauseAims = h('div', 'aims', { role: 'group', 'aria-label': 'Goals' });
     const pause = h('section', 'sheet halted', { 'aria-label': 'Paused' }, mark('h2', 'mark', 'Paused', cut(74, 52), { max: 120 }), gap(), this.resume, gap(), h('div', 'stand', this.pauseHead, this.pauseAims), gap(),
-      h('div', 'row more', button('', 'Restart', act('restart', 'pause')), button('', 'Settings', (e) => this._settings(e)), button('', 'Leave the run', act('quit', 'pause', 'back'))),
+      h('div', 'row more', button('', 'Restart', act('restart', 'pause')), button('', 'Settings', (e) => this._settings(e)), this.enough = button('', 'Leave the run', act('quit', 'pause', 'back'))),
       h('div', 'aid', learn('How to do every move'), this.allControls));
 
     const settings = h('section', 'sheet tuning', { 'aria-label': 'Settings' }, mark('h2', 'mark', 'Settings', cut(74, 60), { max: 120 }), gap(), ...this._options(), gap(), go('Done', () => this._return()));
@@ -641,7 +657,18 @@ export class UI {
     this._long();
   }
   _long() { flag(this.runs, 'more', this._scrolls(this.runs, 1)); flag(this.runs, 'less', this._scrolls(this.runs, -1)); }
-  _run(id) { return [...this.runs.children].find((b) => b.value === id); }
+  _run(id) { return id === ENDLESS.id ? this.sand : [...this.runs.children].find((b) => b.value === id); }
+  // The run without a finish has no number and no goals. It stands by itself, where the list cannot scroll it away.
+  _sand(l) {
+    this.sand.hidden = !l; if (!l) return; const { letters } = this, name = h('span', 'let'); letters.forget(this.sand);
+    letters.paint(name, l.name, () => 226, () => (this.form === 'short' ? 21 : 25), { max: 92 });
+    this.sand.replaceChildren(h('span', 'code', picture(codeSvg(l.grade))), h('span', 'what', name, h('span', 'asks', l.far ? `${l.about.split(',')[0]}. Farthest: ${away(l.far)}` : l.about)), h('span', 'sky', picture(viewOf(l.light))));
+  }
+  // What there is to beat, or if there is nothing yet, how it ends.
+  _trip({ far, best }) {
+    const fact = (what, n) => h('div', 'board', h('span', '', what), h('b', '', n));
+    this.trip.replaceChildren(...(far ? [fact('Farthest', away(far)), fact('Best score', num(best))] : [h('p', 'board', 'No goals and no clock. When you have had enough, pause and end the run.')]));
+  }
   _runs(levels, level, next) {
     const { letters } = this, begun = levels.some((l) => l.medal || l.best);
     letters.forget(this.runs);
@@ -777,7 +804,7 @@ export class UI {
     } else if (this.screen === 'brief') {
       this.map.place();
       const top = Math.min(...[this.map.el, this.goals, this.wild].filter((b) => !b.hidden).map(over));
-      this.opening = upright ? band(0, under(this.levelCode.closest('.plate')), top) : band(past(this.goals), 0, over(this.map.el));
+      this.opening = upright ? band(0, under(this.levelCode.closest('.plate')), top) : band(past(this.goals.hidden ? this.tastes : this.goals), 0, over(this.map.el));
     } else if (this.lobby.mine) this.opening = this.lobby.opening({ upright, band, under, over, past });
   }
 
@@ -939,7 +966,7 @@ class Ride {
 
     this.zoneCode = h('div', 'code'); this.zoneName = h('div', 'let'); this.zoneTip = h('p');
     this.zoneSign = h('div', 'zone', this.zoneCode, h('div', '', this.zoneName, this.zoneTip));
-    this.dot = h('i'); this.map = h('div', 'place');
+    this.dot = h('i'); this.map = h('div', 'place'); this.farText = new Text(); this.legText = new Text(); this.way = h('p', '', h('b', '', this.farText), h('span', '', this.legText));
     this.list = h('ul', 'tasks'); this.flags = h('div', 'flags'); this.cheers = h('div', 'cheers');
     this.speed = h('div', 'let'); this.speedText = text(this.speed);
     this.speedBoard = h('div', 'board speed', this.speed, h('span', '', 'km/h'));
@@ -978,8 +1005,8 @@ class Ride {
     this.coach.reset(); this.hands.reset(); this.lesson.reset();
   }
 
-  start(plan, goals, taught = true) {
-    this.reset();
+  start(plan, goals, taught = true, trip = null) {
+    this.reset(); this.trip = trip;
     this.drawMap(plan);
     this.taught = taught && !!plan.lessons?.length; flag(this.cheers, 'pipe', !!plan.superpipe);
     this.setGoals(goals);
@@ -998,6 +1025,7 @@ class Ride {
       this.tick = 0.09;
       const v = Math.round(R.speed * 3.6);
       if (v !== this.kmh) { this.kmh = v; this.speedText.data = String(v); }
+      if (this.trip) { const far = away(this.trip.far), leg = `Mountain ${this.trip.n}`; if (far !== this.farText.data) this.farText.data = far; if (leg !== this.legText.data) this.legText.data = leg; }
     }
     const boost = Math.round(clamp(R.boost || 0, 0, 1) * 100);
     if (boost !== this.boost) { this.boost = boost; this.level.style.transform = SCALE_Y[boost]; this.ui.thumbs.fill(boost); }
@@ -1320,7 +1348,7 @@ class Ride {
     };
     const parts = plan.zones.map((z) => [clamp(z.d0, 0, end), clamp(z.d1, 0, end), CODE_COLOUR[codeOf(z.name)]]).filter(([a, b]) => b > a);
     this.map.replaceChildren(picture(`<svg viewBox="0 0 ${W} ${H + foot}" aria-hidden="true"><path fill="#123c30" d="${line(0, end)}V${H + foot}H0z"/>
-<path d="${line(0, end, 4.5)}" fill="none" stroke="#f4f8fb" stroke-width="9"/>${parts.map(([a, b, c]) => `<path d="${line(a, b, 4.5)}" fill="none" stroke="${c}" stroke-width="4"/>`).join('')}</svg>`), this.dot);
+<path d="${line(0, end, 4.5)}" fill="none" stroke="#f4f8fb" stroke-width="9"/>${parts.map(([a, b, c]) => `<path d="${line(a, b, 4.5)}" fill="none" stroke="${c}" stroke-width="4"/>`).join('')}</svg>`), ...(this.trip ? [this.way] : []), this.dot);
   }
 
   // The dot's element is as big as the map, so percentages keep it on the line at any size.

@@ -700,8 +700,8 @@ function crevasse({ seed, cx }, mega) {
 }
 
 // A chairlift runs dead straight from the base to where the easy riding starts, on whichever side needs the smaller detour.
-function chairlift({ cx, W, marks: { finish } }, la) {
-  const lb = finish + 34;
+function chairlift({ cx, W, cloud, marks: { finish } }, la) {
+  const lb = finish + (cloud?.below ? -30 : 34); // in a cloud it ends above the line: the next mountain does not have it
   const lift = [-1, 1].map((side) => {
     const a = at(cx, la) + side * (at(W, la) + 9), b = at(cx, lb) + side * 50;
     let push = 0;
@@ -770,7 +770,8 @@ export function* sculpting(plan, region) {
   const H = new Float32Array(MAP_W * MAP_H);
   const shape = (row) => {
     const d = row + D0, z = -d, p = P[row], c = cx[row], w = W[row], wh = wallH[row], ww = wallW[row], deep = trough[row], rock = rocky[row];
-    const calm = 1 - still[row] * 0.86, ro = rough[row], gr = groom[row];
+    const calm = 1 - still[row] * 0.86, ro = rough[row], gr = groom[row], { cloud, marks: { finish } } = plan;
+    const lumps = 0.3 * (1 - Math.max(cloud?.above ? smooth(90, 50, d) : 0, cloud?.below ? smooth(finish - 60, finish - 20, d) : 0)) + ro; // none in a cloud, where one mountain has to be like the next
     for (let col = 0; col < MAP_W; col++) {
       const x = col + X0, u = x - c, au = Math.abs(u);
       const ax = Math.abs(x);
@@ -785,7 +786,7 @@ export function* sculpting(plan, region) {
         y += N.n2(x / 47, z / 47) * 3.4 * a + N.n2(x / 19 + 40, z / 23) * 1.05 * a;
         y += N.n2(x / 7.3, z / 8.1 + 11) * 0.2 * a;
         if (side > 0) {
-          y += N.n2(x / 31 + 9, z / 31) * 5 * side * (0.3 + ro) + N.n2(x / 11, z / 11 + 70) * 1.5 * side * (0.3 + ro);
+          y += N.n2(x / 31 + 9, z / 31) * 5 * side * lumps + N.n2(x / 11, z / 11 + 70) * 1.5 * side * lumps;
           if (rock > 0) {
             const q = Math.min(side * (1.25 - side) * 3.4, 1) * rock;
             y += (N.ridged(x / 38, z / 30, 4) - 0.45) * 17 * q + (N.ridged(x / 9, z / 9 + 5, 3) - 0.4) * 3.0 * q;

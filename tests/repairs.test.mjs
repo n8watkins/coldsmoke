@@ -201,6 +201,8 @@ test('flow-8, new-5: what two tabs know is added up, and rubbish in the storage 
   const a = { 'old-growth': { done: [true, false, false], best: 900 } }, b = { 'old-growth': { done: [false, false, true], best: 400 }, free: { done: [true], best: 'x' } };
   assert.deepEqual(addLevels(a, b), { 'old-growth': { done: [true, false, true], best: 900 }, free: { done: [true, false, false], best: 0 } });
   for (const junk of [undefined, null, 7, 'x', [], { free: 3 }, { free: { done: 'yes' } }]) assert.deepEqual(addLevels(junk, a)['old-growth'], a['old-growth']);
+  const far = (p, q) => addLevels({ endless: { far: p } }, { endless: { far: q } }).endless; assert.equal(far(3827, 500).far, 3827); assert.equal(far('abc', 500).far, 500);
+  for (const junk of ['abc', -50, true, null, NaN, undefined]) assert(!('far' in far(junk, junk)), `${junk} is no distance`);
   assert.deepEqual(addBests({ 7: 10, 8: 5 }, { 7: 3, 9: NaN }), { 7: 10, 8: 5 }); assert.deepEqual(addMoves(['spin'], ['spin', 'jump', 4]), ['spin', 'jump']); assert.deepEqual(addMoves('x', null), []);
   const plain = { quality: 'auto', music: 0.7, muted: false, seed: 7 }, checks = { music: (v) => v >= 0 && v <= 1, quality: (v) => ['auto', 'low'].includes(v), auto: (v) => v === 'low' };
   for (const music of ['loud', null, NaN, {}, -1, 40]) assert.equal(settingsFrom({ music }, plain, checks).music, 0.7);

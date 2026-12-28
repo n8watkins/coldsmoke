@@ -533,6 +533,12 @@ class Buf {
 const i8 = (x) => (x < -1 ? -127 : x > 1 ? 127 : round(x * 127));
 const u8 = (x) => (x < 0 ? 0 : x > 1 ? 255 : round(x * 255));
 
+// Both buffers of a mesh, in slices. Dropped between the two, the first would stay behind on the card.
+function* buffers(data, index) {
+  const buffer = yield* bufferSlowly(gl.ARRAY_BUFFER, data); let ib = null;
+  try { ib = yield* bufferSlowly(gl.ELEMENT_ARRAY_BUFFER, index); return { buffer, ib }; } finally { if (!ib) gl.deleteBuffer(buffer); }
+}
+
 // Snow and ice: position, normal + ao, four free coordinates, kind.
 class SnowBuf extends Buf {
   constructor(cap) { super(36, cap); }
@@ -547,7 +553,7 @@ class SnowBuf extends Buf {
   mesh() { return atOnce(this.meshing()); }
   *meshing() {
     const S = 36, c = this.objs.length ? yield* this.chunks() : { index: this.idx.slice(0, this.ni) };
-    const buffer = yield* bufferSlowly(gl.ARRAY_BUFFER, this.f.subarray(0, this.n * 9)), ib = yield* bufferSlowly(gl.ELEMENT_ARRAY_BUFFER, c.index);
+    const { buffer, ib } = yield* buffers(this.f.subarray(0, this.n * 9), c.index);
     const m = new Mesh({
       attrs: [
         { loc: 0, size: 3, buffer, stride: S }, { loc: 1, size: 4, type: gl.BYTE, norm: true, buffer, stride: S, offset: 12 },
@@ -716,9 +722,8 @@ class Geo extends Buf {
   // extra: per-instance attributes.
   mesh(extra = []) { return atOnce(this.meshing(extra)); }
   *meshing(extra = []) {
-    const buffer = yield* bufferSlowly(gl.ARRAY_BUFFER, this.f.subarray(0, this.n * 8));
     let c; if (this.objs.length) c = yield* this.chunks(); else { const index = new Uint32Array(this.ni + this.fn); index.set(this.idx.subarray(0, this.ni)); index.set(this.fi.subarray(0, this.fn), this.ni); c = { index }; }
-    const ib = yield* bufferSlowly(gl.ELEMENT_ARRAY_BUFFER, c.index), m = new Mesh({ attrs: [...this.attrs(buffer), ...extra], index: c.index, ib }); m.buffers.push(buffer);
+    const { buffer, ib } = yield* buffers(this.f.subarray(0, this.n * 8), c.index), m = new Mesh({ attrs: [...this.attrs(buffer), ...extra], index: c.index, ib }); m.buffers.push(buffer);
     m.core = c.core; m.fine = c.fine; m.nCore = this.ni; m.nAll = this.ni + this.fn; m.bytes = this.n * 32 + c.index.byteLength;
     return m;
   }
@@ -1367,9 +1372,9 @@ const GLOW_VS = FRAME_GLSL + `
 layout(location=0) in vec4 aPos; layout(location=1) in vec4 aCol; layout(location=2) in vec4 aDir; // place, reach; colour, haze; aim, cosine of the cone
 uniform float uPower, uFlood; flat out vec4 vL, vC, vD;
 void main(){
-  vec2 q=vec2(gl_VertexID&1,gl_VertexID>>1)*2.0-1.0; vec3 d=aPos.xyz-uCam.xyz; float l=length(d), R=aPos.w, on=uPower*smoothstep(R*20.0+260.0,R*12.0+130.0,l); if (R>40.0 && R<100.0) on*=uFlood;
+  vec2 q=vec2(gl_VertexID&1,gl_VertexID>>1)*2.0-1.0; vec3 d=aPos.xyz-uCam.xyz; float l=length(d), R=aPos.w, on=uPower*smoothstep(R*20.0+260.0,R*12.0+130.0,l)*exp(-uFog.w*max(l-uFog.y,0.0)); if (R>40.0 && R<100.0) on*=uFlood;
   vL=vec4(d,R); vC=vec4(aCol.rgb*on,aCol.a); vD=aDir;
-  if (on<=0.0) { gl_Position=vec4(2.0,2.0,2.0,1.0); return; }
+  if (on<=0.002) { gl_Position=vec4(2.0,2.0,2.0,1.0); return; }
   if (l<R*1.2) { gl_Position=vec4(q,0.0,1.0); return; } // inside it, or nearly: it may be anywhere in the picture
   vec3 f=d/l, r=normalize(cross(f,vec3(0.0,1.0,0.0))+vec3(1e-5,0.0,0.0)), u=cross(r,f); gl_Position=uViewProj*vec4(aPos.xyz+(r*q.x+u*q.y)*R/sqrt(1.0-R*R/(l*l)),1.0);
 }`;
@@ -1983,6 +1988,7 @@ export class Props {
       p.inst.use().set(shared()).set(common); this.flocks(p.inst, planes, 3);
       p.snow.use().set(shared()).set(common); this.ranges(this.snow, planes, this.snow.ranges, reach.all); this.ranges(this.snow, planes, this.snow.fine, reach.bank);
       if (far < 1100) { p.ice.use().set(shared()).set(common); this.ranges(this.crevasse, planes, far > 170 ? this.crevasse.shadow : this.crevasse.ranges); }
+      else if (this.trying) { p.ice.use().set(shared()).set(common); this.snow.draw(0, 3, 0); } // see warm() in game.js
       gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE); gl.disable(gl.CULL_FACE);
       if (view.cond.night > 0.01 || view.cond.dusk > 0.01) { p.light.use(); this.lights.draw(); this.stats.calls++; }
     } else {

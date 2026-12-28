@@ -6,6 +6,7 @@
 //   m.act(joy)          have them do that celebration. The place is kept clear for it.
 //   m.turn(by)          turned by hand, in radians. Left alone they turn slowly by themselves, unless m.calm.
 //   m.update(dt)        moves m.R on and returns the camera. m.frame: the space the menu leaves free, see UI.opening. m.aspect: of the picture.
+import { CLOUD } from './chain.js';
 import { aimAt } from './camera.js';
 import { blankState } from './physics.js';
 import { joyOf, lasts } from './party.js';
@@ -34,9 +35,10 @@ export class Mirror {
   set(world, sun, sunAt = null) {
     this.world = world; this.sun = sun; const az = atan2(sun[0], sun[2]), posts = [...(world.posts || []), ...(world.gates || []).flatMap((g) => [-1, 1].flatMap((s) => [g.x + s * g.w / 2 * g.nx, g.y, g.z + s * g.w / 2 * g.nz, 0.9]))], lamps = world.plan.lamps || []; let best = -1e9;
     const lit = (d, x, z) => { let k = 0; for (const l of lamps) k += Math.max(0, 1 - hypot(l.d - d, world.lineX(l.d) + l.u - x) / 40); return k * 14; }; // right under a floodlight everything is white
+    const top = world.plan.cloud?.above ? CLOUD.open : 26; // out of any cloud
     // Below whatever stands about at the start: level snow with room all round, nothing between it and the camera, and something far off behind.
     for (let i = 0; i < 168; i++) {
-      const d = 26 + (i % 24) * 5, side = ((i / 24 | 0) - 3) * 3.5, x = world.lineX(d) + side, z = -d, y = world.heightAt(x, z);
+      const d = top + (i % 24) * 5, side = ((i / 24 | 0) - 3) * 3.5, x = world.lineX(d) + side, z = -d, y = world.heightAt(x, z);
       const n = norm([world.heightAt(x - 1, z) - world.heightAt(x + 1, z), 2, world.heightAt(x, z - 1) - world.heightAt(x, z + 1)]); let free = 9; world.treesNear(x, z, 9, (t, q) => { free = Math.min(free, Math.sqrt(q)); });
       for (let p = 0; p < posts.length; p += 4) free = Math.min(free, hypot(posts[p] - x, posts[p + 2] - z) - posts[p + 3]);
       if (world.deckAt && world.deckAt(x, z) > y - 0.5) continue;

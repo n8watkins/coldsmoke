@@ -10,7 +10,9 @@ import { Pose } from '../js/pose.js';
 import { SkiPose } from '../js/skipose.js';
 import { Bus } from '../js/bus.js';
 import { rng } from '../js/math.js';
-import { CONDITIONS } from '../js/atmosphere.js';
+import { CONDITIONS, light } from '../js/atmosphere.js';
+import { Company } from '../js/company.js';
+import { levelOf } from '../js/levels.js';
 import { CLOUD, cloudAt, legOf, seam } from '../js/chain.js';
 
 // A graphics card that says yes to everything, and remembers what was copied where.
@@ -67,6 +69,11 @@ test('on the next mountain a rider dodges the trees that stand there, not the on
   assert(dodged > 60, `nothing to dodge: ${dodged}`);
 });
 
+test('nobody takes a bear along, or the mountain it lives on', async () => {
+  const a = await leg(0), b = await leg(1), two = new Ride(a), rider = { kind: 'rider' }; two.at(a.plan.marks.finish - 5, 21); two.ph.met.set({ kind: 'bear', world: a }, 1); two.ph.met.set(rider, 1); two.ph.hit.who = { kind: 'bear', world: a };
+  two.cross(b, seam(a.plan, b.plan, two.R.d)); assert.deepEqual([...two.ph.met.keys()], [rider]); assert.equal(two.ph.hit.who, null);
+});
+
 test('snow in the air comes along, and none of it is lost', async () => {
   const a = await leg(0), b = await leg(1), ride = new Ride(a).at(a.plan.marks.finish - 40, 21), P = new Particles({ quality: 'high' }), { R } = ride; P.connect(ride.bus); let i = 0;
   const view = { cond: CONDITIONS[1], cam: { pos: [0, 0, 0], fov: 1 }, fwd: [0, 0, -1] };
@@ -94,4 +101,25 @@ test('the tracks lie where they were cut, and a lap needs no copying at all', ()
 test('the last picture is remembered as if it had been taken here: nothing but what moves is blurred', () => {
   const V = Object.create(View.prototype); V.vp = Float32Array.from({ length: 16 }, (_, i) => Math.sin(i * 7.3 + 1) * 3); const p = [3.1, -2, 8, 1], by = { x: 14.2, y: -3.3, z: 48 };
   const on = (q) => [0, 1, 2, 3].map((r) => q.reduce((s, x, c) => s + V.vp[c * 4 + r] * x, 0)), was = on(p); V.shift(by); assert(off(was, on([p[0] + by.x, p[1] + by.y, p[2] + by.z, 1])) < 1e-4);
+});
+
+test('whoever is close to the player is still there on the next mountain, riding or just getting up, and nobody else is', async () => {
+  const a = await leg(0), b = await leg(1), people = []; for (const w of [a, b]) w.movers = [];
+  const co = new Company({ add(o) { const p = { ...o, shown: true, mover: {}, rider: { pose: { moved: 0, shift() { this.moved++; } } } }; people.push(p); return p; }, remove() {} }, { quality: 'high' });
+  co.setWorld(a, { ...levelOf('old-growth'), company: 4 }); const f = a.plan.marks.finish, me = new Ride(a).at(f - 1, 21), [riding, sitting, far, gone] = co.mates; assert.equal(co.mates.length, 4); me.ph.step(still(), DT); co.reset(me.R);
+  const put = (m, d, u) => { co.put(m, a.lineX(d) + u, d, 12); m.act = 'ride'; m.person.shown = true; m.pilot.lastD = d; }; put(riding, f + 9, 5); put(sitting, f + 3, -6); sitting.ph.sit('sit'); sitting.act = 'wait'; sitting.role = 'up'; put(far, f - 90, 3); co.off(gone, 9);
+  co.watch(me.R); const was = [riding, sitting].map((m) => rel(m.R.pos, me.R.pos)), by = seam(a.plan, b.plan, me.R.d), next = co.raising(b); let s; do s = next.next(); while (!s.done);
+  me.cross(b, by); co.take(s.value, by); assert.deepEqual([riding, sitting, far, gone].map((m) => m.act), ['ride', 'wait', 'off', 'off']); assert.deepEqual([riding, sitting, far].map((m) => m.person.shown), [true, true, false]);
+  [riding, sitting].forEach((m, i) => { assert(off(was[i], rel(m.R.pos, me.R.pos)) < 1e-6, 'and just where they were'); assert.equal(m.person.rider.pose.moved, 1); assert(Math.abs(m.R.pos[1] - b.heightAt(m.R.pos[0], m.R.pos[2])) < 0.05, 'on the snow'); });
+  for (let i = 0; i < 90; i++) { me.ph.step(still(), DT); co.step(DT, me.R); } assert(riding.act === 'ride' && sitting.act !== 'off' && Number.isFinite(sitting.R.pos[0]) && riding.R.d > by.d + 15, 'and they go on from there');
+});
+
+test('every picture is told how bright it is to be, how thick the air is, and which part of that is cloud', () => {
+  const nothing = { draw() {}, prepare() {} }, V = Object.assign(Object.create(View.prototype), { time: 0, casters: [], solids: [nothing], clouds: [], adapt: 1.25, mist: 1, rider: [0, 0, 0], riderSpeed: 0, trail: null, lamp: null, white: 0, snowfall: undefined, proj: new Float32Array(16), view: new Float32Array(16), vp: new Float32Array(16), ivp: new Float32Array(16), pvp: null, tex: {}, terrain: {},
+    ubo: { f: new Float32Array(196).fill(NaN), upload() {} }, atmos: { draw() {}, glow() {} }, post: { w: 160, h: 90, begin() {}, air() {}, present() {} }, shadows: { uv: [0, 1, 2].map(() => new Float32Array(16)), vp: [], planes: [], far: 200, size: 1024, update() {}, begin() {}, end() {} } }), cam = { pos: [3, 500, -40], dir: [0, -0.2, -1], fov: 1 };
+  for (const cond of CONDITIONS) for (const white of [0, 0.4, 1]) {
+    Object.assign(V, { cond, light: light(cond), white }); V.ubo.f.fill(NaN); V.frame(cam, DT); const f = V.ubo.f, holes = [...f].flatMap((x, i) => (Number.isNaN(x) && i !== 116 + 3 ? [i] : [])).filter((i) => i < 184 || i === 187 || i > 191); // of a lamp that is off only its power counts
+    assert.deepEqual(holes, [], `${cond.id}: nobody says what is in ${holes}`); assert(Math.abs(f[123] / (cond.exposure * 1.25) - 1) < 1e-6, `${cond.id}: brightness ${f[123]}`);
+    assert(white ? f[171] > 0 && f[169] > 0 : f[171] === 0 && f[169] === 0); assert(Math.abs(f[170] - f[171] - cond.snowfall * 0.0011) < 1e-7, 'snow that falls hides no lamps');
+  }
 });

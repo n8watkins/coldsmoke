@@ -9,6 +9,7 @@ import { Autopilot } from './autopilot.js';
 import { OUTFITS } from './rider.js';
 import { Bus } from './bus.js';
 import { clamp, damp, sign, smooth, rng } from './math.js';
+import { atOnce } from './slices.js';
 
 const MOST = { low: 2, medium: 3, high: 4 };
 const SEEN = 420;            // metres: beyond it nobody is drawn, see FAR in others.js
@@ -48,6 +49,7 @@ export class Company {
   constructor(others, { quality = 'high', wears = () => 0, wanted = () => true } = {}) {
     this.others = others; this.most = MOST[quality] ?? 4; this.wears = wears; this.wanted = wanted; this.mates = []; this.turn = 0;
     this.eye = { pos: [0, 0, 0], dir: [0, 0, -1] }; this.P = { x: 0, y: 0, d: 0, vx: 0, vd: 0, air: 0, big: 0 }; this.tempo = 18; this.last = 0; this.cone = 0.5; this.hails = WAVES;
+    this.clear = Infinity; // as far as the air lets one see: not far in a cloud, see endless.js
   }
 
   setWorld(world, level) {
@@ -55,12 +57,10 @@ export class Company {
     for (const m of this.mates) this.others.remove(m.id);
     this.mates.length = 0;
     this.dressed = this.wears();
-    const { finish } = world.plan.marks, many = this.wanted() ? Math.min(level?.company || 0, this.most) : 0; if (!many) return;
+    const many = this.wanted() ? Math.min(level?.company || 0, this.most) : 0; if (!many) return;
     for (const c of this.pick(many)) {
       const n = this.mates.length, side = n % 2 ? -1 : 1, off = side * (6 + n * 1.7);
-      // They pull up beside the player at the bottom, not in the same spot.
-      const mine = Object.assign(Object.create(world), { lineX: (d) => world.lineX(d) + (d > finish - 40 ? off * smooth(finish - 40, finish + 25, d) : 0) });
-      const ph = new Physics(mine, new Bus()), m = { id: 'bot-' + c.id, c, ph, R: ph.state, pilot: new Autopilot(mine, { ...c, seed: n + 1 }), act: 'off', t: 0, met: false, side, lane: c.lane, ideas: 0, rest: 0, fall: 0, hail: 0, joy: 0, along: 0, wait: 0, rested: 0, tired: 0, role: '', look: [0, 0, 0] };
+      const mine = this.theirs(world, off), ph = new Physics(mine, new Bus()), m = { id: 'bot-' + c.id, c, ph, R: ph.state, pilot: new Autopilot(mine, { ...c, seed: n + 1 }), off, act: 'off', t: 0, met: false, side, lane: c.lane, ideas: 0, rest: 0, fall: 0, hail: 0, joy: 0, along: 0, wait: 0, rested: 0, tired: 0, role: '', look: [0, 0, 0] };
       ph.respawn = () => this.down(m); // picks themselves up where they lie, rather than being put back on the line
       m.person = this.others.add({ id: m.id, outfit: c.outfit, R: m.R, throws: THROWS, hit: (by, into, thrown) => this.bumped(m, by, into, thrown) });
       m.R.gear = c.gear || 'board';
@@ -68,6 +68,30 @@ export class Company {
       this.mates.push(m);
     }
     this.waits = this.places();
+  }
+  // The mountain as one of them knows it: they pull up beside the player at the bottom, not in the same spot. In a cloud nobody pulls up.
+  theirs(world, off) {
+    const { marks: { finish }, cloud } = world.plan;
+    return Object.assign(Object.create(world), cloud?.below ? {} : { lineX: (d) => world.lineX(d) + (d > finish - 40 ? off * smooth(finish - 40, finish + 25, d) : 0) });
+  }
+  // The run goes on to another mountain. What they have to know about it takes a while: raising() finds it out in slices, and take() goes there.
+  // Whoever is close to the player comes along, by x, y and z, also somebody just getting up. The others are gone, which nobody sees in a cloud, and come back in later.
+  *raising(world) {
+    const pilots = []; for (const [n, m] of this.mates.entries()) pilots.push(yield* Autopilot.rising(this.theirs(world, m.off), { ...m.c, seed: n + 1 }));
+    return { world, pilots, waits: yield* this.placing(world) };
+  }
+  take({ world, pilots, waits }, by) {
+    this.mates.forEach((m, n) => { const { self, lane, calm, every, pace, steer, stickX, stickY, was } = m.pilot; m.pilot = Object.assign(pilots[n], { self, lane, calm, every, pace, steer, stickX, stickY, was }); });
+    this.world = world; this.waits = waits; this.along(by);
+  }
+  // Also when the same cloud goes on because the next mountain is not there yet, see chain.js.
+  along(by) {
+    const { P } = this;
+    this.mates.forEach((m, n) => {
+      const { ph, R, pilot } = m, near = m.act !== 'off' && Math.abs(R.d - P.d - 13) < 27 && Math.abs(R.pos[0] - P.x) < 30;
+      if (near) { ph.carry(pilot.world, by); m.person.rider.pose.shift(by); pilot.lastD = R.d; } else { if (ph.world !== pilot.world) ph.settle(pilot.world); if (m.act !== 'off') this.off(m, 1 + n); }
+    });
+    P.x += by.x; P.y += by.y; P.d -= by.z;
   }
   // Always somebody slow to catch and somebody fast to be passed by, and nobody dressed like the player.
   pick(many) {
@@ -78,24 +102,25 @@ export class Company {
   }
 
   // Where one can sit beside the run: off the line, on snow that is not too steep, with nothing solid about, and nowhere near where jumps start or end.
-  places() {
-    const { world: w } = this, { plan } = w, { at } = plan, { finish, mega } = plan.marks, out = [], r = rng(plan.seed + 77);
+  places() { return atOnce(this.placing(this.world)); }
+  *placing(w) {
+    const { plan } = w, { at } = plan, { finish, mega } = plan.marks, out = [], r = rng(plan.seed + 77);
     const busy = [...w.kickers.map((k) => [-k.z - 25, -k.z + 75 + (k.mega ? 60 : 0)]), ...w.rails.map((q) => [-q.pts[2] - 12, -q.pts[q.pts.length - 1] + 14]), ...plan.lips.map((l) => [l.d - 6, l.d + 26]), ...plan.cliffs.map((c) => [c.d - 12, c.d + 48])];
     if (plan.gap) busy.push([mega - 120, plan.gap.d1 + 60]);
     if (plan.superpipe) { busy.push([plan.superpipe.top - 10, plan.superpipe.d1]); out.push(...plan.perches); } // nobody sits at the foot of a wall: they watch from the deck
     for (let d = 12; d < finish - 50; d += 9) {
-      if (busy.some(([a, b]) => d > a && d < b)) continue;
+      yield; if (busy.some(([a, b]) => d > a && d < b)) continue;
       const W = at(plan.W, d), s = r.sign();
       for (const k of [s, -s]) {
-        const line = w.lineX(d), c = at(plan.cx, d), x = clamp(line + k * (this.shy ? r.range(11, 15) : r.range(7.5, 12)), c - W + 2.5, c + W - 2.5), off = Math.abs(x - line); if (off < 6 || !this.free(x, d, 2.6)) continue;
+        const line = w.lineX(d), c = at(plan.cx, d), x = clamp(line + k * (this.shy ? r.range(11, 15) : r.range(7.5, 12)), c - W + 2.5, c + W - 2.5), off = Math.abs(x - line); if (off < 6 || !this.free(x, d, 2.6, w)) continue;
         const rise = w.heightAt(x, -d + 1.5) - w.heightAt(x, -d - 1.5), tilt = Math.abs(w.heightAt(x + 1.5, -d) - w.heightAt(x - 1.5, -d)); if (rise / 3 > 0.75 || tilt / 3 > 0.45) continue;
         out.push({ d, x }); break;
       }
     }
     return out.sort((a, b) => a.d - b.d);
   }
-  free(x, d, r) {
-    const w = this.world; let ok = w.deckAt(x, -d) < 0;
+  free(x, d, r, w = this.world) {
+    let ok = w.deckAt(x, -d) < 0;
     w.treesNear(x, -d, r, () => { ok = false; }); w.rocksNear(x, -d, r + 3, (i, q) => { if (Math.sqrt(q) < w.rocks.data[i * 8 + 3] + r) ok = false; });
     const P = w.posts; for (let i = 0; ok && i < P.length; i += 4) if (Math.hypot(P[i] - x, P[i + 2] + d) < P[i + 3] + r) ok = false;
     return ok;
@@ -105,7 +130,7 @@ export class Company {
   // Of somebody standing at x, z: outside the picture, too far off or behind a rise, they are out of sight. What trees hide counts as seen.
   sees(x, z) {
     const { pos: E, dir: D } = this.eye, y = this.world.heightAt(x, z) + 2.1, dx = x - E[0], dy = y - E[1], dz = z - E[2], l = Math.hypot(dx, dy, dz);
-    if (l > SEEN) return false;
+    if (l > Math.min(SEEN, this.clear)) return false;
     if (l < 14) return true;
     if ((dx * D[0] + dy * D[1] + dz * D[2]) / l < this.cone) return false;
     const n = Math.min(60, Math.ceil(l / 4));

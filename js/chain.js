@@ -23,6 +23,9 @@ const VALLEY = 95; // as in course.js
 // How deep in a cloud somebody is, d metres down: 0 under an open sky, 1 where there is nothing but white.
 export const cloudAt = ({ cloud, marks }, d) => (cloud ? Math.max(cloud.above ? 1 - smooth(CLOUD.land + 14, CLOUD.open, d) : 0, cloud.below ? smooth(marks.finish - CLOUD.close, marks.finish, d) : 0) : 0);
 
+// What that does to the eye, w deep in it: metres of clear air round the lens, how much there is in every metre beyond them, and how far one can see.
+export const CLEAR = 4, thickness = (w) => 0.15 * w * w * w, clearIn = (w) => (w > 0.05 ? CLEAR * w + 3 / thickness(w) : Infinity);
+
 // How far to move somebody who is d metres down mountain a to have them at the same place in the cloud, but on mountain b: x, y and z.
 // With b the same as a: so many metres back up.
 export function seam(a, b, d) {

@@ -18,6 +18,7 @@ export function addLevels(a, b) {
   for (const id in { ...a, ...b }) {
     const p = plain(a[id]), q = plain(b[id]), one = list(p.done), two = list(q.done);
     out[id] = { ...p, ...q, done: Array.from({ length: Math.max(3, one.length, two.length) }, (_, i) => one[i] === true || two[i] === true), best: Math.max(num(p.best), num(q.best)) };
+    const far = Math.max(num(p.far), num(q.far)); if (far) out[id].far = far; else delete out[id].far; // metres, on the run that never ends
   }
   return out;
 }

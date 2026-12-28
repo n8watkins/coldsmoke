@@ -21,7 +21,7 @@ export class Lessons {
   }
   // known: moves that need no teaching any more.
   set(world, known = []) {
-    const { plan } = world; this.world = world; this.on = false; this.time = 1;
+    const { plan } = world; this.on = false; this.time = 1;
     this.list = (plan.lessons || []).map((l, i, all) => ({ ...l, n: i + 1, of: all.length, known: known.includes(l.id), done: false }));
     const lips = [...plan.lips, ...plan.kickers].map((k) => ({ d: k.d })).sort((a, b) => a.d - b.d);
     const rails = world.rails.map((r) => ({ d: -r.pts[2], x: r.pts[0] })).sort((a, b) => a.d - b.d);

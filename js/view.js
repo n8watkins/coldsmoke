@@ -7,6 +7,7 @@ import { Shadows } from './shadows.js';
 import { Post } from './post.js';
 import { setShared } from './shading.js';
 import { perspective, lookAt, mat4Mul, invert, frustumPlanes, norm, sub, smooth, clamp, DEG } from './math.js';
+import { CLEAR, thickness } from './chain.js';
 
 export const NEAR = 0.22, FAR = 26000;
 
@@ -29,6 +30,7 @@ export class View {
     this.rider = [0, 0, 0]; this.riderSpeed = 0;
     this.lamp = null;       // { pos, dir, power }
     this.adapt = 1; this.motionBlur = 0.5; this.focus = 0; this.blur = 1; this.flash = 0; this.fade = 0; this.mist = 1; this.snowfall = null;
+    this.white = 0; // how deep in a cloud, 0..1: see chain.js
   }
   // Bake everything that does not depend on the course.
   init() { this.tex.bake(); this.setCondition(CONDITIONS[0]); }
@@ -66,18 +68,21 @@ export class View {
     f.set(this.vp, 0); f.set(this.view, 16); f.set(this.ivp, 32); f.set(this.pvp, 48);
     for (let i = 0; i < 3; i++) f.set(shadows.uv[i], 64 + i * 16);
     f[112] = cam.pos[0]; f[113] = cam.pos[1]; f[114] = cam.pos[2]; f[115] = this.time % 3600;
-    f.set(light.sun, 116); f[119] = 1; f.set(light.sunCol, 120); f[123] = cond.exposure * this.adapt;
+    const toward = light.toward || light.sun; // from one sky to the next it wanders, see between() in endless.js
+    f.set(toward, 116); f[119] = 1; f.set(light.sunCol, 120); f[123] = cond.exposure * this.adapt;
     f.set(light.sh, 124);
+    const { white } = this; // in there the light comes from everywhere: no sun, no shadows, and little to see but what is close by
+    if (white) { const up = 0.18 * toward[1]; for (let i = 0; i < 3; i++) { f[124 + i] = f[124 + i] * (1 + 0.1 * white) + light.sunCol[i] * up * white; f[120 + i] *= 1 - 0.94 * white; } for (let i = 4; i < 36; i++) f[124 + i] *= 1 - white; }
     f[160] = w; f[161] = h; f[162] = 1 / w; f[163] = 1 / h;
     f[164] = 0; f[165] = 0; f[166] = shadows.far; f[167] = 1 / shadows.size;
-    f[168] = 1.0e-4 * cond.haze; f[169] = 0; f[170] = (this.snowfall ?? cond.snowfall) * 0.0011; f[171] = 0;
+    f[168] = 1.0e-4 * cond.haze; f[169] = CLEAR * white; f[171] = thickness(white); f[170] = (this.snowfall ?? cond.snowfall) * 0.0011 + f[171];
     const thin = smooth(cond.deckY + 60, cond.deckY + 330, cam.pos[1]);
     f[172] = cond.deckY; f[173] = 62; f[174] = cond.deck; f[175] = 0.0013 * this.mist * cond.mist * (1 - thin * 0.4);
     const t = this.trail;
     f[176] = t ? t.win[0] : 1e6; f[177] = t ? t.win[1] : 1e6; f[178] = t ? t.win[2] : 64; f[179] = 1 / (t ? t.win[2] : 64);
     f.set(this.rider, 180); f[183] = this.riderSpeed;
     if (this.lamp) { f.set(this.lamp.pos, 184); f[187] = this.lamp.power; f.set(this.lamp.dir, 188); f[191] = Math.cos(27 * DEG); } else f[187] = 0;
-    f[192] = cond.night; f[193] = cond.dusk; f[194] = 0; f[195] = this.snowfall ?? cond.snowfall;
+    f[192] = cond.night; f[193] = cond.dusk; f[194] = white; f[195] = this.snowfall ?? cond.snowfall;
     ubo.upload();
     setShared({ uShadowTex: shadows.tex, uSkyTex: this.atmos.tex, uSnowTex: this.tex.snow, uNoiseTex: this.tex.noise });
     this.tex.trail = t ? t.tex : this.blankTrail;
@@ -96,11 +101,11 @@ export class View {
     this.atmos.draw(this.tex.noise);
 
     // Where the sun sits on screen, and how much it should flare.
-    const s = light.sun, sx = this.vp[0] * s[0] + this.vp[4] * s[1] + this.vp[8] * s[2], sy = this.vp[1] * s[0] + this.vp[5] * s[1] + this.vp[9] * s[2], sw = this.vp[3] * s[0] + this.vp[7] * s[1] + this.vp[11] * s[2];
+    const s = toward, sx = this.vp[0] * s[0] + this.vp[4] * s[1] + this.vp[8] * s[2], sy = this.vp[1] * s[0] + this.vp[5] * s[1] + this.vp[9] * s[2], sw = this.vp[3] * s[0] + this.vp[7] * s[1] + this.vp[11] * s[2];
     const ux = sw > 0.01 ? (sx / sw) * 0.5 + 0.5 : 0, uy = sw > 0.01 ? (sy / sw) * 0.5 + 0.5 : 0;
     const off = Math.max(Math.abs(ux - 0.5), Math.abs(uy - 0.5));
     const vis = sw > 0.01 ? 1 - smooth(0.75, 1.5, off) : 0;
-    this.sunUV = [clamp(ux, -2, 3), clamp(uy, -2, 3), vis * (cond.night ? 0.5 : 1)];
+    this.sunUV = [clamp(ux, -2, 3), clamp(uy, -2, 3), vis * (cond.night ? 0.5 : 1) * (1 - white) ** 2];
     const tanY = Math.tan(cam.fov / 2);
     post.air({ sky: this.atmos.tex, noise: this.tex.noise, tint: cond.air, sunUV: this.sunUV, near: NEAR, far: FAR, tanX: tanY * aspect, tanY });
     for (const c of this.clouds) c.draw('fx', post);

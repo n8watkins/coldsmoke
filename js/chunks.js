@@ -134,8 +134,8 @@ export class Chunks {
     for (let k = 0; k < 3; k++) if (count[k]) this.buf[k].upload(data[k], count[k] * IN);
   }
   draw(pass) {
-    const main = pass === 'main', { count, mesh, p, u } = this; if (!(count[0] + count[1] + count[2]) || (!main && pass.shadow > 0)) return; // too small for the wider cascades
+    const main = pass === 'main', { count, mesh, p, u } = this; if (!(count[0] + count[1] + count[2] || this.trying) || (!main && pass.shadow > 0)) return; // too small for the wider cascades
     if (main) p.main.use().set(shared()).set(this.hill); else { u.uVP = pass.viewProj; p.shadow.use().set(u); }
-    for (let k = 0; k < 3; k++) if (count[k]) mesh[k].draw(count[k]);
+    for (let k = 0; k < 3; k++) if (count[k] || this.trying) mesh[k].draw(count[k] || 1);
   }
 }

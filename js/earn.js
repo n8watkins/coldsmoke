@@ -31,7 +31,7 @@ export class Earn {
       if (this.n[p.key] !== was) this.left = true;
       if (this.n[p.key] >= p.of) { this.won.push(p.key); this.fresh.push(p.key); this.run.push(p); this.save(); this.bus.emit('prize', { key: p.key, row: p.row, id: p.id, name: p.name, how: p.how }); }
     }
-    if (this.left && (name === 'finish' || name === 'pause')) this.save();
+    if (this.left && (name === 'finish' || name === 'enough' || name === 'pause')) this.save();
   }
   // Every frame of a run: how long somebody has been sitting there.
   update(R) {

@@ -443,6 +443,7 @@ const PLAYLIST = {
   'The big one': ['climb', 'glory'],
   'The gap': ['climb', 'glory'],
   'Home run': ['glory'], // whatever happens there, it is the end of the story
+  'The cloud': ['open', 'sunrise'],
   other: ['fall', 'sunrise', 'glades', 'open', 'sunrise', 'couloir'],
 };
 
@@ -1319,6 +1320,7 @@ class Band {
     this.name = null; this.pos = 0; this.t = 0; this.pending = null; this.cutAt = 0; this.past = []; this.began = 0;
     this.since = 0; this.landed = false; this.back = 0; // when this tune began, was there a big landing yet, where to go on after a jump
     this.still = null; this.dipped = false; // time stands still, or nearly: see `hold` and `dip`
+    this.white = 0;                         // how deep in a cloud: see `veil`
     this.rung = 0; this.proud = 0;          // how far up the stairs the gates have come; when the last horn call is over
     this.onNote = null; // dev tools draw the piano roll from this
     // The sub is one oscillator for the whole game: it glides and never clicks.
@@ -1614,7 +1616,7 @@ class Band {
   frost(s, t) {
     const { r, mix } = this, up = ladder(this.chord.pad, 76, 8), { frost } = this.sec;
     if (!this.on.arp) {
-      if (frost && r() < frost * 0.16) this.play('bell', up[Math.floor(r() * 8)] + 12, t, r.range(0.08, 0.3), mix.arp, { pan: r.range(-0.8, 0.8) });
+      if (frost && r() < frost * 0.16) { const m = up[Math.floor(r() * 8)]; this.play('bell', m > 96 ? m : m + 12, t, r.range(0.08, 0.3), mix.arp, { pan: r.range(-0.8, 0.8) }); }
       return;
     }
     const order = [0, 2, 4, 1, 3, 5, 2, 4, 6, 3, 5, 7, 4, 2, 5, 3], accent = s % 3 === 0 ? 1 : 0.55;
@@ -1642,7 +1644,7 @@ class Band {
   // The section after this one, without turning the page.
   coming() { const { turn } = this, name = this.pending || this.sec.then || this.follow(); this.turn = turn; return this.song.SECTIONS[name]; }
   // The filter over the band: open, or closed as far as the moment asks for.
-  get lid() { return this.still ? 300 : this.floating ? 420 : this.dipped ? 620 : 20000; }
+  get lid() { return this.still ? 300 : this.floating ? 420 : this.dipped ? 620 : 20000 * 0.045 ** this.white; }
   // The chord of the moment as light: glass, an octave up, above the filter. It stays until somebody puts it out.
   glow(vel, attack) {
     const now = this.ctx.currentTime, { halo } = this.mix, light = { attack, dear: true, free: true };
@@ -1663,7 +1665,7 @@ class Band {
     const { mix } = this;
     this.floating = this.dipped = false;
     for (const l of mix.lids) l.cancelScheduledValues(t);
-    mix.shut(this.lid, t, tc); mix.wash.gain.cancelScheduledValues(t); mix.wash.gain.setTargetAtTime(1, t, 0.1); mix.hall.decay(2.6, t, 0.1);
+    mix.shut(this.lid, t, tc); mix.wash.gain.cancelScheduledValues(t); mix.wash.gain.setTargetAtTime(1 + 0.6 * this.white, t, 0.1); mix.hall.decay(2.6, t, 0.1);
     mix.drums.gain.cancelScheduledValues(t); mix.drums.gain.setTargetAtTime(1, t, 0.004);
     for (const v of this.halo || []) this.release(v, t, 0.12);
     this.halo = null;
@@ -1693,6 +1695,15 @@ class Band {
     this.heat = 0.2; this.cap = 0.3;
   }
   respawn() { if (this.name === 'snowed') this.go('dig'); }
+
+  // In a cloud, w deep, the band is somewhere behind it. Whoever comes out has all of it in front of them again. While the moment has a lid of its own it
+  // keeps that, and looks here when it lets go.
+  veil(w) {
+    if (w === this.white || (w > 0 && w < 1 && Math.abs(w - this.white) < 0.02)) return;
+    const now = this.ctx.currentTime, { mix } = this; this.white = w;
+    if (this.still || this.floating || this.dipped) return;
+    mix.wash.gain.setTargetAtTime(1 + 0.6 * w, now, 0.2); if (!this.paused) mix.shut(this.lid, now, 0.12);
+  }
 
   // A lesson slows time, and the beat goes on under water.
   dip() { if (!this.still && !this.dipped) { this.dipped = true; this.mix.shut(this.lid, this.ctx.currentTime, 0.05); } }
@@ -1887,7 +1898,7 @@ const KNOCK = { tree: ['crack', 0.7, 0.85], rock: ['clack', 0.7, 0.85], wall: ['
 
 class Mountain {
   constructor(ctx, mix, bank, band) {
-    Object.assign(this, { ctx, mix, bank, band, r: rng(8), shots: [] });
+    Object.assign(this, { ctx, mix, bank, band, r: rng(8), shots: [], white: 0 });
     const p = mix.p, k = this.k = {}, knob = (name, param, tc) => { k[name] = new Knob(ctx, param, tc); };
     const start = (name) => {
       const s = ctx.createBufferSource();
@@ -1961,10 +1972,10 @@ class Mountain {
     // With nothing underfoot the wind is all there is, so it takes over the higher you go.
     const open = 1 + (big ? 0.5 : 0) + high;
     // When a lesson slows time down, air and snow sink with it: slower, darker, further away.
-    const pace = ride ? lerp(0.32, 1, this.pace) : 1, lull = pace ** 0.7;
-    k.low.set((-0.16 - 0.22 * gust - 0.5 * fast ** 1.5) * lull); // upside down, or it would cancel the middle window where they overlap
-    k.mid.set((0.05 + 0.14 * gust * gust + 0.8 * fast ** 1.6 * (0.8 + 0.4 * gust) * open * (1 - 0.25 * tuck)) * lull);
-    k.high.set((0.012 * gust + 0.26 * fast ** 2 * open) * lull * lull);
+    const pace = ride ? lerp(0.32, 1, this.pace) : 1, lull = pace ** 0.7, veil = 1 - 0.55 * this.white; // there is no wind to speak of in a cloud
+    k.low.set((-0.16 - 0.22 * gust - 0.5 * fast ** 1.5) * lull * veil); // upside down, or it would cancel the middle window where they overlap
+    k.mid.set((0.05 + 0.14 * gust * gust + 0.8 * fast ** 1.6 * (0.8 + 0.4 * gust) * open * (1 - 0.25 * tuck)) * lull * veil);
+    k.high.set((0.012 * gust + 0.26 * fast ** 2 * open) * lull * lull * veil * veil);
     k.lowF.set(150 + 160 * fast + 60 * gust);
     k.midF.set((360 + 1000 * fast + 180 * gust + 260 * high + 200 * tuck) * lull);
     k.highF.set((1900 + 900 * fast) * lull);
@@ -2284,6 +2295,7 @@ export class GameAudio {
       if (ride) this.watch(R, dt, band);
       this.mountain.other = this.other; // see others.js
       this.mountain.snow = this.snow; // see `heard` in particles.js
+      const white = ride ? this.white || 0 : 0; this.mountain.white = white; band.veil(white); // see air() in endless.js
       this.mountain.update(R, dt, ride);
       if (ride) this.follow(R, dt, band); else this.heat = 0.5;
       this.speak(band);

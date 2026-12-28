@@ -222,6 +222,7 @@ export class Physics {
     Object.assign(this, findRim(world));
     this.pipe = world.plan.superpipe ? new WallRide(this, T) : null; // riding a superpipe, where there is one
     this.passed.fill(-1); this.passedAt = 0;
+    for (const m of this.met.keys()) if (m.kind !== 'rider') this.met.delete(m); this.hit.who = null; // bears stay where they are, and each of them knows its whole mountain
   }
   // Somewhere else, x, y, z metres from here, and perhaps on another mountain, with the ride going on as if nothing had happened: see
   // seam() in chain.js. Only where nothing but even snow is in reach, both here and there.

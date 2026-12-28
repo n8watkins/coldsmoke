@@ -158,26 +158,26 @@ export function* surveying(plan, res, prog, strips = 32) {
   }
   const o = { w: MAP_H, h: 1, ifmt: gl.RGBA32F, fmt: gl.RGBA, type: gl.FLOAT, filter: gl.NEAREST };
   const t1 = new Tex({ ...o, data: a }), t2 = new Tex({ ...o, data: b });
-  const mk = () => new Target(res, res, { color: [{ ...fmtLDR(), filter: gl.NEAREST }] }), r1 = mk(), r2 = mk();
+  const mk = () => new Target(res, res, { color: [{ ...fmtLDR(), filter: gl.NEAREST }] }), r1 = mk(), r2 = mk(); let buf = null, there = null;
   const { peaks, arms } = layout(plan.seed), uSeed = (plan.seed % 97) * 0.731;
   const n = strips || 8, px = new Uint8Array(res * res * 4), H = new Float32Array(res * res);
-  for (const [rt, prepare] of [[r1, () => prog.base.use().set({ uProf: t1, uProf2: t2, uSeed, uFinish: plan.marks.finish, uPeak: peaks, uArm: arms })], [r2, () => prog.cut.use().set({ uBase: r1.tex, uSeed })]]) for (let i = 0; i < n; i++) {
-    gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE); // whoever drew the picture in between left them as they liked
-    rt.bind(); prepare(); strip(rt, i, n); gl.flush(); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    if (strips) yield WAIT;
+  try {
+    for (const [rt, prepare] of [[r1, () => prog.base.use().set({ uProf: t1, uProf2: t2, uSeed, uFinish: plan.marks.finish, uPeak: peaks, uArm: arms })], [r2, () => prog.cut.use().set({ uBase: r1.tex, uSeed })]]) for (let i = 0; i < n; i++) {
+      gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE); // whoever drew the picture in between left them as they liked
+      rt.bind(); prepare(); strip(rt, i, n); gl.flush(); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      if (strips) yield WAIT;
+    }
+    r2.bind();
+    if (!strips) gl.readPixels(0, 0, res, res, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    else { // ask for it, and come back when the graphics card has got there: nobody waits
+      const T = gl.PIXEL_PACK_BUFFER, size = px.length; buf = gl.createBuffer(); gl.bindBuffer(T, buf); gl.bufferData(T, size, gl.STREAM_READ); gl.readPixels(0, 0, res, res, gl.RGBA, gl.UNSIGNED_BYTE, 0); gl.bindBuffer(T, null); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      there = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush();
+      do yield WAIT; while (gl.clientWaitSync(there, 0, 0) === gl.TIMEOUT_EXPIRED);
+      for (let o = 0, step = 1 << 22; o < size; o += step) { gl.bindBuffer(T, buf); gl.getBufferSubData(T, o, px, o, Math.min(step, size - o)); gl.bindBuffer(T, null); yield; }
+    }
+  } finally { // or whoever drops it half-way (Slices) would leave fifty megabytes behind on the card
+    if (there) gl.deleteSync(there); if (buf) gl.deleteBuffer(buf); gl.bindFramebuffer(gl.FRAMEBUFFER, null); for (const o of [t1, t2, r1, r2]) o.free();
   }
-  r2.bind();
-  if (!strips) gl.readPixels(0, 0, res, res, gl.RGBA, gl.UNSIGNED_BYTE, px);
-  else { // ask for it, and come back when the graphics card has got there: nobody waits
-    const T = gl.PIXEL_PACK_BUFFER, buf = gl.createBuffer(), size = px.length; gl.bindBuffer(T, buf); gl.bufferData(T, size, gl.STREAM_READ); gl.readPixels(0, 0, res, res, gl.RGBA, gl.UNSIGNED_BYTE, 0); gl.bindBuffer(T, null); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    const there = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush();
-    do yield WAIT; while (gl.clientWaitSync(there, 0, 0) === gl.TIMEOUT_EXPIRED);
-    gl.deleteSync(there);
-    for (let o = 0, step = 1 << 22; o < size; o += step) { gl.bindBuffer(T, buf); gl.getBufferSubData(T, o, px, o, Math.min(step, size - o)); gl.bindBuffer(T, null); yield; }
-    gl.deleteBuffer(buf);
-  }
-  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-  t1.free(); t2.free(); r1.free(); r2.free();
   const row = (j) => { for (let i = j * res, k = i * 4, e = i + res; i < e; i++, k += 4) H[i] = ((px[k] << 16) | (px[k + 1] << 8) | px[k + 2]) * (4096 / 16777215) - 200; };
   for (let j = 0; j < res; j++) { row(j); if ((j & 31) === 31) yield; }
   return new Heightfield(H, res, res, REG_X0, REG_Z0, REG_SPAN / res);
