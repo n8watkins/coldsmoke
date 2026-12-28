@@ -27,6 +27,17 @@ export function addBests(a, b) {
   for (const k in { ...a, ...b }) { const best = Math.max(num(a[k]), num(b[k])); if (best) out[k] = best; }
   return out;
 }
+// The runs of the day: { key, name, asked, seen, days: { [n]: { score, time, total, id, sent } } }, see daybook.js. The better run of each day, and what the server has had of it from either;
+// about the rest b has the last word, if it says anything. Three days are kept.
+export function addDays(a, b) {
+  a = plain(a); b = plain(b); const p = plain(a.days), q = plain(b.days), days = {}, day = (x) => (Number.isInteger(x) && x > 0 ? x : 0), at = (x) => (Number.isFinite(x) && x >= 0 ? x : -1);
+  const run = (x) => (at(plain(x).total) >= 0 && at(x.score) >= 0 && at(x.time) > 0 ? { score: x.score, time: x.time, total: x.total, id: /^[0-9a-f]{16}$/.test(x.id) ? x.id : '', sent: at(x.sent) } : null); // sent -1: nothing yet
+  for (const n of [...new Set([...Object.keys(p), ...Object.keys(q)])].filter((k) => /^\d{5}$/.test(k)).sort().slice(-3)) {
+    const x = run(p[n]), y = run(q[n]), best = !x || (y && y.total >= x.total) ? y : x; if (best) days[n] = { ...best, id: y?.id || x?.id || '', sent: Math.max(x?.sent ?? -1, y?.sent ?? -1) };
+  }
+  const key = [b.key, a.key].find((k) => typeof k === 'string' && /^[0-9a-f]{32}$/.test(k)) || '', name = [b.name, a.name].find((k) => typeof k === 'string') ?? null; // null: never answered, '': no name wanted
+  return { key, name, asked: day(b.asked) || day(a.asked), seen: day(b.seen) || day(a.seen), days };
+}
 // What has been won in either of the two and how far each prize has got. a: what the storage holds, b: what this tab knows. New in the wardrobe
 // is what is new here, and what the other one has won meanwhile. Prizes this version has never heard of stay where they are.
 export function addPrizes(a, b) {

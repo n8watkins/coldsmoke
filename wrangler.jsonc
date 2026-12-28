@@ -1,7 +1,9 @@
 // The website: the page and js/ as they are, served by Cloudflare. .assetsignore keeps everything else at home.
 // Those are plain files, so every visit is a static asset request, which Cloudflare does not charge for. "main" is the server for riding together:
-// it only wakes for /room/..., which nobody asks for before they press "Ride together". What it costs then is in ARCHITECTURE.md.
-// npx wrangler deploy is all there is to do: the rooms are made on the first deploy.
+// it only wakes for /room/..., which nobody asks for before they press "Ride together", and for /day/..., the board of the run of the day. What it costs then is in ARCHITECTURE.md.
+// npx wrangler deploy is all there is to do: the rooms and the boards are made on the first deploy that has them.
+// "migrations" is a diary: what is written there has happened. A new class gets a new entry at the end, with a tag of its own, and the old ones stay as they are to the letter.
+// Should the board ever do harm: "vars": { "BOARD_OFF": "1" } in here turns it off, and the game goes on without it. Taking Board out again does not work, the deploy would fail.
 {
   "name": "coldsmoke",
   "main": "worker/index.js",
@@ -11,8 +13,8 @@
   "assets": {
     "directory": ".",
     // Any path without a file would go to the server too. Those that browsers ask for by themselves are answered "not found" without it.
-    "run_worker_first": ["/room/*", "!/js/*", "!/favicon.ico", "!/robots.txt", "!/sitemap.xml", "!/manifest.json", "!/apple-touch-icon*", "!/.well-known/*"]
+    "run_worker_first": ["/room/*", "/day/*", "!/js/*", "!/favicon.ico", "!/robots.txt", "!/sitemap.xml", "!/manifest.json", "!/apple-touch-icon*", "!/.well-known/*"]
   },
-  "durable_objects": { "bindings": [{ "name": "ROOM", "class_name": "Room" }, { "name": "DAY", "class_name": "Day" }] },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room", "Day"] }]
+  "durable_objects": { "bindings": [{ "name": "ROOM", "class_name": "Room" }, { "name": "DAY", "class_name": "Day" }, { "name": "BOARD", "class_name": "Board" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room", "Day"] }, { "tag": "v2", "new_sqlite_classes": ["Board"] }]
 }

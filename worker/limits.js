@@ -50,3 +50,6 @@ export class Ledger {
 }
 // Everybody behind one connection is one address. In the newer kind of address one household has as many as it likes, so only its first half counts.
 export const addressOf = (ip) => { const s = String(ip || '').slice(0, 64); if (!s.includes(':')) return s; const [a, b] = s.split('::'), head = a.split(':').filter(Boolean), tail = b === undefined ? [] : b.split(':').filter(Boolean); return [...head, ...Array(Math.max(0, 8 - head.length - tail.length)).fill('0'), ...tail].slice(0, 4).join(':'); };
+// For the board of the day, where whoever has many addresses would have many places. Providers give a home up to 256 of those halves (a /56), so there the first seven of its sixteen bytes count. Not fewer: on a telephone
+// network that would already be thousands of people.
+export const houseOf = (ip) => { const g = addressOf(ip).split(':'); return g.length < 4 ? g.join(':') : [...g.slice(0, 3), (parseInt(g[3], 16) >> 8).toString(16)].join(':'); };

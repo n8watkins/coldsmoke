@@ -1,10 +1,13 @@
-// The server behind "Ride together", and only that: wrangler.jsonc sends it nothing but /room/..., the page and js/ are served without it.
+// The server behind "Ride together" and the board of the day, and only that: wrangler.jsonc sends it nothing but /room/... and /day/..., the page and js/ are served without it.
 //   GET /room/new    opens a room and goes in      GET /room/BCDF    goes into that one      both as WebSockets
+//   /day/...         the run of the day, see boards.js
 // Whoever cannot be let in still gets a socket, which closes at once with the reason: a page cannot see any other kind of answer.
 import { newCode, cleanCode, CLOSED } from '../js/wire.js';
 import { addressOf } from './limits.js';
+import { boards } from './boards.js';
 export { Room } from './room.js';
 export { Day } from './day.js';
+export { Board } from './board.js';
 
 // Where the game may be played from. Without the s as well: wrangler dev writes the real address into the Origin, but as it is served here.
 const HOMES = /^https?:\/\/coldsmoke\.n8builds\.(dev|workers\.dev)$/, LOCAL = /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d{1,5})?$/;
@@ -12,8 +15,9 @@ const say = (status, text) => new Response(text, { status, headers: { 'content-t
 const no = (why) => { const { 0: theirs, 1: ours } = new WebSocketPair(); ours.accept(); ours.close(why, ''); return new Response(null, { status: 101, webSocket: theirs }); };
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const { pathname } = new URL(request.url), m = /^\/room\/(new|[A-Za-z0-9]{4})$/.exec(pathname), from = request.headers.get('origin') || '';
+    if (pathname.startsWith('/day/')) return boards(request, env, ctx, HOMES.test(from) || LOCAL.test(from));
     if (!m || request.method !== 'GET') return say(404, 'Not here.');
     if (!HOMES.test(from) && !LOCAL.test(from)) return say(403, 'Only from the game itself.'); // browsers always say where a socket is opened from
     if (request.headers.get('upgrade')?.toLowerCase() !== 'websocket') return say(426, 'This is for the game.');
