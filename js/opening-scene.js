@@ -82,9 +82,9 @@ void main(){
 const FLAT = `vec4 flat_(vec3 p){ float k = (p.y-${f(FALL)}*p.z)/(L.y-${f(FALL)}*L.z); return vec4((p.x-L.x*k)/${f(WIDE)},-(p.z-L.z*k)/${f(SPAN / 2)}-1.0,0.0,1.0); }`;
 const SHADE_VS = HEAD + TREE_AT + FLAT + 'void main(){ gl_Position = flat_(stand(aPos)*iPos.w+iPos.xyz); }', SHADE_FS = HEAD + 'out vec4 o; void main(){ o = vec4(0.06); }';
 // ---- snow in the air ----
-const FLAKE_VS = HEAD + `layout(location=0) in vec4 aPos; layout(location=1) in vec4 aMore; uniform mat4 uVP; uniform vec3 uEye, uRight, uUp, uKeep; out vec2 vC; out vec3 vP; out vec4 vM; flat out float vLow;
+const FLAKE_VS = HEAD + `layout(location=0) in vec4 aPos; layout(location=1) in vec4 aMore; uniform mat4 uVP; uniform vec3 uEye, uRight, uUp, uKeep[2]; out vec2 vC; out vec3 vP; out vec4 vM; flat out float vLow;
 void main(){ vec2 c = vec2(gl_VertexID&1,gl_VertexID>>1)*2.0-1.0; float d = distance(aPos.xyz,uEye), r = max(aPos.w,aMore.y*d*0.0011); vC = c; vP = aPos.xyz+(uRight*c.x+uUp*c.y)*r; vM = vec4(aMore.xyz,r); vLow = aMore.w; vM.x *= smoothstep(0.25,mix(1.6,0.6,aMore.y),d)*(aMore.x <= 0.0 ? 0.0 : 1.0);
-  vec3 q = uKeep-uEye, e = aPos.xyz-uEye; float l = length(q), t = dot(e,q)/l; if (aMore.y < 0.5 && t < l+0.15) vM.x *= mix(0.10,1.0,smoothstep(0.45,1.05+r,length(e-q/l*t)*l/max(t,0.2))); // a cloud between them and the lens is thin: it may fly past them, but not hide them
+  for (int i = 0; i < 2; i++) { vec3 q = uKeep[i]-uEye, e = aPos.xyz-uEye; float l = length(q), t = dot(e,q)/l; if (aMore.y < 0.5 && t > 0.0 && t < l+0.25) vM.x *= mix(0.05,1.0,smoothstep(0.55,1.15+r,length(e-q/l*t)*l/max(t,0.2))); } // a cloud between one of them and the lens is thin: it may fly past them, but not hide them
   gl_Position = aMore.x <= 0.0 ? vec4(2.0,2.0,2.0,1.0) : uVP*vec4(vP,1.0); }`;
 const FLAKE_FS = LIGHT + `uniform vec3 uTint; in vec2 vC; in vec3 vP; in vec4 vM; flat in float vLow;
 void main(){
@@ -320,7 +320,7 @@ export class Scene {
     this.use('sky', { uRay: [...sub(add(mul(x, at[0] * k * tall), mul(y, at[1] * k)), z), ...mul(x, k * tall), ...mul(y, k)] }); gl.bindVertexArray(null); gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.depthMask(false); gl.depthRange(1, 1); gl.disable(gl.CULL_FACE); this.use('hill', { uVP: this.far }); this.draw(this.peaks); gl.enable(gl.CULL_FACE); gl.depthRange(0, 1); // far ones first, so they need no depth among themselves
     if (!this.p.flake) return void gl.depthMask(true);
-    gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); this.use('flake', { uRight: x, uUp: y, uTint: this.tint || [1, 1, 1], uKeep: ride.pose ? add(ride.pose.origin, [0, 0.5, 0]) : [0, -99, 0] }); gl.bindBuffer(gl.ARRAY_BUFFER, this.puffs.bufs[0]); gl.bufferSubData(gl.ARRAY_BUFFER, 0, ride.flakes); gl.bindVertexArray(this.puffs.vao); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, FLAKES);
+    gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); this.use('flake', { uRight: x, uUp: y, uTint: this.tint || [1, 1, 1], uKeep: [ride.pose, ride.mate?.pose].flatMap((p) => (p ? add(p.origin, [0, 0.5, 0]) : [0, -9999, 0])) }); gl.bindBuffer(gl.ARRAY_BUFFER, this.puffs.bufs[0]); gl.bufferSubData(gl.ARRAY_BUFFER, 0, ride.flakes); gl.bindVertexArray(this.puffs.vao); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, FLAKES);
     gl.depthMask(true); gl.disable(gl.BLEND);
   }
   body(k, it) { it.meshes.forEach((m, i) => { if (i === 1) this.gl.uniform1i(this.p[k].u.uHide[0], 0); this.draw(m); }); } // what they wear over it hides nothing of itself

@@ -392,14 +392,13 @@ export class Game {
     view.resize(160, 90, 1); this.sized = false;
     for (const d of [0, kickers[0]?.d - 45, rails[0]?.d - 20, deep + 40, tree - 5, gap?.d0 - 60].filter((x) => x >= 0)) {
       demo.reset(); demo.start(); if (d) demo.respawn(d); this.fresh();
-      for (let i = 0; i < 3; i++) {
+      for (let i = 0; i < 2; i++) { // once as it lies there and once with snow in the air. A third picture draws with nothing these two have not drawn with
         demo.step(STILL, 1 / 60); this.moved = 1 / 60;
         if (i) { trails.splat(this.R.pos[0], this.R.pos[2], 1, 0.5, 1, 0, 0.5, 0.5, 1); demoBus.emit('land', { quality: 'clean', impact: 9, air: 2, height: 3 }); }
         this.rider.update(this.R, 1 / 60, this.world); trails.update(this.R, 1 / 60, this.world); this.signs.update(this.R, 1 / 60); this.particles.update(this.R, 1 / 60, this.world, view);
         for (const l of this.life) l.warm?.(this.R);
-        this.paint(this.chase.update(this.R, 1 / 60));
+        this.paint(this.chase.update(this.R, 1 / 60)); await this.drawn(); if (this.dead) throw new Error(LOST); // one at a time: the loading picture needs the card in between
       }
-      await this.drawn(); if (this.dead) throw new Error(LOST);
     }
     // Lumps of snow come off only at speed, and a slope breaks only once somebody is on it. And a run without an end gets to gates, a crevasse and a night while nobody is loading anything.
     const { cond } = view, more = plan.cloud ? [this.particles.chunks, this.signs, this.props] : [this.particles.chunks]; if (this.level.chase) { more.push(this.wall, this.crown); this.crown.break(this.world, this.R.d + 12, 1); } for (const p of more) p.trying = true;

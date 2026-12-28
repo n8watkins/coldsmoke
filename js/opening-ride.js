@@ -157,13 +157,16 @@ export function hidden([ex, ey, ez], [x, y, z], trees) {
 }
 // One take, worked out for a page: `spots`, where they are at each picture; `lens`, for one wide picture of everything that is seen in the take; `size`, how many pages that is, across and up; and
 // `pan`, what of it the page shows at each picture, [left, top, how much larger], in pages. The slope is painted once and moved behind them, and they are never out of it. The lens closes in while they are far away.
+const OPEN = 0.64; // how far a lens may open for the friend
 export function plan({ from, to, eye: [o, es, h], fov }, tall, at, rate) {
   const spots = []; for (let s = from; s < to; s += PACE * tempo(s) / rate) spots.push(s);
   const ex = drift(es) + o, eye = [ex, ground(ex, es) + h, -es], us = spots.map((s) => { const { x, y } = place(s); return [x, y + 0.85, -s]; }), look = add(eye, add(norm(sub(us[0], eye)), norm(sub(us.at(-1), eye)))), see = lookAt(eye, look, [0, 1, 0]);
   const half = Math.tan(fov * PI / 360) * (tall < 1 ? min(1.55, 0.9 / tall ** 0.55) : 1), at2 = ([x, y, z]) => { const [a, b, c] = [0, 1, 2].map((r) => see[r] * x + see[r + 4] * y + see[r + 8] * z + see[r + 12]); return [-a / c, -b / c, -c]; }, flat = us.map(at2), near = min(...flat.map((p) => p[2]));
-  if (tall < 1) spots.forEach((s, i) => { const f = mate(s), [u, , d] = at2([f.x, f.y, lag(s) - s]), room = 0.36 * half * tall * sqrt(near / flat[i][2]); if (d > 1) flat[i][0] += clamp((u - flat[i][0]) / 2, -room, room); }); // an upright page is narrow for two: it looks to the side where the friend is
+  if (tall < 1) spots.forEach((s, i) => { // an upright page is narrow for two: it looks to the side where the friend is, and opens up until there is room for both
+    const f = mate(s), [u, , d] = at2([f.x, f.y, lag(s) - s]), q = flat[i], gap = d > 1 ? (u - q[0]) / 2 : 0, body = 1.45 / min(q[2], max(d, 1)), widest = half * tall / OPEN; q[3] = max(OPEN, half * tall / (min(abs(gap), widest) + body)); q[0] += clamp(gap, body - widest, widest - body);
+  });
   const calm = (k, wide) => flat.map((_, i) => { let sum = 0, n = 0; for (let q = -wide; q <= wide; q++) { const w = wide + 1 - abs(q), j = i + q, e = flat.length - 1; n += w; sum += w * (j < 0 ? 2 * flat[0][k] - flat[-j][k] : j > e ? 2 * flat[e][k] - flat[2 * e - j][k] : flat[j][k]); } return sum / n; }); // nobody turns a camera as fast as they jump about
-  const u = calm(0, 3), v = calm(1, 4), d = calm(2, 6), rows = u.map((x, i) => { const z = sqrt(max(d[i], near) / near), hh = half / z; return [x - (at[0] + 1) * hh * tall, x + (1 - at[0]) * hh * tall, v[i] - (at[1] + 1) * hh, v[i] + (1 - at[1]) * hh, z]; });
+  const u = calm(0, 3), v = calm(1, 4), d = calm(2, 6), both = tall < 1 && calm(3, 3), rows = u.map((x, i) => { const z = min(sqrt(max(d[i], near) / near), both ? max(both[i], OPEN) : 9), hh = half / z; return [x - (at[0] + 1) * hh * tall, x + (1 - at[0]) * hh * tall, v[i] - (at[1] + 1) * hh, v[i] + (1 - at[1]) * hh, z]; });
   const [l, r, b, t] = [min(...rows.map((q) => q[0])), max(...rows.map((q) => q[1])), min(...rows.map((q) => q[2])), max(...rows.map((q) => q[3]))], w = (r - l) / 2, up = (t - b) / 2;
   return { spots, lens: { eye, look, fov: 2 * Math.atan(up), exact: true }, at: [-(l + r) / 2 / w, -(b + t) / 2 / up], tall: w / up, size: [w / half / tall, up / half], pan: rows.map((q) => [(l - q[0]) / (2 * half * tall) * q[4], (q[3] - t) / (2 * half) * q[4], q[4]]) };
 }

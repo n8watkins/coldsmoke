@@ -44,14 +44,14 @@ const onPage = ({ lens, tall, at, size, pan }) => { const { vp: m } = aim(lens, 
 test('the flip book: somebody in view with every picture, large, clear of the signs, and nothing in front of them', () => {
   const trees = plant();
   for (const [w, h] of SIZES) for (const take of TAKES) {
-    const p = plan(take, w / h, placeIn(w, h), 15), to = onPage(p), { eye } = p.lens, name = `${w} by ${h}, the take from ${take.from}`, [right, low] = SIGNS[`${w} ${h}`]; let friend = 0; assert(p.spots.length >= 24, `${name}: only ${p.spots.length} pictures`); assert(p.size[0] * p.size[1] < 3, `${name}: a picture of ${p.size} pages`);
+    const p = plan(take, w / h, placeIn(w, h), 15), to = onPage(p), { eye } = p.lens, name = `${w} by ${h}, the take from ${take.from}`, [right, low] = SIGNS[`${w} ${h}`]; let friend = 0; assert(p.spots.length >= 24, `${name}: only ${p.spots.length} pictures`); assert(p.size[0] * p.size[1] < (w > h ? 3 : 4.4), `${name}: a picture of ${p.size} pages`);
     p.spots.forEach((s, i) => {
       const { x, y } = place(s), feet = to([x, y, -s], i), head = to([x, y + 1.7, -s], i), long = feet[1] - head[1], [l, t, k] = p.pan[i]; assert(l < 1e-6 && t < 1e-6 && l + p.size[0] * k > 1 - 1e-6 && t + p.size[1] * k > 1 - 1e-6, `${name}: the page looks past the picture at ${s}`);
-      assert(feet[0] > 0.1 && feet[0] < 0.9 && head[1] > 0.1 && feet[1] < 0.9, `${name}: out of view at ${s}, ${feet}`); assert(long > (w > h ? 0.17 : 0.12), `${name}: ${long} of the page tall at ${s}`); assert(head[1] > low || feet[0] - long * h / w * 0.5 > right, `${name}: behind the signs at ${s}`);
+      assert(feet[0] > 0.1 && feet[0] < 0.9 && head[1] > 0.1 && feet[1] < 0.9, `${name}: out of view at ${s}, ${feet}`); assert(long > (w > h ? 0.17 : 0.095), `${name}: ${long} of the page tall at ${s}`); assert(head[1] > low || feet[0] - long * h / w * 0.5 > right, `${name}: behind the signs at ${s}`);
       if (s > take.from + 0.5) assert(!hidden(eye, [x, y + 0.9, -s], trees), `${name}: something is in front of them at ${s}`); const f = mate(s), [fx, fy] = to([f.x, f.y + 0.9, lag(s) - s], i); if (fx > 0 && fx < 1 && fy > 0 && fy < 1) friend++;
       const { spots } = p; if (i) assert(Math.abs(spots[i] - spots[i - 1]) < 1, 'a leap');
     });
-    assert(friend > p.spots.length * (w > h ? 0.95 : 0.5), `${name}: the friend is in ${friend} of ${p.spots.length} pictures`);
+    assert(friend > p.spots.length * (w > h ? 0.95 : 0.85), `${name}: the friend is in ${friend} of ${p.spots.length} pictures`);
   }
   for (const j of JUMPS) assert(j.at < j.end);
 });

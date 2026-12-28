@@ -55,19 +55,19 @@ const LATE = 600, PATIENCE = 4000;
 // A camera on a tripod takes them coming down past it and turns after them, a few times from another place. Each take is one picture of the slope, wider than the page, and a sheet of small
 // ones for each of them; the page moves those about by animations that the browser goes on with whatever else it has to do (see Film.reel).
 // The slopes come from the graphics driver, which is as good as nothing here, but it is only a picture each; they are painted right here (opening-figure.js).
-const CELL = 232, ACROSS = 8, RATE = 15; // pixels, cells in a row of the sheet, cells a second
+const CELL = 232, ACROSS = 8, RATE = 15, HOURS = [0.35, 0.7, 1]; // pixels, cells in a row of the sheet, cells a second, and the light of each take: the drawing before them is in the blue hour
 export async function reel(canvas, { look, gear, still, size: { w, h, ratio, at } }, tell, over = () => false) {
   const scene = new Scene(canvas, !still), ride = new Ride({ gear }), tall = w / h, sharp = (across, up, most) => { const k = Math.min(ratio, 2, Math.sqrt(most / (across * up * w * h))); return [Math.round(across * w * k), Math.round(up * h * k)]; };
   // The slopes are asked for before anything else, and fetched last: the game is about to give the graphics card work for seconds, and theirs would have to wait behind it. They have the tracks of those who came before.
-  const plans = still ? [] : TAKES.map((t) => plan(t, tall, at, RATE)), slopes = plans.map(({ lens: view, at, size }, take) => { const [W, H] = sharp(...size, 0.65e6); ride.at(TAKES[take].to + 14); scene.paint(ride, W, H, { at, there: 0, view }); return fetched(scene.gl, W, H); });
+  const plans = still ? [] : TAKES.map((t) => plan(t, tall, at, RATE)), slopes = plans.map(({ lens: view, at, size }, take) => { const [W, H] = sharp(...size, 0.65e6); ride.at(TAKES[take].to + 14); scene.day = HOURS[take]; scene.paint(ride, W, H, { at, there: 0, view }); return fetched(scene.gl, W, H); });
   const kit = await tailor(look, gear === 'ski', breather(24)); if (over()) return scene.free(); ride.pose = kit.pose;
   if (still) { const [W, H] = sharp(1, 1, 0.5e6); scene.day = 0; scene.dress(kit); scene.paint(ride, W, H, { at }); const slope = await fetched(scene.gl, W, H)(over); if (slope) tell({ slope, take: 0 }); return scene.free(); }
   // Then they alone, in their own clothes, painted once and large: it takes the place of the one in the drawing, which is the same moment from the same place.
-  const to = aim(lens(START), tall, at), box = find(ride.pose.origin, to, tall), cell = Math.min(512, Math.round(box[2] * sharp(1, 1, 0.5e6)[1] * 0.5) * 2), one = new Uint8ClampedArray(cell * cell * 4); new Figure(kit, cell).draw(ride, to, box, tall, one, 1, 0, ride.flakes); tell({ face: await createImageBitmap(new ImageData(one, cell)), box });
+  const to = aim(lens(START), tall, at), box = find(ride.pose.origin, to, tall), cell = Math.min(512, Math.round(box[2] * sharp(1, 1, 0.5e6)[1] * 0.5) * 2), one = new Uint8ClampedArray(cell * cell * 4); const large = new Figure(kit, cell); large.light(0); large.draw(ride, to, box, tall, one, 1, 0, ride.flakes); tell({ face: await createImageBitmap(new ImageData(one, cell)), box });
   const figures = [new Figure(kit, CELL), new Figure({ ...kit, meshes: kit.meshes.slice(0, 1), hide: 0, ...kit.mate }, CELL)];
   for (const [take, { from }] of TAKES.entries()) {
     for (let i = 0; take && i < 20; i++) { await new Promise((go) => setTimeout(go, 100)); if (over()) return scene.free(); } // the one before goes on for longer than that, and so early every core has shaders to compile
-    const { spots, size, pan, ...view } = plans[take], eye = aim(view.lens, view.tall, view.at), rest = breather(24), both = [ride, ride.mate].map((who, i) => ({ who, figure: figures[i], boxes: [], sheet: new Uint8ClampedArray(ACROSS * CELL * Math.ceil(spots.length / ACROSS) * CELL * 4) })); ride.at(from - 10);
+    const { spots, size, pan, ...view } = plans[take], eye = aim(view.lens, view.tall, view.at), rest = breather(24), both = [ride, ride.mate].map((who, i) => ({ who, figure: figures[i], boxes: [], sheet: new Uint8ClampedArray(ACROSS * CELL * Math.ceil(spots.length / ACROSS) * CELL * 4) })); ride.at(from - 10); for (const f of figures) f.light(HOURS[take]);
     for (const s of spots) {
       for (const _ of ride.to(s)) await rest();
       for (const { who, figure, boxes, sheet } of both) {
