@@ -17,7 +17,8 @@
 import { stage, num, query as q } from './stage.js';
 import { script } from './keys.js';
 import { initGL, gl, Program, Mesh, FRAME_GLSL } from '../js/gl.js';
-import { View, compileAll } from '../js/view.js';
+import { View } from '../js/view.js';
+import { compileAll } from './compile.js';
 import { CONDITIONS } from '../js/atmosphere.js';
 import { SHADE_GLSL, shared } from '../js/shading.js';
 import { DEG, qframe, qmul, qaxis, qrot, norm, add, mul, sat, smooth } from '../js/math.js';

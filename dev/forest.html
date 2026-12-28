@@ -14,7 +14,8 @@
 //   ?mode=tex                          the painted branch sheet
 //   ?mode=photo                        the photographs used in the distance, colour then normals
 import { initGL, gl, Program, Mesh, FRAME_GLSL } from '../js/gl.js';
-import { View, compileAll } from '../js/view.js';
+import { View } from '../js/view.js';
+import { compileAll } from './compile.js';
 import { CONDITIONS } from '../js/atmosphere.js';
 import { SHADE_GLSL, shared } from '../js/shading.js';
 import { DEG, rng } from '../js/math.js';

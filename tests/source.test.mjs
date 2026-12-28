@@ -24,3 +24,14 @@ test('no note swallows the code behind it', () => {
   const lost = []; for (const f of files) readFileSync(new URL(f, js), 'utf8').split('\n').forEach((line, i) => { const note = /[;,{})]\s*\/\/\s(.*)$/.exec(line)?.[1]; if (note && /[\w\])]\s*[-+*/]?=\s*[^=].*;\s*$/.test(note)) lost.push(`${f}:${i + 1} ${note}`); });
   assert.deepEqual(lost, []);
 });
+
+// The pages in dev/ once asked view.js for something that had gone from there, and stayed black for days: nobody plays on them, so nobody said so.
+test('every page in dev/ and every tool finds what it imports from the game', async () => {
+  globalThis.matchMedia ||= () => ({ matches: false }); const lost = []; let many = 0;
+  for (const dir of ['../dev/', '../tools/']) for (const f of readdirSync(new URL(dir, js)).filter((f) => /\.(html|m?js)$/.test(f))) {
+    for (const [, names, from] of readFileSync(new URL(dir + f, js), 'utf8').matchAll(/import \{([^}]*)\} from '\.\.\/js\/([\w-]+\.js)'/g)) {
+      const has = await import(new URL(from, js)); for (const n of names.split(',').map((q) => q.split(' as ')[0].trim()).filter(Boolean)) { many++; if (!(n in has)) lost.push(`${dir.slice(3)}${f}: ${n} from ${from}`); }
+    }
+  }
+  assert(many > 60, `only ${many} names`); assert.deepEqual(lost, []);
+});

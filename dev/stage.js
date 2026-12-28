@@ -5,7 +5,8 @@
 import { initGL, gl } from '../js/gl.js';
 import { planCourse, sculpt, Heightfield } from '../js/course.js';
 import { makeRegionProgram, generateRegion, COARSE, REG_SPAN, REG_X0, REG_Z0 } from '../js/region.js';
-import { View, compileAll } from '../js/view.js';
+import { View } from '../js/view.js';
+import { compileAll } from './compile.js';
 import { CONDITIONS } from '../js/atmosphere.js';
 import { DEG } from '../js/math.js';
 import { levelOf } from '../js/levels.js';

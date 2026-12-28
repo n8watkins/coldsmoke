@@ -12,7 +12,8 @@
 //   ?q=high &sun=az,el &cond=0 &snow=.5 &shag=1 &cols=3 &at=away  (at: pretend to be that far from the lens)
 import { num, query as q } from './stage.js';
 import { initGL, gl, Program, Mesh, FRAME_GLSL } from '../js/gl.js';
-import { View, compileAll } from '../js/view.js';
+import { View } from '../js/view.js';
+import { compileAll } from './compile.js';
 import { CONDITIONS } from '../js/atmosphere.js';
 import { SHADE_GLSL, shared } from '../js/shading.js';
 import { DEG } from '../js/math.js';
