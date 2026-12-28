@@ -57,6 +57,7 @@ no per-frame garbage in hot loops, no `texture()` with implicit derivatives insi
 | `backcam.js` | The look over the shoulder, and the shot of whoever sits in what an avalanche has left |
 | `replay.js` | Keeps the biggest air of the run and plays it back |
 | `game.js` `main.js` | Loading, screens, the frame loop, the resolution governor |
+| `lead.js` | Whoever rides while the game loads. Not a module: `index.html` asks for it before anything else |
 | `hud.js` `plates.js` `runmap.js` `ui.css` | Everything on top of the canvas; whatever is painted on its boards; the map in the briefing, drawn from the course itself |
 | `moves.js` `input.js` | The moves and how to do them; keyboard, gamepad, touch |
 | `audio.js` | Music and sound, all synthesised: the band, the desk, the first station's song |
@@ -421,6 +422,10 @@ Nearly all of the wait is the browser compiling shaders, and the rider's is by f
 - Browsers differ in whether they compile on the side and whether they can be asked how far they are. `Compiler` says how it deals with each.
 - The skier's shaders are not waited for when the player is on a board: `Rider.mount()` keeps somebody on a board until they are ready.
 - The shaders of the avalanche (`idle`) are not even counted on any other level. `climb()` starts them when a run with one is raised, and `warm()` waits for them: whatever only shows once the slope breaks needs a `trying` like that of `Crown`, or it is first drawn in the middle of the ride.
+- `lead.js` is what there is to see meanwhile, and to do: somebody in the player's clothes rides down a mountain, Space or a finger makes them jump, and the light goes from dawn to
+  day with what has been loaded. All of `scene()` runs in a worker made from its own text, on a canvas it was given, so it can use nothing from outside itself; without workers it runs on the page.
+  `hud.js` starts it, tells it how far it is (`show`), and throws it away with all it holds when the title is up (`stop`). The boards on it stand where the title's stand: the few numbers for that are in both files, and a test compares them.
+- Nothing in `climb()` or `warm()` may wait for the graphics card on the spot, as a `readPixels` or a `finish` does: in Chromium the picture of the worker then stands still for as long too, and keys are not heard. `caughtUp()` and `piecemeal()` ask, and come back later.
 - `index.html` asks for all the modules at once. After adding or removing a file in `js/`, run `node tools/preload.mjs`; a test fails until you do.
 
 ## The frame (`view.js`)

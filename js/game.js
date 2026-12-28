@@ -1,7 +1,8 @@
 // The game itself: builds a mountain, runs the title, the ride and the results, and keeps the frame rate up.
 import { gl, initGL, caps } from './gl.js';
 import { planCourse, sculpt, D0 } from './course.js';
-import { makeRegionProgram, generateRegion, COARSE } from './region.js';
+import { makeRegionProgram, surveying, COARSE } from './region.js';
+import { WAIT } from './slices.js';
 import { buildWorld } from './world.js';
 import { View, Compiler } from './view.js';
 import { Others } from './others.js';
@@ -46,6 +47,12 @@ import { clamp, sat, smooth, damp, dot, norm, lerp } from './math.js';
 // Let the page draw between two steps of loading. A message comes back at once, where Safari rounds every timer in a framed page up to 30 ms.
 const bell = new MessageChannel(), waiting = [];
 const breathe = () => new Promise((r) => { waiting.push(r); bell.port1.onmessage = () => waiting.shift()(); bell.port2.postMessage(0); });
+// While the graphics card is at work: come back a little later, and look again. Nobody stands and waits, or keys would not be heard and whatever
+// moves while it loads would stand still with us. A page that nobody looks at gets a timer only once a second.
+const later = () => (document.hidden ? breathe() : new Promise((r) => { setTimeout(r, 4); }));
+const BUSY = 0x911B; // TIMEOUT_EXPIRED
+const caughtUp = async () => { const s = gl.fenceSync?.(gl.SYNC_GPU_COMMANDS_COMPLETE, 0), t = performance.now(); gl.flush(); if (s) { do await later(); while (gl.clientWaitSync(s, 0, 0) === BUSY && performance.now() - t < 12e3); gl.deleteSync(s); } };
+const piecemeal = async (work) => { for (;;) { const s = work.next(); if (s.done) return s.value; if (s.value === WAIT) await later(); } };
 const LOST = 'The graphics driver stopped responding, so the run is closed for now. Reload to try again.';
 const OFTEN = 3, WITHIN = 5 * 60e3; // so many times in so many ms the picture may be lost before it is the light one from then on
 const ELSEWHERE = new Error('The player picked another level while this one was being raised.');
@@ -159,6 +166,7 @@ export class Game {
     this.settings.station = ui.dial.known(this.settings.station); ui.dial.turn(this.settings.station); audio.tune(this.settings.station);
     audio.shelf.onChange = (none) => { ui.dial.write(none ? 'These files would not play' : audio.shelf.title); if (this.state === 'run' || none) ui.dial.show(); };
     audio.onLost = () => { ui.dial.turn('front'); ui.dial.show(); };
+    ui.setSettings?.({ look: this.settings.look, gear: this.settings.gear }); // whoever rides while it loads is the player
     ui.wardrobe(this.earn); ui.onAction((name, value) => this.action(name, value));
     bus.on('finish', (r) => this.finished(r));
     bus.on('goal', ({ i }) => { if (this.bot) return; this.entry().done[i] = true; this.keep('levels'); }); // at once: they may never reach the finish
@@ -331,7 +339,7 @@ export class Game {
     this.busy = true; this.on = null; this.canvas.style.opacity = 0; if (level.chase) for (const p of this.slideShaders) p.start(); // all at once, while the mountain goes up: warm() waits for them
     await say(0.02, 'Raising the mountains');
     if (this.recolour) { view.setCondition(this.recolour); this.recolour = null; await breathe(); }
-    const plan = planCourse(seed, level), region = generateRegion(plan, this.regionP.res, this.regionP), coarse = this.coarseP === this.regionP ? region : generateRegion(plan, COARSE, this.coarseP);
+    const plan = planCourse(seed, level), region = await piecemeal(surveying(plan, this.regionP.res, this.regionP, 8)), coarse = this.coarseP === this.regionP ? region : await piecemeal(surveying(plan, COARSE, this.coarseP, 8));
     await say(0.25, 'Letting it snow');
     const field = await sculpt(plan, region, (p) => say(0.25 + 0.15 * p, 'Letting it snow'));
     const world = this.world = await buildWorld(plan, field, region, (p) => say(0.42 + 0.23 * p, 'Planting the forest'), coarse);
@@ -344,6 +352,7 @@ export class Game {
     this.mountain = mountainName(seed);
     await drawn?.();
     if (!this.query.has('film')) await this.warm();
+    await this.ui.landed?.();
     this.on = level; this.busy = false; this.canvas.style.opacity = '';
   }
   // The same behind a menu. Players change their minds: then drop it and raise the other one.
@@ -373,13 +382,12 @@ export class Game {
         for (const l of this.life) l.warm?.(this.R);
         this.paint(this.chase.update(this.R, 1 / 60));
       }
-      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); // wait for the driver to have done it
-      await breathe(); if (this.dead) throw new Error(LOST);
+      await caughtUp(); if (this.dead) throw new Error(LOST);
     }
     // Lumps of snow come off only at speed, and a slope breaks only once somebody is on it. And a run without an end gets to gates, a crevasse and a night while nobody is loading anything.
     const { cond } = view, more = plan.cloud ? [this.particles.chunks, this.signs, this.props] : [this.particles.chunks]; if (this.level.chase) { more.push(this.wall, this.crown); this.crown.break(this.world, this.R.d + 12, 1); } for (const p of more) p.trying = true;
     if (plan.cloud && !cond.night) view.cond = { ...cond, night: 0.03 };
-    this.paint(this.chase.update(this.R, 1 / 60)); view.cond = cond; for (const p of more) p.trying = false; this.crown.reset(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); await breathe(); if (this.dead) throw new Error(LOST);
+    this.paint(this.chase.update(this.R, 1 / 60)); view.cond = cond; for (const p of more) p.trying = false; this.crown.reset(); await caughtUp(); if (this.dead) throw new Error(LOST);
     for (const p of extras) this.others.remove(p.id);
   }
 

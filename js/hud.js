@@ -21,9 +21,10 @@ import { Closet } from './wardrobe.js';
 import { pictureOf, outfitVars } from './swatches.js';
 import { READY, dress, putOn, readLook, readyOf, same } from './looks.js';
 import { h, picture, flag, num, clock, count, away, units, CODE_COLOUR, GRADE, codeSvg, codeOf, viewOf, countryOf, bust, medalDisc, tick, ARROW, ARROWS, key, stickCap, LEFT_HAND, ON_ARROWS, ON_PAD, UNDER_THUMB, PUSH,
-  LIGHTS, lamp, POSTER, trail, trailMap } from './plates.js';
+  LIGHTS, lamp } from './plates.js';
 
 const FONTS = 'https://fonts.googleapis.com/css2?family=Anybody:wdth,wght@50..150,800&family=Overpass:wght@600..700&display=swap';
+const lead = globalThis.lead; // whoever rides while it loads: lead.js, there before any of this. Not on the pages in dev/
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
 // ---- Small helpers ------------------------------------------------------------------------------
@@ -242,7 +243,7 @@ export class UI {
     // Cut the lettering again once the real typeface is here. If it never comes, the fallback is already up. (Asked for by name:
     // Safari never fires `loadingdone`.)
     const recut = () => { if (document.fonts) for (const f of ['800 50px Anybody', '600 16px Overpass', '700 16px Overpass']) document.fonts.load(f).then((got) => { if (!got.length) return; if (/Any/.test(f)) this.letters.recut(); this.map.drawn = 0; this._settle(); }, () => {}); };
-    if (!document.querySelector(`link[href="${FONTS}"]`)) document.head.append(h('link', '', { rel: 'stylesheet', href: FONTS, onload: recut })); else recut();
+    const asked = document.querySelector(`link[href="${FONTS}"]`); if (!asked) document.head.append(h('link', '', { rel: 'stylesheet', href: FONTS, onload: recut })); else if (asked.id && !('here' in asked.dataset)) asked.addEventListener('load', recut); else recut(); // lead.js asks for it first, and notes when it is here
     // Room for lettering on a signpost board, in sign units.
     this.column = () => ({ wide: 440, short: 420, tall: this.room, pane: (this.room - 12) / 2 })[this.form] - 40;
     this.broad = (half) => ({ wide: 500, short: 460, tall: this.room, pane: half ? (this.room - 12) / 2 : this.room })[this.form]; // on the title, and on the briefing (half)
@@ -255,7 +256,7 @@ export class UI {
     this.thumbs = new Thumbs(this);
     this.closet = new Closet(this);
     this.word = h('div', 'board');
-    root.append(this.painting, this.rideHud.el, this.thumbs.el, this.sign, this.resultsEl, this.closet.el, h('div', 'note', this.word), this.dial.board);
+    root.append(...(lead ? [] : [this.painting]), this.rideHud.el, this.thumbs.el, this.sign, this.resultsEl, this.closet.el, h('div', 'note', this.word), this.dial.board);
     this.talk.mark(...root.querySelectorAll('.sheet:is(.halted, .tuning, .book, .voicing) > .go'), this.closet.done);
 
     this.fitTo(root.clientWidth || innerWidth, root.clientHeight || innerHeight);
@@ -282,20 +283,22 @@ export class UI {
     if (this.screen === 'brief' && this.waiting && !whole) return this._raising(p, label);
     if (this.lobby.raising(p)) return;
     if (this.screen !== 'loading') {
-      this._clear();
+      this._clear(true); // on the first visit somebody has been riding for a while when this comes up, and the boards hang already
       this.screen = 'loading';
-      this.painting.hidden = false;
-      for (const a of this.painting.getAnimations()) a.cancel();
-      this._raise('title', { only: [this.mark, this.step] });
-      this._menu();
+      this._scene(true, p);
+      this._raise('title', { only: [this.mark, this.step], keep: this._first ? [] : [this.mark, this.step] }); this._first = true;
+      this._menu(); lead?.bare(); lead?.span(this.sign);
     }
     p = clamp(p, 0, 1);
-    // The run is drawn from y = 190 to 845 of a 1600 x 900 picture that covers the page from the bottom up.
-    const scale = Math.max(this.width / 1600, this.height / 900);
-    this.painting.style.setProperty('--p', clamp(1 - (710 - 655 * p) * scale / this.height, 0, 1).toFixed(4));
+    lead?.show(p);
     this.stepName.data = label || 'Loading';
     this.stepDone.data = `${Math.round(p * 100)}%`;
   }
+
+  // The ride that goes on while it loads, see lead.js: up, from how far on, or gone, with all it holds.
+  _scene(on, p) { for (const a of this.painting.getAnimations()) a.cancel(); if (!on) lead?.stop(); else if (lead) { lead.deaf = false; if (!lead.on) lead.start(p); } this.painting.hidden = !on; }
+  // Loaded, and about to go on to something else: not in the middle of somebody's jump.
+  landed() { return this.screen === 'loading' ? lead?.land() : null; }
 
   // The levels, as the list of runs at the foot of a lift. `level` is the one to ride next.
   // level: the one to have chosen. next: the one that is up next, which may be another. endless: the run without a finish, which stands below them.
@@ -312,10 +315,10 @@ export class UI {
     this.screen = 'title';
     if (opening) {
       const fade = this.painting.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 500, fill: 'forwards' });
-      fade.onfinish = () => { this.painting.hidden = true; };
+      fade.onfinish = () => this._scene(false);
     }
     this._raise('title', { keep: opening ? [this.mark] : [] });
-    this._menu(this.sign, chosen || this._run(level));
+    this._menu(this.sign, chosen || this._run(level)); if (opening && lead?.played) this._deaf(700, 700); // the last press was for the jump
     this._sight();
   }
 
@@ -515,7 +518,7 @@ export class UI {
   error(message, log) {
     this._clear();
     this.screen = 'error';
-    this.painting.hidden = false;
+    this._scene(true); lead?.halt(); lead?.bare();
     this.trouble.replaceChildren(h('p', null, message), ...(log ? [h('details', null, h('summary', null, 'What went wrong'), h('pre', null, log))] : []));
     this._raise('error');
     this._menu(this.sign, this.reload);
@@ -528,7 +531,7 @@ export class UI {
     for (const [el, v] of [[this.music, music], [this.effects, effects]]) { el.value = Math.round(v * 100); el.style.setProperty('--at', v); }
     check(this.gears.children, gear); this.under.textContent = GEARS.find((g) => g.id === gear).name; if (gear !== was) this._shod(gear);
     // The rider on the plates wears what the player wears.
-    this._hangers(); const o = dress(look); if (o === this.dressed) return;
+    this._hangers(); const o = dress(look); lead?.wear(o, gear); if (o === this.dressed) return;
     this.dressed = o; outfitVars(this.root, o); this.outfits.replaceChildren(...this._outfits(o));
   }
 
@@ -617,8 +620,7 @@ export class UI {
     this.sheets = { title, brief, pause, settings, moves, voice, error, ...together };
     this.absent = { title: [this.step, this.today.sign], brief: [] }; // boards that are not wanted at the moment
     this.sign = h('div', 'sign', h('div', 'post'), ...Object.values(this.sheets));
-    this.painting = h('div', 'painting', picture(trailMap()), h('div', 'reveal', h('div', '', picture(trail))));
-    this.painting.style.setProperty('--p', 0);
+    this.painting = lead?.el || h('div', 'painting'); // the one with the ride in it is older than all this, and stands before it on the page
 
     // Results.
     this.sumCode = h('span'); this.sumNumber = new Text(); this.sumName = h('span', 'let'); this.sumLine = new Text(); this.sumMedal = h('span', 'medal');
@@ -883,7 +885,7 @@ export class UI {
   _clear(keepPainting) {
     this.rideHud.el.hidden = true;
     this.resultsEl.hidden = true; this.closet.close();
-    if (!keepPainting) this.painting.hidden = true;
+    if (!keepPainting) this._scene(false);
     this._shut();
     if (this.screen === 'title' || this.screen === 'brief' || this.screen === 'pause' || this.lobby.mine) { this.open = null; this._lower(); } else if (!keepPainting) this.sign.hidden = true;
   }
