@@ -42,3 +42,12 @@ test('a browser that knows the keyboard is believed, and other alphabets keep th
   const known = new Input({ addEventListener() {} }); await new Promise((r) => setTimeout(r)); assert.deepEqual(['Q', 'W', 'Z', 'M', 'X'].map((l) => known.printed(l)), ['A', 'Z', 'W', ',', 'X']);
   const { input: russian } = player('ru-RU', 'english'); for (const fn of heard.keydown) fn({ code: 'KeyZ', key: 'я', preventDefault() {} }); assert.equal(russian.printed('Z'), 'Z');
 });
+
+test('keyboards for other alphabets have signs in places of their own, which say nothing about the letters', () => {
+  for (const [language, keys] of [['he', { KeyW: "'", KeyQ: '/', KeyZ: '\u05d6' }], ['el', { KeyQ: ';', KeyW: '\u03c2' }], ['bg', { KeyQ: ',', KeyW: '\u0443' }]]) {
+    const { input } = player(language, 'english'); for (const code in keys) for (const fn of heard.keydown) fn({ code, key: keys[code], preventDefault() {} });
+    for (const letter of 'QWEASDZXC') assert.equal(input.printed(letter), letter, `${language}: ${letter}`);
+  }
+  const { input: dvorak } = player('en-US', 'english'); for (const [code, key] of [['KeyS', 'o'], ['KeyQ', "'"], ['KeyW', ',']]) for (const fn of heard.keydown) fn({ code, key, preventDefault() {} });
+  assert.deepEqual(['S', 'Q', 'W'].map((l) => dvorak.printed(l)), ['O', "'", ',']); // once a letter has shown that it is another keyboard, they do
+});

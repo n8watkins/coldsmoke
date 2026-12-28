@@ -266,8 +266,9 @@ export class UI {
 
   // ---- Screens ---------------------------------------------------------------------
 
-  loading(p, label) {
-    if (this.screen === 'brief' && this.waiting) return this._raising(p, label);
+  // whole: not only a mountain, all of it. Then a briefing has nothing that could be pressed.
+  loading(p, label, whole = false) {
+    if (this.screen === 'brief' && this.waiting && !whole) return this._raising(p, label);
     if (this.lobby.raising(p)) return;
     if (this.screen !== 'loading') {
       this._clear();
@@ -1540,7 +1541,7 @@ class Hands {
     let what = 'none';
     if (!taught) {
       // In the air only with time to do something. Then it stays until the board is down.
-      if (air) what = this.what === 'aloft' || (air.free !== false && air.eta > 0.55) ? 'aloft' : 'none';
+      if (air) what = !(bare && hushed && input.device !== 'touch') && (this.what === 'aloft' || (air.free !== false && air.eta > 0.55)) ? 'aloft' : 'none'; // without the keys, a hint of the coach hangs where the light does
       else if (R.mode === 'crash') what = R.crash?.t > 0.9 && !hushed ? 'fallen' : 'none';
       else if (R.rest) what = 'rest';
       else if (!bare) what = R.mode === 'grind' ? 'rail' : R.mode === 'ground' && !hushed ? 'snow' : 'none';

@@ -67,7 +67,7 @@ export class Input {
     this.onDevice = null;        // called with the new device when the player switches, and when we learn more about their keys
     // A first guess, until the browser or the first key pressed knows better. Most browsers tell only the page that was opened, not one inside it.
     this.letters = LAYOUTS.find((l) => l.speak.test(navigator.language))?.keys || {};
-    navigator.keyboard?.getLayoutMap?.().then((map) => { this.letters = {}; for (const [code, key] of map) this._learn(code, key); this.onDevice?.(this._device); }, () => {});
+    navigator.keyboard?.getLayoutMap?.().then((map) => { this.letters = {}; for (const [code, key] of [...map, ...map]) this._learn(code, key); this.onDevice?.(this._device); }, () => {});
     this.onMute = null;          // called when the key for it goes down, whatever the game is busy with
 
     const on = (name, fn, opts) => addEventListener(name, fn, opts);
@@ -93,10 +93,12 @@ export class Input {
   printed(letter) { return this.letters[`Key${letter}`] || letter; }
   _learn(code, key, shift) {
     const us = /^Key(.)$/.exec(code)?.[1], is = String(key).toUpperCase();
-    // Keyboards for other alphabets have the American letters on them as well. With Shift, only a letter says what the key is.
-    if (!us || !(shift ? /^\p{Script=Latin}$/u : /^[\p{Script=Latin}\p{P}\p{S}]$/u).test(is) || is === this.printed(us)) return;
+    // Keyboards for other alphabets have the American letters on them as well, and signs in places of their own: a ' on the Hebrew W, a ; on
+    // the Greek Q. So a sign counts only where a usual layout has it, or on a keyboard known to be another one. With Shift it says nothing.
+    const usual = LAYOUTS.find((l) => l.keys[code] === is), sign = !shift && /^[\p{P}\p{S}]$/u.test(is) && (usual || Object.keys(this.letters).length);
+    if (!us || !(sign || /^\p{Script=Latin}$/u.test(is)) || is === this.printed(us)) return;
     // One key is enough to know the usual layouts by, and to know that a guess was wrong.
-    this.letters = LAYOUTS.find((l) => l.keys[code] === is)?.keys || (is === us ? {} : { ...this.letters, [code]: is });
+    this.letters = usual?.keys || (is === us ? {} : { ...this.letters, [code]: is });
     this.onDevice?.(this._device);
   }
 

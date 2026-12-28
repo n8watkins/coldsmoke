@@ -327,10 +327,26 @@ test('nobody sets off in a tab that nobody looks at: what had to load first wait
   try {
     for (const how of ['again', 'eager', 'away']) {
       const { g } = await game('', drawer()), done = [], hide = () => { page.hidden = true; }; page.hidden = false; heard.length = 0; page.addEventListener = (what, fn) => { if (what === 'visibilitychange') heard.push(fn); };
-      Object.assign(g, { gov: { stuck: 10 }, lighten: () => true, requality: async () => hide(), drop: () => { done.push('off'); }, attract() {}, show() {} });
+      Object.assign(g, { gov: { stuck: how === 'again' ? 10 : 0 }, lighten: () => true, requality: async () => hide(), drop: () => { done.push('off'); }, attract() {}, show() {} });
       if (how === 'again') g.action('restart'); else { hide(); Object.assign(g, { state: 'brief', eager: true }); g.raise(); }
       await wait(); assert.deepEqual(done, [], how); if (how === 'away') g.busy = true; // the graphics went meanwhile, and are being fetched again
       page.hidden = false; for (const fn of heard) fn(); await wait(); assert.deepEqual(done, how === 'away' ? [] : ['off'], how);
     }
   } finally { page.hidden = false; page.addEventListener = addEventListener; }
+});
+
+test('graphics that were too much are turned down before the next run, also for somebody who pressed Drop in while the mountain was still going up', async () => {
+  for (const how of ['again', 'eager']) {
+    const { g } = await game('', drawer()), done = [];
+    Object.assign(g, { gov: { stuck: 10 }, lighten: () => true, requality: async () => { done.push('lighter'); g.gov.stuck = 0; }, drop: () => { done.push('off'); }, attract() {}, show() {} });
+    if (how === 'again') await g.action('restart'); else { Object.assign(g, { state: 'brief', eager: true }); await g.raise(); }
+    assert.deepEqual(done, ['lighter', 'off'], how);
+  }
+});
+test('whoever has pressed Drop in still drops in when the graphics had to be fetched again meanwhile, and nothing can be pressed until then', async () => {
+  for (const eager of [true, false]) {
+    const { g } = await game('', drawer()), done = [], told = [];
+    Object.assign(g, { state: 'brief', eager, recanvas() {}, boot: async () => { g.ui.loading = (p, label, whole) => { told.push(whole); throw 0; }; await g.step(0.5, 'x').catch(() => {}); g.busy = false; g.state = 'title'; }, brief() { g.state = 'brief'; g.eager = false; }, drop: () => { done.push('off'); } });
+    await g.rebuild(); assert.deepEqual(done, eager ? ['off'] : []); assert.deepEqual(told, [true]); assert.equal(g.state, 'brief');
+  }
 });

@@ -296,16 +296,18 @@ const PARTS = {
     c.then(({ flow, cx, P, rails, pillows, gates }) => {
       const along = (q) => at(flow, q) + at(cx, q);
       // Everything on the line comes a beat apart: gates that lead to a log, a lip, and on.
-      for (let q = enter, k = 0, run = first, last = null, free = 0; q < to + 16;) { // last: the gate before, free: past whatever came after it
+      for (let q = enter, k = 0, run = first, last = null, free = 0, log = null; q < to + 16;) { // last: the gate before, free: past whatever came after it
         const lip = clear.find((d) => q > d - 30 && q < d + 50);
         if (lip) { q = lip + 52; run++; k = 0; last = null; continue; }
         if (k % 4 === 3 && q > from && q < to - 60 && !clear.some((d) => q > d - 50 && q < d)) {
           const len = r.range(10, 15), u = at(flow, q) + r.sign() * r.range(1.5, 3.5);
-          rails.push({ d: q, u, len, kind: 'log', yaw: (along(q + 12) - along(q)) / 12 });
+          rails.push(log = { d: q, u, len, kind: 'log', yaw: (along(q + 12) - along(q)) / 12 });
           free = q + len + 4; q += len + v * 0.9;
         } else {
-          while (last && q > Math.max(last + 24, free) && !inView(P, last, q)) q--; // up onto the brow that would hide it
-          gates.push({ d: q, u: at(flow, q), w: 5.4, run }); last = q; free = 0; q += v * 1.45;
+          // Up onto the brow that would hide it, but never so close behind a log that somebody who has slid it to its end could no longer get there.
+          const aside = (p) => log && Math.abs(along(p) - at(cx, log.d) - log.u - log.yaw * (p - log.d)) - 2.7 > 0.16 * (p - log.d - log.len);
+          while (last && q > Math.max(last + 24, free) && !inView(P, last, q) && !aside(q - 1)) q--;
+          gates.push({ d: q, u: at(flow, q), w: 5.4, run }); last = q; log = null; free = 0; q += v * 1.45;
         }
         k++;
       }

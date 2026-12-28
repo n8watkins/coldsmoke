@@ -152,3 +152,15 @@ test('the same seed is the same mountain, and another is not', async () => {
   assert.notDeepEqual(a.trees.data.slice(0, 80), c.trees.data.slice(0, 80));
   assert.equal(trunkRadius(10), 0.12 + 0.18);
 });
+
+test('whoever slides a log to its end can still get to the gate behind it', () => {
+  const lost = [];
+  for (const seed of [61, 72, 146, 272, 327, 7]) {
+    const p = planCourse(seed), x = (d, u) => p.at(p.cx, d) + u, logs = p.rails.filter((r) => r.kind === 'log'); assert(logs.length > 0, `mountain ${seed} has none`);
+    for (const l of logs) {
+      const end = l.d + l.len, g = p.gates.find((g) => g.d > end), room = g ? g.d - end : 99, aside = g ? Math.abs(x(g.d, g.u) - x(l.d, l.u) - l.yaw * (g.d - l.d)) - g.w / 2 : 0;
+      if (room < 18 && aside > 0.17 * room) lost.push(`mountain ${seed}, log at ${l.d.toFixed(0)}: the gate is ${room.toFixed(1)} m behind its end and ${aside.toFixed(1)} m to the side`); // further on there is time for a turn
+    }
+  }
+  assert.deepEqual(lost, []);
+});

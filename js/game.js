@@ -83,7 +83,7 @@ export class Governor {
     else { // a steady 60 Hz reads as 14.3 ms: fine, no headroom known. One long frame is a hiccup; only a second in a row counts in full.
       const d = Math.min(dt * 860, (this.last || dt) * 1290, this.ms * 2.5); this.last = dt; this.ms += (d - this.ms) * 0.05;
       if (this.probe && this.watch(dt * 860, dt)) return true;
-      if (this.ms < 14.9) { this.calm += Math.min(dt, 0.2); this.sum += dt * 860; this.n++; } else this.calm = this.sum = this.n = 0;
+      if (this.ms < 14.9) { this.calm += Math.min(dt, 0.2); if (dt < 0.1) { this.sum += dt * 860; this.n++; } } else this.calm = this.sum = this.n = 0; // time spent in another tab is no measure
     }
     // Seconds spent too slow with no resolution left to give.
     this.stuck = this.scale <= this.floor * 1.02 && this.ms > (this.timed ? 16.2 : 19) ? this.stuck + Math.min(dt, 0.2) : 0;
@@ -94,6 +94,7 @@ export class Governor {
     // not help. After two cuts that bought nothing, or many small ones that together did not, put the resolution back and leave it alone
     // unless things get worse still.
     if (this.tried) { this.vain = this.ms > this.tried.ms * 0.93 ? this.vain + 1 : 0; this.tried = null; if (this.vain >= 2) { this.vain = 0; this.rest = this.ms; this.scale = this.top = this.full; this.hold = 2.5; return true; } }
+    if (this.first) this.first = Math.max(this.first, this.ms); // the first cut comes on the way up, long before the average has got there
     const vain = this.first && was <= this.floor * 1.02 && this.ms > this.first * 0.93; if (was <= this.floor * 1.02) this.first = 0;
     if (vain) { this.vain = 0; this.rest = this.ms; this.scale = this.top = this.full; this.hold = 2.5; return true; }
     if (this.rest && this.ms < this.rest * 1.2) { if (this.ms < this.rest * 0.8) { this.rest = 0; this.hold = 1.5; } return false; } // let the average settle first
@@ -244,7 +245,7 @@ export class Game {
   // One step of loading. A lost graphics context turns every call into a silent nothing, so ask before and after.
   async step(p, label) {
     if (this.dead) throw new Error(LOST);
-    if (this.state !== 'title' && this.state !== 'fitting') this.ui.loading(p, label); // whoever is dressing goes on with that, and stands in the snow once there is some
+    if (this.state !== 'title' && this.state !== 'fitting') this.ui.loading(p, label, !this.raising); // whoever is dressing goes on with that, and stands in the snow once there is some
     await breathe();
     if (this.dead) throw new Error(LOST);
   }
@@ -278,7 +279,7 @@ export class Game {
     this.life.push(this.company, this.together, this.others, this.bears); this.others.join(view); // in this order: first they move, then they are drawn
     for (const off of this.taps) off(); this.taps.length = 0;
     for (const b of [this.bus, this.demoBus]) { this.particles.connect({ on: (name, fn) => this.taps.push(b.on(name, fn)) }); this.taps.push(this.signs.connect(b)); }
-    let from; await this.climb(0.55, 0.80, () => shaders.rest((p) => say(0.80 + 0.18 * (p - (from ??= p)) / (1 - from || 1), 'Opening the gate')));
+    let from; await this.climb(0.55, shaders.aside ? 0.80 : 0.98, () => shaders.rest((p) => say(0.80 + 0.18 * (p - (from ??= p)) / (1 - from || 1), 'Opening the gate')));
     this.loaded = true; this.together.home();
     this.last = performance.now();
     const loop = this.loop = (this.loop || 0) + 1, step = (t) => { if (loop === this.loop && !this.dead) { requestAnimationFrame(step); this.frame(t); } };
@@ -315,7 +316,7 @@ export class Game {
     try { while (!this.ready) await this.climb().catch((e) => { if (e !== ELSEWHERE) throw e; }); } catch (e) { return this.dead ? this.recover() : this.fail(e); } finally { this.raising = false; }
     this.turn = 0; this.attract();
     if (this.later) { this.later = false; if (this.wanted !== this.tier) return this.requality(); }
-    if (this.state === 'fitting') this.stand(); else if (this.state === 'brief') { this.show(); if (this.eager) { await this.watched(); if (this.eager && this.state === 'brief' && !this.busy) this.drop(); } }
+    if (this.state === 'fitting') this.stand(); else if (this.state === 'brief') { this.show(); if (this.eager) { await this.watched(); if (this.eager && this.state === 'brief' && !this.busy) await this.depart(); } }
   }
   // Draw a little of everything while nobody can see it, in a tiny picture. Many drivers build a pipeline only when it is first
   // used, and would otherwise stop for that in the middle of a ride.
@@ -369,6 +370,15 @@ export class Game {
     else { const card = this.card(level); ui.brief({ level: card, goals: card.goals, plan: this.ready ? this.world.plan : null, ...sky }); }
   }
   quiet() { this.goals.stop(); this.lessons.stop(); }
+  // Somebody wants to set off. If these graphics have been too much, with lighter ones, which take a while: nobody sets off in a tab that nobody looks at.
+  async depart() {
+    this.eager = false;
+    if (this.heavy && !this.together.on && this.lighten()) {
+      await this.requality(); await this.watched(); if (this.dead || this.busy) return;
+      this.ui.note(`Graphics turned down to ${this.tier}, to keep it smooth`, 4000);
+    }
+    this.drop();
+  }
   drop() {
     const { ride, goals, lessons, level, world } = this;
     this.audio.unlock(); this.asked = null;
@@ -459,11 +469,7 @@ export class Game {
     if (this.together.act(name, value)) return;
     if (name === 'start' && this.busy) this.eager = true; // drop in as soon as the mountain stands
     else if (name === 'start' || name === 'restart') {
-      if (this.heavy && !this.together.on && this.lighten()) { // takes a while: nobody sets off in a tab that nobody looks at
-        await this.requality(); await this.watched(); if (this.dead || this.busy) return;
-        this.ui.note(`Graphics turned down to ${this.tier}, to keep it smooth`, 4000);
-      }
-      this.drop();
+      await this.depart();
     }
     else if (name === 'resume') this.resume();
     else if (name === 'quit') this.title();
@@ -533,13 +539,13 @@ export class Game {
     this.lost?.abort(); gl?.getExtension('WEBGL_lose_context')?.loseContext();
     old.replaceWith(fresh); this.canvas = fresh; this.sized = false;
   }
-  // It ends at the title, or in the briefing they were reading.
+  // It ends at the title, or in the briefing they were reading, and if they had asked to drop in, on the way down.
   async rebuild() {
-    const { state } = this;
+    const { state, eager } = this;
     this.together.off(); this.busy = true; this.loop++; this.quiet(); this.state = 'boot'; this.audio.setScene('title'); // nobody is riding now, and nothing should sound as if
     this.recanvas();
     try { await this.boot(); } catch (e) { return this.fail(e); }
-    if (state === 'brief' && this.state === 'title') this.brief();
+    if (state === 'brief' && this.state === 'title') { this.brief(); if (eager && !this.together.on) { await this.watched(); if (this.state === 'brief' && !this.busy) this.drop(); } }
   }
   // Phones take the graphics away from pages in the background, and drivers restart. Once somebody is looking, build it all afresh
   // and go back to the menu. If it went before their eyes the picture may have been too much for it, so take a lighter one.
