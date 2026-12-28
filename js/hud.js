@@ -263,8 +263,8 @@ export class UI {
 
     input.onDevice = () => this._device();
     root.addEventListener('pointerover', (e) => { if (e.pointerType === 'mouse' && e.target.closest?.('button') !== this._over) { this._over = e.target.closest('button'); if (this._over) this.sound('hover'); } });
-    addEventListener('pointerdown', () => flag(root, 'keys', false), { capture: true, passive: true });
-    root.addEventListener('click', (e) => { if (e.isTrusted && performance.now() < this.deaf.clicks) { e.stopPropagation(); e.preventDefault(); } }, { capture: true });
+    addEventListener('pointerdown', (e) => { this.pressed = e.timeStamp; flag(root, 'keys', false); }, { capture: true, passive: true });
+    root.addEventListener('click', (e) => { if (e.isTrusted && (e.detail && this.pressed ? Math.min(e.timeStamp, this.pressed) : e.timeStamp) < this.deaf.clicks) { e.stopPropagation(); e.preventDefault(); } }, { capture: true });
     addEventListener('keydown', (e) => { if (e.key === 'Tab' && this.open) flag(root, 'keys', true); });
     // A pinch or a double tap would zoom the page out from under the thumbs.
     for (const type of ['gesturestart', 'dblclick']) root.addEventListener(type, (e) => e.preventDefault());
@@ -284,7 +284,7 @@ export class UI {
     if (this.screen !== 'loading') {
       this._clear();
       this.screen = 'loading';
-      film.start(this.settings); this.painting.hidden = film.on;
+      this.step.style.setProperty('--p', 0); film.start(this.settings); this.painting.hidden = film.on; // the bar of the last time was full
       for (const a of this.painting.getAnimations()) a.cancel();
       const boards = [this.mark, this.step]; this._raise('title', { only: boards, keep: film.handOver() ? boards : [] });
       this._menu();
@@ -317,7 +317,7 @@ export class UI {
     }
     this._raise('title', { keep: opening ? [this.mark] : [] });
     this._menu(this.sign, chosen || this._run(level));
-    this._sight();
+    this._sight(); if (opening) this._unheard(500);
   }
 
   // Something new from the board of the day. On any screen that has no board of the day it is of no interest.
@@ -516,7 +516,7 @@ export class UI {
   error(message, log) {
     this._clear();
     this.screen = 'error'; film.end();
-    this.painting.hidden = false;
+    this.painting.hidden = false; for (const a of this.painting.getAnimations()) a.cancel(); // after a title it is faded out
     this.trouble.replaceChildren(h('p', null, message), ...(log ? [h('details', null, h('summary', null, 'What went wrong'), h('pre', null, log))] : []));
     this._raise('error');
     this._menu(this.sign, this.reload);
@@ -884,7 +884,7 @@ export class UI {
   _clear(keepPainting) {
     this.rideHud.el.hidden = true;
     this.resultsEl.hidden = true; this.closet.close();
-    if (!keepPainting) { this.painting.hidden = true; if (this.screen) film.end(); }
+    if (!keepPainting) { this.painting.hidden = true; if (this.screen) film.end(this.screen === 'loading' ? 300 : 0); }
     this._shut();
     if (this.screen === 'title' || this.screen === 'brief' || this.screen === 'pause' || this.lobby.mine) { this.open = null; this._lower(); } else if (!keepPainting) this.sign.hidden = true;
   }
@@ -893,20 +893,23 @@ export class UI {
 
   // For a moment after a screen has come up, a press can still be meant for the one before: the other half of a double click, or the thumb
   // that is still drumming on Jump when the results come up.
+  // It goes by when something was pressed, not by when a busy page hears of it.
   _deaf(clicks, keys = 0) { const now = performance.now(); this.deaf = { clicks: now + clicks, keys: now + keys }; }
+  // The same for the title after loading, which can take the page a second or two to paint for the first time: from the moment somebody has really seen it.
+  _unheard(ms) { const deaf = this.deaf = { clicks: Infinity, keys: Infinity }; requestAnimationFrame(() => requestAnimationFrame(() => { if (this.deaf === deaf) this._deaf(ms, ms); })); }
 
   // `el` gets the keys. With null they belong to the ride, and with nothing at all nobody is listening.
   _menu(el, first) {
     this.open = el || null;
     this.first = first;
     this._deaf(el ? 300 : 0);
-    this.input.menu = el === null ? null : (cmd) => { if (this.open) this._nav(cmd); };
+    this.input.menu = el === null ? null : (cmd, when) => { if (this.open) this._nav(cmd, when); };
     if (first) first.focus({ preventScroll: true });
     else if (this.root.contains(document.activeElement)) document.activeElement.blur();
   }
 
-  _nav(cmd) {
-    if (performance.now() < this.deaf.keys) return;
+  _nav(cmd, when = performance.now()) {
+    if (when < this.deaf.keys) return;
     const at = this.open.contains(document.activeElement) ? document.activeElement : null, seen = 'keys' in this.root.dataset;
     flag(this.root, 'keys', true);
     if (cmd === 'back') return this._back();

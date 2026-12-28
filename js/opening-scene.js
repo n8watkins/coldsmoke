@@ -166,11 +166,12 @@ void main(){
 const linear = (hex) => [1, 3, 5].map((i) => { const c = parseInt(hex.slice(i, i + 2), 16) / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
 const ROLES = ['main', 'second', 'accent', 'pant', 'pant2', 'shell', 'shell2', 'neck', 'pack', 'pack2', 'mitt', 'palm', 'boot', 'boot2', 'lensA', 'lensB'];
 
+export const LIKE = { alpha: false, antialias: true, powerPreference: 'high-performance' }; // the first to ask a canvas for its context decides what it is like
 export class Scene {
   // canvas: of the page or OffscreenCanvas. Throws where there is no WebGL 2.
   // stills: it is for pictures without anybody, on a machine that has little to spare.
   constructor(canvas, stills = false) {
-    const gl = this.gl = canvas.getContext('webgl2', { alpha: false, antialias: true, powerPreference: 'high-performance' }); if (!gl) throw new Error('no WebGL 2');
+    const gl = this.gl = canvas.getContext('webgl2', LIKE); if (!gl) throw new Error('no WebGL 2');
     this.canvas = canvas; this.light = new Float32Array(16);
     this.p = { land: this.program(LAND_VS, LAND_FS), hill: this.program(HILL_VS, HILL_FS), sky: this.program(FULL_VS, SKY_FS), tree: this.program(TREE_VS, TREE_FS), shade: this.program(SHADE_VS, SHADE_FS), ...(!stills && { flake: this.program(FLAKE_VS, FLAKE_FS) }) }; // all handed over before the first is asked for
     gl.enable(gl.DEPTH_TEST); gl.enable(gl.CULL_FACE); gl.depthFunc(gl.LEQUAL); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);

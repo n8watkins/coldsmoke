@@ -270,3 +270,12 @@ test('the results of every other level know nothing of the day', () => {
   const e = atEnd(ended({ ask: 'Frosty Otter' })), { ui } = e, level = real(LEVELS[1]); ui.ride(plan, { level, goals: [] }); ui.results({ ...result }, { best: 41200, isNew: false, photo: null, next: null, level, goals: level.goals, medal: null, won: [] });
   assert(!shown(ui.today.place) && shown(ui.sumAims) && shown(ui.sumMedal)); assert.equal(about(ui.totalText), '24,500'); assert(!shown(ui.made)); assert(!ui.sumCode.querySelector('.leaf')); assert.doesNotMatch(about(ui.resultsEl.children[0]).replace(about(ui.today.place), '') + about(ui.tally) + about(ui.others), /today|Change name|for the speed/); const was = e.page(); ui.news(ended({ mine: { ...mine, place: 1 } })); assert.equal(e.page(), was);
 });
+
+test('what was pressed while it still loaded does nothing on the title', async () => {
+  const p = put(), { ui, asked } = p, was = globalThis.requestAnimationFrame, frames = []; globalThis.requestAnimationFrame = (f) => frames.push(f);
+  try {
+    ui.loading(0.5, 'Growing trees'); p.title(); const early = performance.now(), n = asked.length; ui.first.focus(); ui._nav('confirm'); assert.equal(asked.length, n, 'before anybody has seen it');
+    for (let i = 0; i < 2; i++) frames.splice(0).forEach((f) => f()); ui._nav('confirm', early); assert.equal(asked.length, n, 'heard late'); ui._nav('confirm', performance.now() + 100); assert.equal(asked.length, n, 'half a second is for the eye');
+    ui._nav('confirm', performance.now() + 600); assert(asked.length > n, 'and then it works');
+  } finally { globalThis.requestAnimationFrame = was; }
+});

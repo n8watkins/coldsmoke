@@ -1,6 +1,7 @@
-// The first thing on the page: somebody rides down a mountain while the real one is still being fetched and built. It imports nothing, so that it is
-// here before the ninety files of the game, puts up the wordmark and the board with the number, and has the ride itself drawn on another thread
-// (opening-worker.js). The signs of the game take over later, board for board in the same place: see `loading` and `title` in hud.js.
+// The first thing on the page: somebody rides down a mountain while the real one is still being fetched and built. index.html brings a drawing of it
+// along (`dawn`), and has sent for the thread that paints the ride itself (opening-worker.js). This here imports nothing, so that it is there before the
+// ninety files of the game, puts up the wordmark and the board with the number, and puts what the thread makes over the drawing. The signs of the game
+// take over later, board for board in the same place: see `loading` and `title` in hud.js.
 
 export const FONTS = 'https://fonts.googleapis.com/css2?family=Anybody:wdth,wght@50..150,800&family=Overpass:wght@600..700&display=swap';
 const AWAY = 'translateY(-200%)'; // where the takes are that nobody sees just now. To fade them would cost a software renderer three times as much
@@ -31,45 +32,74 @@ export function typeface() {
 // What they ride on and wear, before the game itself has read it. looks.js makes sense of whatever is in there.
 function kit() {
   let s = null; try { s = JSON.parse(localStorage.getItem('coldsmoke.settings')); } catch { /* no storage in here, or not ours */ }
-  const asked = new URLSearchParams(location.search).get('gear'); return { look: s?.look ?? s?.outfit ?? 0, gear: (asked || s?.gear) === 'ski' ? 'ski' : 'board' };
+  const q = new URLSearchParams(location.search), asked = q.get('gear'), ride = q.get('ride'); return { look: s?.look ?? s?.outfit ?? 0, gear: (asked || s?.gear) === 'ski' ? 'ski' : 'board', ...(ride && { ride }) };
 }
+// For how many more visits this machine gets the flip book, because the live picture stood still on it.
+const TIRED = 'coldsmoke.film', REST = 5;
+const tired = { get() { try { return +localStorage.getItem(TIRED) || 0; } catch { return 0; } }, set(n) { try { if (n > 0) localStorage.setItem(TIRED, n); else localStorage.removeItem(TIRED); } catch { /* then it finds out again */ } } };
+// The sixteen colours of the drawing, in the order of its letters: see ROLES in tools/dawn.mjs. What the base of a board looks like goes by the picture on it, as in `paintArt`.
+const BASES = ['14i', '1i0', '0i1', '203', '1i0', 'i02', '301', '0i2'];
+export function tintOf(o) {
+  const [bg, fg, flash] = [...BASES[o.deck ?? o.cut]].map((k) => (k === 'i' ? o.ink : o.board[k])), bear = o.cut === 7;
+  const lens = [1, 3, 5].map((i) => Math.round(parseInt(o.lensB.slice(i, i + 2), 16) * 0.55 + parseInt(o.lensA.slice(i, i + 2), 16) * 0.25 + 45).toString(16).padStart(2, '0')).join(''); // both ends of it, and the sky in the glass
+  return [o.main, bear ? o.main : o.second, bear ? o.main : o.accent, bear ? o.main : o.pant, bear ? o.main : o.pant2, o.shell, o.shell2, o.pack, bear ? o.main : o.mitt, o.palm, o.boot, o.boot2, `#${lens}`, bg, flash, fg];
+}
+const picture = (bitmap) => { const c = document.createElement('canvas'); c.width = bitmap.width; c.height = bitmap.height; c.getContext('bitmaprenderer').transferFromImageBitmap(bitmap); return c; };
 
 class Film {
-  constructor() { this.root = globalThis.document?.getElementById?.('film'); this.dawn = this.root?.firstElementChild; this.on = false; }
+  constructor() { this.root = globalThis.document?.getElementById?.('film'); this.dawn = this.root?.querySelector?.('.dawn'); this.on = false; }
 
-  // The picture. Every time from the top: when it is over nothing of it is kept.
+  // The picture. Every time from the top: when it is over nothing of it is kept but the drawing.
   start(wears) {
     if (this.fade) this.stop(); if (this.on || !this.root) return; const { root } = this;
-    this.on = true; wears ??= kit(); this.still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    root.hidden = false; root.replaceChildren(this.dawn); this.fit = () => this.size(); addEventListener('resize', this.fit); this.size();
-    const how = { ...wears, still: this.still, size: this.page }, canvas = this.canvas();
-    if (canvas.transferControlToOffscreen) try {
-      const url = new URL('./opening-worker.js', import.meta.url).href, make = (u) => new Worker(u, { type: 'module' }); let w;
-      try { w = make(url); } catch { w = make(URL.createObjectURL(new Blob([`import ${JSON.stringify(url)};`], { type: 'text/javascript' }))); } // a page in a frame without an address of its own may not name a file, but may bring one along
-      this.worker = w; w.onerror = () => this.plain(how); w.onmessage = ({ data }) => { if (data.failed) { console.warn('loading picture:', data.failed); this.plain(how); } else if (data.slow) this.pace(); else if (data.up) this.up(); else this.reel(data); };
-      const off = canvas.transferControlToOffscreen(); w.postMessage({ canvas: off, ...how }, [off]); return;
+    this.on = true; const how = { ...kit(), ...(wears?.look && { look: wears.look }), ...(wears?.gear && { gear: wears.gear }) }; this.still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    root.hidden = false; root.replaceChildren(this.dawn); this.dawn.querySelector('.us canvas')?.remove(); this.fit = () => this.size(); addEventListener('resize', this.fit); this.size();
+    const left = tired.get(); if (left && !how.ride) { how.ride = 'book'; tired.set(left - 1); } Object.assign(how, { still: this.still, size: this.page });
+    const canvas = document.createElement('canvas'), { dawn } = globalThis; canvas.style.opacity = 0; root.append(canvas);
+    if (canvas.transferControlToOffscreen && globalThis.Worker) try {
+      const w = this.worker = this.hire(dawn); if (w.lost) throw w; w.onerror = () => this.plain(how); w.onmessage = ({ data }) => this.hear(data, how);
+      const off = canvas.transferControlToOffscreen(); w.postMessage({ canvas: off, away: document.hidden, ...how }, [off]); this.look = () => this.worker?.postMessage({ away: document.hidden }); document.addEventListener('visibilitychange', this.look); return;
     } catch { /* then without */ }
     this.plain(how);
   }
-  // There is a picture with them in it, and it covers the one the page came with.
-  up() { const { root } = this; if ('up' in root.dataset) return; void root.offsetWidth; root.dataset.up = ''; setTimeout(() => { if ('up' in root.dataset) this.dawn.remove(); }, 400); }
-  canvas() { const c = document.createElement('canvas'); this.root.querySelector('canvas')?.remove(); this.root.prepend(c); return c; }
+  // The first is on its way since before this file was asked for. A page in a frame without an address of its own may not name a file, but may bring one along, and the other way round.
+  hire(dawn) {
+    const early = dawn?.worker; if (early) { dawn.worker = null; return early; }
+    try { return dawn.hire(); } catch { return new Worker(new URL('./opening-worker.js', import.meta.url).href, { type: 'module' }); }
+  }
+  hear(data, how) {
+    if (data.failed) { console.warn('loading picture:', data.failed); this.plain(how); } else if (data.slow) this.pace(); else if (data.up) this.up(); else if (data.late) this.away(); else if (data.face) this.face(data); else this.reel(data);
+  }
+  get live() { return this.root.querySelector(':scope > canvas'); }
+  // From the drawing to what lies over it, on the compositor, so that it does not stop half way when the page has no time. Only where somebody wants things to move.
+  soften(e) { e.style.opacity = 1; if (!this.still) e.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220 }); }
+  up() { const { live } = this; if (live) this.soften(live); this.cover(); }
+  // Whatever nobody sees any more costs nothing any more.
+  cover() { const on = this.covered = {}; setTimeout(() => { if (this.on && this.covered === on) this.dawn.remove(); }, 400); }
+  // The live picture has stood still: away with it at once. The drawing is still there and moves, and the thread makes the flip book now, which moves whatever the graphics card is up to.
+  away() { this.covered = null; this.root.prepend(this.dawn); this.live?.remove(); this.pace(); tired.set(REST); }
 
-  // No other thread, or none that can draw: then the page makes the flip book, between two steps of its work. Should that fail as well, the sky and the slope of the page stay.
+  // No other thread, or none that can draw: then the page makes the flip book, between two steps of its work. Should that fail as well, the drawing stays.
   async plain(how) {
-    if (!this.on || this.book) return; this.worker?.terminate(); this.worker = null; this.pace(); this.book = {}; const mine = this.book;
-    try { const { reel } = await import('./opening-worker.js'); await reel(document.createElement('canvas'), { ...how, size: this.page }, (news) => { if (this.book === mine) this.reel(news); }, () => this.book !== mine); } catch (e) { console.warn('loading picture:', e); } // it is only a picture
+    if (!this.on || this.book) return; this.worker?.terminate(); this.worker = null; this.covered = null; this.root.prepend(this.dawn); this.live?.remove(); this.pace(); this.book = {}; const mine = this.book;
+    try { const { reel } = await import('./opening-worker.js'); await reel(document.createElement('canvas'), { ...how, size: this.page }, (news) => { if (this.book === mine) this.hear(news, how); }, () => this.book !== mine); } catch (e) { console.warn('loading picture:', e); } // it is only a picture
+  }
+  // They themselves, painted once: over the one in the drawing, and swinging with it.
+  face({ face, box: [x, y, half] }) {
+    const { w, h, at } = this.page, us = this.dawn.querySelector('.us'), c = picture(face), z = parseFloat(this.root.style.getPropertyValue('--z')) || h, put = (v) => `${(v / z).toFixed(4)} * var(--z)`; us.querySelector('canvas')?.remove();
+    c.style.cssText = `left:calc(var(--x) + ${put((x - at[0]) * w / 2 - half * h / 2)});top:calc(var(--y) + ${put((at[1] - y) * h / 2 - half * h / 2)});width:calc(${put(half * h)});height:calc(${put(half * h)})`; us.append(c); this.soften(c);
   }
   // The flip book, page by page as it is made: see `reel` in opening-worker.js. slope: a take without anybody. sheet, boxes: they, and where in the picture.
   // Everything moves by transforms that were worked out beforehand, so it goes on while the page itself is busy for seconds.
-  reel({ slope, sheet, take, boxes, grid }) {
-    const { root } = this, el2 = (bitmap) => { const c = document.createElement('canvas'); c.width = bitmap.width; c.height = bitmap.height; c.getContext('bitmaprenderer').transferFromImageBitmap(bitmap); return c; };
-    if (!this.takes) { this.takes = []; const { w, h } = this.page; this.stage = el('stage'); this.stage.style.cssText = `width:${w}px;height:${h}px`; this.stage.at = [w, h]; this.root.querySelector('canvas')?.remove(); root.append(this.stage); if (!this.still) root.append(el('blow'), el('blow far')); this.size(); }
-    if (slope) { const t = this.takes[take]; if (t) t.box.replaceChildren(el2(slope)); else { const box = el('take', el2(slope)); box.style.transform = take ? AWAY : ''; this.stage.append(box); this.takes[take] = { box }; } if (this.still) this.up(); return; }
-    const it = this.takes[take]; it.who = el('who', it.sheet = el2(sheet)); it.box.append(it.who); it.boxes = boxes; this.grid = grid; this.there?.(); this.up(); it.who.style.width = it.who.style.height = `${grid[0]}px`; this.roll();
+  reel({ slope, sheet, take, boxes, grid, first }) {
+    const { root } = this;
+    if (!this.takes) { this.takes = []; const { w, h } = this.page; this.stage = el('stage'); this.stage.style.cssText = `width:${w}px;height:${h}px;opacity:0`; this.stage.at = [w, h]; this.live?.remove(); root.append(this.stage); this.size(); }
+    if (slope) { const t = this.takes[take]; if (t) t.box.replaceChildren(picture(slope)); else { const box = el('take', picture(slope)); box.style.transform = take ? AWAY : ''; this.stage.append(box); this.takes[take] = { box }; } if (this.still) { this.soften(this.stage); this.cover(); } return; }
+    const it = this.takes[take]; it.who = el('who', it.sheet = picture(sheet)); it.box.append(it.who); it.boxes = boxes; this.grid = grid; it.who.style.width = it.who.style.height = `${grid[0]}px`; if (!take) this.from = first / grid[2] * 1000; this.roll();
+    if (!take) { this.soften(this.stage); this.cover(); }
   }
   roll() {
-    const [CELL, ACROSS, RATE] = this.grid, list = this.takes.filter((t) => t.boxes), [w, h] = this.stage.at, all = list.reduce((n, t) => n + t.boxes.length, 0), o = { duration: all / RATE * 1000, iterations: Infinity }, was = this.rolling?.[0]?.currentTime % this.rolling?.[0]?.effect.getTiming().duration || 0; let from = 0;
+    const [CELL, ACROSS, RATE] = this.grid, list = this.takes.filter((t) => t.boxes), [w, h] = this.stage.at, all = list.reduce((n, t) => n + t.boxes.length, 0), o = { duration: all / RATE * 1000, iterations: Infinity }, was = this.rolling?.[0]?.currentTime % this.rolling?.[0]?.effect.getTiming().duration || this.from || 0; let from = 0;
     for (const a of this.rolling || []) a.cancel(); this.rolling = [];
     for (const { box, who, sheet, boxes } of list) {
       const n = boxes.length, at = (i) => (from + i) / all, put = ([x, y, half]) => `translate(${((x + 1) / 2 * w - half * h / 2).toFixed(1)}px,${((1 - y) / 2 * h - half * h / 2).toFixed(1)}px) scale(${(half * h / CELL).toFixed(4)})`, hold = { easing: 'step-end' };
@@ -81,13 +111,16 @@ class Film {
     for (const a of this.rolling) a.currentTime = was;
   }
 
-  // For the game, before it takes hold of the graphics driver. Where that is only a program it does one thing after the other, and the flip book would
-  // come after all the work it is there to hide. So there it gets its turn first, but not for long. Everywhere else nobody waits.
-  pace() { this.slow = true; this.root.dataset.slow = ''; } // and there the snow falls in steps, as each new picture costs the time of the same processor
-  soon() { return !this.on || !this.slow || this.takes?.[0]?.boxes ? null : new Promise((go) => { this.there = go; setTimeout(go, 2500); }); }
+  // Where the processor puts the picture together, whatever moves takes time from the mountain: there it moves in steps and it does not snow, see ui.css.
+  pace() { this.root.dataset.slow = ''; }
+  // What the player wears, from the game itself: for the drawing, on this visit and the next.
+  wear(look, outfit, gear) {
+    if (!this.root) return; const tint = tintOf(outfit); globalThis.dawn?.tint(tint); this.root.dataset.gear = gear;
+    try { localStorage.setItem('coldsmoke.dawn', JSON.stringify({ look, tint })); } catch { /* not remembered */ }
+  }
 
   size() {
-    const w = innerWidth || 1280, h = innerHeight || 720; this.page = { w, h, ratio: devicePixelRatio || 1, at: placeIn(w, h) };
+    const w = innerWidth || 1280, h = innerHeight || 720; this.page = { w, h, ratio: devicePixelRatio || 1, at: placeIn(w, h) }; globalThis.dawn?.place();
     this.worker?.postMessage({ size: this.page }); if (this.stage) { const [a, b] = this.stage.at; this.stage.style.transform = `translate(-50%,-50%) scale(${Math.max(w / a, h / b)})`; } this.letter?.();
   }
 
@@ -108,11 +141,12 @@ class Film {
 
   // Over: it fades from what is behind it, or is gone at once, and the thread, the picture and the graphics memory with it.
   end(ms = 0) {
-    this.handOver(); if (!this.on || this.fade) return; const { root } = this, done = () => this.stop();
-    if (!ms) return done(); this.fade = root.animate([{ opacity: 1 }, { opacity: 0 }], { duration: ms, fill: 'forwards' }); this.fade.onfinish = done;
+    this.handOver(); if (!this.on || this.fade) return; const { root } = this, done = () => { if (this.fade === fade) this.stop(); };
+    if (!ms) return this.stop(); const fade = this.fade = root.animate([{ opacity: 1 }, { opacity: 0 }], { duration: ms, fill: 'forwards' }); fade.onfinish = done; setTimeout(done, ms + 150); // whichever a busy page hears of first
   }
   stop() {
-    const { root } = this; this.on = this.slow = false; this.there?.(); removeEventListener('resize', this.fit); this.worker?.terminate(); this.worker = this.book = this.takes = this.stage = this.rolling = null; root.hidden = true; root.replaceChildren(); delete root.dataset.up; delete root.dataset.slow; this.fade?.cancel(); this.fade = null;
+    const { root } = this; this.on = false; removeEventListener('resize', this.fit); document.removeEventListener('visibilitychange', this.look); this.worker?.terminate(); for (const a of this.rolling || []) a.cancel();
+    this.worker = this.book = this.takes = this.stage = this.rolling = this.look = this.covered = null; this.from = 0; root.hidden = true; for (const c of root.querySelectorAll('canvas')) try { c.width = c.height = 0; } catch { /* that one is the thread's */ } root.replaceChildren(); delete root.dataset.slow; this.fade?.cancel(); this.fade = null;
   }
 }
 

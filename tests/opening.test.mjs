@@ -2,9 +2,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
 import { Ride, SPAN, JUMPS, TAKES, ground, line, lens, plant, aim, find, tripod, FLAKES, STRIDE } from '../js/opening-ride.js';
 import { Figure } from '../js/opening-figure.js';
-import { formOf, placeIn, film } from '../js/opening.js';
+import { DAWN, upTo } from '../js/opening-worker.js';
+import { formOf, placeIn, film, tintOf } from '../js/opening.js';
+import { drawing } from '../tools/dawn.mjs';
 import { Rider } from '../js/rider.js';
 import { Pose } from '../js/pose.js';
 import { SkiPose } from '../js/skipose.js';
@@ -52,12 +55,43 @@ test('flakes: a full number of them, and none is left behind', () => { const rid
 
 test('the form of a page', () => { assert.deepEqual(SIZES.map(([w, h]) => formOf(w, h).form), ['wide', 'tall', 'short', 'tall', 'wide', 'pane']); for (const [w, h] of SIZES) { const { u, menu, room } = formOf(w, h); assert(u > 0.5 && u < 2 && menu > 0.5 && room > 280, `${w} by ${h}: ${u} ${menu} ${room}`); } });
 
-test('without a page there is no ride, and nobody waits for one', () => { assert.equal(film.on, false); film.start(); assert.equal(film.on, false); film.end(); film.end(300); assert.equal(film.soon(), null); assert.equal(film.handOver(), false); });
+test('without a page there is no ride, and nobody waits for one', () => { assert.equal(film.on, false); film.start(); assert.equal(film.on, false); film.end(); film.end(300); assert.equal(film.handOver(), false); });
 
 test('the ride comes before everything else, and asks for nothing', () => {
   const page = file('../index.html'), at = (s) => { const i = page.indexOf(s); assert(i > 0, `${s} is not in index.html`); return i; };
   assert(at('id="film"') < at('js/ui.css') && at('js/ui.css') < at('src="js/opening.js"') && at('src="js/opening.js"') < at('modulepreload') && at('modulepreload') < at('src="js/main.js"'));
-  const first = page.slice(0, page.indexOf('js/ui.css')); assert(/class="us"/.test(first) && /@keyframes us/.test(first) && /prefers-reduced-motion/.test(first), 'somebody rides before the first file is there');
+  const first = page.slice(0, page.indexOf('js/ui.css')); assert(/class="us"/.test(first) && /class="board"/.test(first) && /class="ski"/.test(first) && /@keyframes us/.test(first) && /prefers-reduced-motion/.test(first), 'somebody rides before the first file is there');
   assert(!/^import/m.test(file('../js/opening.js')), 'opening.js waits for another file');
   for (const f of ['opening-worker', 'opening-scene', 'opening-figure', 'opening-ride']) for (const [, from] of file(`../js/${f}.js`).matchAll(/^import .* from '\.\/([\w-]+)\.js'/gm)) assert(['math', 'noise', 'sky', 'glsl'].includes(from) || from.startsWith('opening-'), `${f}.js asks for ${from}.js before anybody can be seen`); // the clothes come later
 });
+
+// The numbers may come out a little different on another machine, what they draw may not.
+test('the drawing in index.html is them, at the moment the film begins', async () => {
+  const page = file('../index.html'), [, there] = page.match(/<!-- dawn: node tools\/dawn\.mjs -->\n([^]*?)<!-- \/dawn -->/), now = await drawing(), parts = (d) => [...d.matchAll(/ d="M(-?\d+)[ ,]?(-?\d+)/g)].map(([, x, y]) => [+x, +y]), a = parts(there), b = parts(now);
+  assert(Math.abs(there.length / now.length - 1) < 0.03 && a.length === b.length && a.every(([x, y], i) => Math.hypot(x - b[i][0], y - b[i][1]) < 4), 'they look different by now: node tools/dawn.mjs');
+  assert(page.length < 26e3, `${page.length} bytes before anything is to be seen`);
+  for (const gear of ['board', 'ski']) { const ride = new Ride({ gear }); ride.pose = gear === 'ski' ? new SkiPose() : new Pose(); upTo(ride); assert.equal(ride.R.mode, 'air'); assert(Math.abs(ride.s - DAWN) < 0.3); }
+});
+
+// The script beside it, on a page of that size, with that in its storage.
+const script = file('../index.html').match(/<script>\n([^]*?)<\/script>/)[1], dawn = (w, h, kept = {}, search = '') => {
+  const style = {}, film = { dataset: {}, style: { setProperty(k, v) { style[k] = v; } } }, localStorage = Object.fromEntries(Object.entries(kept).map(([k, v]) => [`coldsmoke.${k}`, JSON.stringify(v)])), hired = [];
+  const box = { innerWidth: w, innerHeight: h, localStorage, location: { search }, document: { getElementById: () => film, baseURI: 'https://x.test/game/' }, URL: Object.assign(function (a, b) { return new URL(a, b); }, { createObjectURL: (b) => b.text }), Blob: class { constructor([text]) { this.text = text; } }, Worker: class { constructor(src) { hired.push(src); } } };
+  box.window = box; vm.runInNewContext(script, box); return { style, film, hired, dawn: box.dawn };
+};
+test('the drawing lies exactly where the film will have them', () => {
+  for (const [w, h] of SIZES) {
+    const { style } = dawn(w, h), [x, y, z] = ['--x', '--y', '--z'].map((k) => parseFloat(style[k])), at = placeIn(w, h), { wide } = aim(lens(DAWN), w / h, at, 0), real = h / 2 / Math.tan(wide / 2), what = `${w} by ${h}`;
+    assert(Math.abs(x - (at[0] + 1) / 2 * w) < 0.5 && Math.abs(y - (1 - at[1]) / 2 * h) < 0.5, `${what}: ${x}, ${y}`); assert(z > real * 0.995 && (z < real * 1.005 || w / h > 1.7), `${what}: ${z} and not ${real}`); assert(x <= 1.4 * z + 1 && w - x <= 0.8 * z + 1, `${what}: the drawing ends before the page does`);
+  }
+});
+test('the drawing wears what they wear, and never what they wore', () => {
+  const look = { main: 'red' }, tint = tintOf(dress(0)), of = ({ style }) => 'abcdefghijklmnop'.split('').map((c) => style[`--${c}`]);
+  assert.equal(tint.length, 16); assert(tint.every((c) => /^#[0-9a-f]{6}$/i.test(c)), tint.join()); assert(of(dawn(1280, 720)).every((c) => c === undefined), 'whoever is new wears what the page itself says');
+  assert.deepEqual(of(dawn(1280, 720, { settings: { look }, dawn: { look, tint } })), tint); const dusk = of(dawn(1280, 720, { settings: { look }, dawn: { look: { main: 'blue' }, tint } })); assert(dusk.every((c) => /^#/.test(c) && !tint.includes(c)), dusk.join()); assert.deepEqual(of(dawn(1280, 720, { settings: { look } })), dusk);
+  const page = file('../index.html'); 'abcdefghijklmnop'.split('').forEach((c, i) => assert(page.includes(`--${c}: ${tint[i]}`), `--${c} in index.html is not ${tint[i]}, the first clothes of all`));
+  assert.equal(dawn(1280, 720, { settings: { gear: 'ski' } }).film.dataset.gear, 'ski'); assert.equal(dawn(1280, 720, {}, '?q=low&gear=ski').film.dataset.gear, 'ski'); assert.equal(dawn(1280, 720).film.dataset.gear, 'board');
+  const table = (f) => eval(file(`../js/${f}.js`).match(/\[bg, fg, flash\] = (\[\[.*?\]\])\[cut\]/)[1].replace(/o\.ink/g, "'ink'").replace(/c(\d)/g, "'c$1'")); // the base of a board, as paintArt has it
+  for (const f of ['rider', 'skis']) table(f).forEach((row, deck) => { const t = tintOf({ ...dress(0), deck, board: ['c0', 'c1', 'c2', 'c3', 'c4'], ink: 'ink' }); assert.deepEqual([t[13], t[15], t[14]], row, `${f}, ${deck}`); });
+});
+test('the thread is told what it needs, and hears what came before its ears', () => { const { hired } = dawn(1280, 720); assert.equal(hired.length, 1); assert(/early/.test(hired[0]) && /opening-worker/.test(hired[0]) && /https:\/\/x\.test\/game\/js\//.test(hired[0])); new Function(hired[0]); });
