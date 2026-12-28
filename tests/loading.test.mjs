@@ -26,9 +26,10 @@ function make(d, opts) {
 const ended = (d) => d.log.filter((l) => l.startsWith('finish')).map((l) => l.slice(7)), rising = (bar) => bar.every((p, i) => i === 0 || p > bar[i - 1]);
 
 test('a browser that compiles on the side gets everything at once, and the mountain waits only for what it needs', async () => {
-  const ready = new Set(['noisetex', 'region', 'small']), d = driver({ done: (n) => ready.has(n) }), c = make(d);
+  // The large one is through only once the middle one has been fetched: two timers can both be over before anybody looks, on a machine that is busy.
+  const ready = new Set(['noisetex', 'region', 'small']), d = driver({ done: (n, o) => ready.has(n) || (n === 'large' && o.log.includes('finish middle')) }), c = make(d);
   await c.first(c.tick); assert.deepEqual(ended(d), ['noisetex', 'region']); assert.deepEqual(d.log.filter((l) => l.startsWith('start')).map((l) => l.slice(6)).sort(), [...NAMES].sort());
-  setTimeout(() => ready.add('middle'), 20); setTimeout(() => ready.add('large'), 60); await c.rest(c.tick);
+  setTimeout(() => ready.add('middle'), 20); await c.rest(c.tick);
   assert.deepEqual(ended(d).slice(2), ['small', 'middle', 'large']); assert.ok(rising(c.bar)); // and nobody waited for the skis
 });
 test('one that does them in turn is through with all of them before the mountain, and the bar moves after each', async () => {
