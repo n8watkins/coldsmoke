@@ -132,6 +132,18 @@ function above(kind, far, much) {
   }
   return { rock, snow };
 }
+// A piece of it that faces the other way than it is lit is not drawn, and one looks through it at whatever is behind the rock.
+test('the snow on a rock has its right side out, its lower edge too', () => {
+  for (let kind = 0; kind < 6; kind++) for (const far of [0, 1]) {
+    const G = rockMesh(boulder(kind), far, kind * 13 + 5), at = (i) => [G.f[i * 8], G.f[i * 8 + 1] + G.b[i * 32 + 15] / 127 * 0.33, G.f[i * 8 + 2]]; let all = 0, over = 0;
+    for (let t = 0; t < G.ni; t += 3) {
+      const v = [...G.idx.subarray(t, t + 3)]; if (G.u[v[0] * 32 + 20] !== 8) continue; const [a, b, c] = v.map(at), e = b.map((x, i) => x - a[i]), f = c.map((x, i) => x - a[i]), n = [e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]];
+      const size = Math.hypot(...n), lit = [0, 1, 2].reduce((sum, k) => sum + n[k] * v.reduce((q, i) => q + G.b[i * 32 + 12 + k], 0), 0); all += size; if (lit < 0) over += size;
+    }
+    assert(all > 0.5 && over < all * 0.05, `kind ${kind}, ${far ? 'plain' : 'close by'}: ${(over / all * 100).toFixed(1)} % of the snow is turned over`);
+  }
+});
+
 test('snow lies on every flat part of a rock, however little there is, and in the cracks of one that the frost has split: nothing dark sticks out of it', () => {
   const round = Array.from({ length: 8 }, (_, k) => [Math.cos(k * Math.PI / 4), Math.sin(k * Math.PI / 4)]);
   for (let kind = 0; kind < 6; kind++) for (const far of [0, 1]) {

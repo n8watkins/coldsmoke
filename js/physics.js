@@ -1433,12 +1433,12 @@ export class Physics {
   }
   // Guards, not features: nobody should ever leave the mountain or be stuck on it. At rest in a hollow, there is nothing to wait for. Nor is there between two
   // stones, where the hill goes on pushing and they push back: 20 km/h on the clock, and on the same spot. So go by how far we have really come. But a net
-  // is about to let go of whoever is slow in there.
+  // is about to let go of whoever is slow in there, and whoever has the brake half on creeps because they want to.
   stranded(h) {
     const { ago } = this, body = this.state.mode === 'air' ? this.c : this.p, d = -body[2], k = ease(4, h); let far = 0;
     for (let i = 0; i < 3; i++) { ago[i] += (body[i] - ago[i]) * k; far += (body[i] - ago[i]) ** 2; }
     if (d > this.stuckD + 4 || d < this.stuckD - 60) { this.stuckD = d; this.stuckT = 0; }
-    else this.stuckT += h * (far < 0.25 && !this.net.by ? 3 : 1); // half a metre in a quarter of a second: 2 m/s
+    else this.stuckT += h * (far < 0.25 && !this.net.by && this.state.brake < 0.3 ? 3 : 1); // half a metre in a quarter of a second: 2 m/s
     if (Math.abs(body[0]) < 232 && d < 3930 && this.stuckT < 6) return false;
     this.respawn(d + 2);
     return true;

@@ -1700,9 +1700,13 @@ export function rockMesh(B, far, seed, bare = false) {
     const goes = O.map((x, i) => beyond(O, i));
     // How far in towards the middle a ring lies at one point of the rim, 0 to 1.
     const drawn = (x, i, inset) => { const l = hypot(x[0] - c[0], x[2] - c[2]), bite = near ? max(0, N.n2(x[0] * 3.1 + 9, x[2] * 3.1) - 0.15) * 0.22 : 0; return goes[i] ? 0 : min((inset + bite) * (reach > 0.2 ? 1 : reach / 0.2), l * 0.8) / max(l, 0.01); };
+    const rock = (q, g) => (g > 0 && !one ? max(topAt(mine, q[0], q[2])?.[0] ?? q[1], q[1]) : q[1]);
     for (const [inset, drop, k, side] of RING) rows.push(O.map((x, i) => {
       const out = norm(sub([x[0], 0, x[2]], [c[0], 0, c[2]])), wall = goes[i], g = drawn(x, i, inset), q = wall ? add(x, wall) : mix3(x, c, g);
-      const s = wall ? 0 : side, n = wall ? lie(x[0], x[2]) : lie(q[0], q[2]), y = g > 0 && !one ? max(topAt(mine, q[0], q[2])?.[0] ?? q[1], q[1]) : q[1]; return G.v(q[0], y + (wall ? 0 : drop), q[2], n[0] * (1 - s) + out[0] * s, n[1] * (1 - s * 0.72), n[2] * (1 - s) + out[2] * s, 0, 0, 1, deep(n[1], q[0], q[2], wall ? 1 : k));
+      const s = wall ? 0 : side, n = wall ? lie(x[0], x[2]) : lie(q[0], q[2]); let y = rock(q, g);
+      // The foot lies further in than the bulge above it. Where the rim slopes that is higher up as well: the piece between them would turn over, and one would look right through it.
+      if (near && !rows.length && !wall) { const h = drawn(x, i, RING[1][0]); y = min(y, rock(mix3(x, c, h), h)); }
+      return G.v(q[0], y + (wall ? 0 : drop), q[2], n[0] * (1 - s) + out[0] * s, n[1] * (1 - s * 0.72), n[2] * (1 - s) + out[2] * s, 0, 0, 1, deep(n[1], q[0], q[2], wall ? 1 : k));
     }));
     // The rest of the way in even steps: on a small ledge the last ring lies further in than a third of it, and there the snow must not fold back.
     if (!one && (near || reach > 0.35)) for (const t of WAY) rows.push(O.map((x, i) => { const q = mix3(x, c, max(t, lerp(drawn(x, i, RING.at(-1)[0]), 1, t * 0.7))), n = lie(q[0], q[2]), y = topAt(mine, q[0], q[2])?.[0] ?? q[1]; return G.v(q[0], y, q[2], ...n, 0, 0, 1, deep(n[1], q[0], q[2], 1)); }));

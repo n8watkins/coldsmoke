@@ -790,6 +790,10 @@ test('hang between two stones and somebody comes after two seconds, whatever the
   const a = rider(w, { d: 52, x: 0.15, speed: 4 }); a.reckless(); a.go(15, { pitch: -1 }); assert.equal(a.count('respawn'), 0); assert(a.R.rest, 'at rest');
 });
 
+test('creep down a gentle slope with the brake half on, and nobody comes to help', () => {
+  for (const steep of [6, 7, 8]) { const a = rider(slope(steep), { d: 52, speed: 5 }); a.go(12, { pitch: -0.53 }); assert.equal(a.count('respawn'), 0, `put back on a slope of ${steep} degrees`); assert(!a.R.rest && a.R.speed < 2, `${a.R.speed.toFixed(1)} m/s is no creeping`); }
+});
+
 test('hold a key against the wall of the couloir and you still keep moving', () => {
   let crawling = 0;
   for (const steer of [-1, 1]) for (const pitch of [0, -0.4]) { // the whole brake would stop you
