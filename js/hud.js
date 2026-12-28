@@ -867,7 +867,10 @@ export class UI {
     if (cmd === 'moves') return this._moves();
     if (cmd === 'turnleft' || cmd === 'turnright') return this.screen === 'fitting' ? this.fn('turn', cmd === 'turnleft' ? -0.5 : 0.5) : undefined;
     if (cmd === 'start') return this.aside ? this._return() : [...this.open.querySelectorAll('.finger')].find((b) => b.getClientRects().length)?.click(); // the yellow one, wherever the ring is
-    if (cmd === 'confirm') return at?.type === 'text' && !at.readOnly ? this._nav('start') : (at || this.first)?.click();
+    // A click with the mouse leaves the keys with what was clicked, and nothing shows it. As long as there is no ring to be seen, the sign on
+    // the yellow arrow is all there is to go by, and it says Enter.
+    const signed = !seen && [...this.open.querySelectorAll('.finger')].find((b) => b.getClientRects().length && b.querySelector('kbd'));
+    if (cmd === 'confirm') return at?.type === 'text' && !at.readOnly ? this._nav('start') : (signed || at || this.first)?.click();
     if (!at) return this.first?.focus();
     const across = cmd === 'left' || cmd === 'right', way = cmd === 'right' || cmd === 'down' ? 1 : -1;
     if (across && at.type === 'range') { at.value = +at.value + 5 * way; at.dispatchEvent(new Event('input')); at.dispatchEvent(new Event('change')); return; }

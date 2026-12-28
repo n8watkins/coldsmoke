@@ -76,7 +76,8 @@ const both = async (a, b) => {
   await check('the host picks the level, the other one goes along, and it is the same mountain', async () => { await pick(a, level); await a.until((g) => g.ready && !g.busy, 90000); await b.until((g) => g.ready && !g.busy && g.level.id === g.together.room.hill.level, 90000); await sleep(1500);
     const [m, k] = await Promise.all([a, b].map((f) => f.g((g) => [g.level.id, g.seed, g.condition.id, g.together.known?.print.join()]))); must(m.join() === k.join(), `${m} and ${k}`); must(!(await a.g((g) => g.together.room.people.some((p) => p.odd))), 'they are told that their versions differ'); return m.slice(0, 3).join(', '); });
 };
-const start = async (a, b) => { await b.click("I'm ready"); await sleep(700); await a.says('Ready'); await shot('room', a, b); await a.click(/^Go/); await Promise.all([a, b].map((f) => f.until((g) => g.state === 'run'))); };
+// Enter, as the sign on the yellow arrow says, whatever has been clicked before.
+const start = async (a, b) => { await b.click("I'm ready"); await sleep(700); await a.says('Ready'); await shot('room', a, b); await a.click('Copy link'); await a.page.keyboard.press('Enter'); await Promise.all([a, b].map((f) => f.until((g) => g.state === 'run'))); };
 const bot = (...who) => Promise.all(who.map((f, i) => f.g((g, i) => { g.bot = true; g.pilot.lane = i ? 2.4 : -1.6; g.pilot.wide = 0; window.__mine.length = window.__theirs.length = 0; }, i)));
 
 if (part === 'run') {

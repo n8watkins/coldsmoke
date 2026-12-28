@@ -126,7 +126,12 @@ if (part === 'ride') {
     await G((g) => { g.held = false; g.last = performance.now(); });
   };
   await check('the briefing says what it is, and what to ask for', async () => { await choose(ENDLESS); const said = await read(); for (const s of ['No goals and no clock', 'Everything', 'Trees', 'Jumps', 'Steep']) must(said.includes(s), `it does not say "${s}"`); return picture(); });
-  await check('another kind of country is another mountain', async () => { const was = await hill(); await click('Jumps'); await until((g) => g.level.taste === 'jumps'); await stands(); const now = await hill(); must(now[1] !== was[1] && now[3], now.join()); return `${was[1]}, then ${now[1]}`; });
+  await check('another kind of country is another mountain', async () => {
+    // One run in six begins with the same kind of mountain either way: then ask for a new one first.
+    const same = () => page.evaluate(async () => { const g = window.__g, { legOf } = await import('/js/chain.js'); return legOf(g.level.run, 0, { taste: 'jumps' }).kind === g.level.kind; });
+    for (let i = 0; i < 9 && await same(); i++) { const [seed] = await hill(); await click('New mountain'); for (const t = Date.now(); (await hill())[0] === seed && Date.now() - t < 20000;) await page.waitForTimeout(100); await stands(); }
+    const was = await hill(); await click('Jumps'); await until((g) => g.level.taste === 'jumps'); await stands(); const now = await hill(); must(now[1] !== was[1] && now[3], now.join()); return `${was[1]}, then ${now[1]}`;
+  });
   await check('another light', async () => { await page.locator('.cs :visible', { hasText: 'Northern lights' }).last().click(); await until((g) => g.level.light === 'aurora'); await stands(); must(await G((g) => g.view.cond.id) === 'aurora', 'the sky is another one'); return picture(); });
   await check('on a phone, upright and on its side', async () => { const s = await sizes(['Drop in', 'All levels', 'New mountain', 'Everything', 'Steep']); await page.setViewportSize({ width: 960, height: 540 }); return s; });
   await check('the next mountain goes up while somebody rides', async () => { await dropIn(); await until((g) => g.endless.on && g.endless.slices.spent > 5); return `${await G((g) => g.endless.slices.longest.toFixed(1))} ms at most in one piece`; });
