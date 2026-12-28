@@ -50,19 +50,19 @@ const CELL = 232, ACROSS = 8, RATE = 15; // pixels, cells in a row of the sheet,
 export async function reel(canvas, { look, gear, still, size: { w, h, ratio, at } }, tell, over = () => false) {
   const cloth = tailor(look, gear === 'ski', breather(24)), scene = new Scene(canvas, !still), ride = new Ride({ gear }), sharp = (across, up, most) => { const k = Math.min(ratio, 2, Math.sqrt(most / (across * up * w * h))); return [Math.round(across * w * k), Math.round(up * h * k)]; };
   if (still) { const kit = await cloth; scene.dress(kit); ride.pose = kit.pose; ride.at(MOMENT - 34); while (ride.s < MOMENT) ride.step(1 / 60); scene.paint(ride, ...sharp(1, 1, 0.5e6), { at }); scene.gl.flush(); await tell({ slope: await createImageBitmap(canvas), take: 0 }); return scene.free(); }
-  // All the slopes at once: to ask for a picture is to wait for whatever the driver has to do for the game before it, and that is seconds later on. The clothes are on their way meanwhile.
-  const plans = TAKES.map((t) => plan(t, w / h, at, RATE)), lenses = [];
-  for (const [take, { lens, at: mid, tall, size, pan }] of plans.entries()) {
-    ride.at(TAKES[take].to + 14); scene.paint(ride, ...sharp(...size, 0.65e6), { at: mid, there: 0, view: lens }); scene.gl.flush(); await tell({ slope: await createImageBitmap(canvas), take, size, pan }); lenses.push(aim(lens, tall, mid)); if (over()) return scene.free(); // with the tracks of those who came before
-  }
-  scene.free(); const kit = await cloth; ride.pose = kit.pose; const figures = [new Figure(kit, CELL), new Figure({ ...kit, meshes: kit.meshes.slice(0, 1), hide: 0, ...kit.mate }, CELL)];
+  // The first slope, and then the others while the figures are being painted: to read a picture back is to wait for the driver, and this thread has something better to do meanwhile. But not later than that:
+  // once the game has begun with its own work the driver has no time for anybody else, for seconds on end.
+  const plans = TAKES.map((t) => plan(t, w / h, at, RATE)), lenses = plans.map((p) => aim(p.lens, p.tall, p.at)), empty = new Ride({ gear });
+  const slope = async (take) => { const { lens, at, size, pan } = plans[take]; empty.at(TAKES[take].to + 14); scene.paint(empty, ...sharp(...size, 0.65e6), { at, there: 0, view: lens }); scene.gl.flush(); await tell({ slope: await createImageBitmap(canvas), take, size, pan }); }; // with the tracks of those who came before
+  await slope(0); if (over()) return scene.free(); const others = (async () => { for (let take = 1; take < TAKES.length && !over(); take++) await slope(take); })().finally(() => scene.free()); others.catch(() => {}); // whoever waits for them below hears of it
+  const kit = await cloth; ride.pose = kit.pose; const figures = [new Figure(kit, CELL), new Figure({ ...kit, meshes: kit.meshes.slice(0, 1), hide: 0, ...kit.mate }, CELL)];
   for (const [take, { from }] of TAKES.entries()) for (const mate of [false, true]) {
     const { spots, tall } = plans[take], lens = lenses[take], who = mate ? ride.mate : ride, boxes = [], sheet = new Uint8ClampedArray(ACROSS * CELL * Math.ceil(spots.length / ACROSS) * CELL * 4), rest = breather(24); ride.at(from - 10);
     for (const s of spots) {
       for (const _ of ride.to(s)) await rest(); const box = find(who.pose.origin, lens, tall, true), n = boxes.push(box) - 1;
       if (!mate || !hidden(lens.eye, add(who.pose.origin, [0, 0.9, 0]), scene.trees)) figures[+mate].draw(who, lens, box, tall, sheet, ACROSS, n, ride.flakes); await rest(); if (over()) return;
     }
-    tell({ sheet: await createImageBitmap(new ImageData(sheet, ACROSS * CELL)), take, boxes, mate, grid: [CELL, ACROSS, RATE] });
+    if (take) await others; tell({ sheet: await createImageBitmap(new ImageData(sheet, ACROSS * CELL)), take, boxes, mate, grid: [CELL, ACROSS, RATE] });
   }
 }
 // No graphics card at all, only a program that acts as one, on the same processor that builds the mountain.

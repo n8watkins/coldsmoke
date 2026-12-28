@@ -430,7 +430,7 @@ Nearly all of the wait is the browser compiling shaders, and the rider's is by f
      Boards and skis are measured against the slope as it is painted (`One.settle()`); `tests/opening-ride.test.mjs` goes down the whole of it.
   Where the graphics card is only a program (`slow()`), nothing a thread paints reaches the screen while the game keeps the driver busy, up to 7 s at a time. There, and where a
   thread is not allowed, it is a flip book (`reel()`): a wide still of the slope for each take, moved behind the page like a camera that turns (`plan()`), and sheets of small pictures of the two that CSS transforms move about. Transforms go on whatever the page does.
-  `load()` waits for the first of those sheets (`film.soon()`, 2.5 s at most, and only on such machines), or it would come after everything it is there to hide.
+  `load()` waits for the first of those sheets (`film.soon()`, 3.5 s at most, and only on such machines), or it would come after everything it is there to hide.
   With `prefers-reduced-motion` it is one still. `film.end()` takes it all down again, thread and graphics memory included. By itself: `dev/opening.html`.
 - `index.html` asks for all the modules at once. After adding or removing a file in `js/`, run `node tools/preload.mjs`; a test fails until you do.
 

@@ -67,7 +67,7 @@ class Film {
     if (!this.takes) { this.takes = []; const { w, h } = this.page; this.stage = el('stage'); this.stage.style.cssText = `width:${w}px;height:${h}px`; this.stage.at = [w, h]; this.root.querySelector('canvas')?.remove(); root.append(this.stage); if (!this.still) root.append(el('blow'), el('blow far')); this.size(); }
     if (slope) {
       const [w, h] = this.stage.at, wide = el('pan', el2(slope)), box = el('take', wide), [x, y, k] = pan?.[0] || [0, 0, 1]; wide.style.cssText = `width:${across * w}px;height:${up * h}px;transform:translate(${x * w}px,${y * h}px) scale(${k})`;
-      box.style.transform = take ? AWAY : ''; this.stage.append(box); this.takes[take] = { box, wide, pan, by: [across * w, up * h], us: [] }; if (this.still) this.up(); return;
+      box.style.transform = take ? AWAY : ''; this.stage.append(box); this.takes[take] = { box, wide, pan, by: [across * w, up * h], us: [] }; if (this.still) { this.there?.(); this.up(); } return;
     }
     const it = this.takes[take], one = { boxes, sheet: el2(sheet) }; one.who = el('who', one.sheet); one.who.style.width = one.who.style.height = `${grid[0]}px`; mate ? it.us[0].who.before(one.who) : it.wide.append(one.who); it.us.push(one); it.boxes = boxes; this.grid = grid; this.there?.(); this.up(); this.roll();
   }
@@ -90,7 +90,8 @@ class Film {
   // For the game, before it takes hold of the graphics driver. Where that is only a program it does one thing after the other, and the flip book would
   // come after all the work it is there to hide. So there it gets its turn first, but not for long. Everywhere else nobody waits.
   pace() { this.slow = true; this.root.dataset.slow = ''; } // and there the snow falls in steps, as each new picture costs the time of the same processor
-  soon() { return !this.on || !this.slow || this.takes?.[0]?.boxes ? null : new Promise((go) => { this.there = go; setTimeout(go, 2500); }); }
+  // slow: whether the game has found that out itself, which is often before our thread has.
+  soon(slow) { return !this.on || !(slow || this.slow) || this.takes?.[0]?.[this.still ? 'box' : 'boxes'] ? null : new Promise((go) => { this.there = go; setTimeout(go, 3500); }); }
 
   size() {
     const w = innerWidth || 1280, h = innerHeight || 720; this.page = { w, h, ratio: devicePixelRatio || 1, at: placeIn(w, h) };

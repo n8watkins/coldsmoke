@@ -58,10 +58,11 @@ const TIERS = {
   low: { region: 1024, pixels: 0.95e6 },
 };
 
+const SOFT = /swiftshader|llvmpipe|software|basic render/i; // no graphics card, only a program that acts as one
 // A first guess from what the browser tells us. The frame rate has the last word: see Governor.
 export function guessTier() {
   const phone = matchMedia('(hover: none) and (pointer: coarse)').matches, r = caps.renderer;
-  if (/swiftshader|llvmpipe|software|basic render/i.test(r)) return 'low';
+  if (SOFT.test(r)) return 'low';
   if (phone) return /apple gpu/i.test(r) || /adreno.*(7[3-9]\d|8\d\d)/i.test(r) ? 'medium' : 'low';
   // Safari calls every Mac's chip "Apple GPU", but only Apple's own can read this texture format.
   if (/apple gpu/i.test(r) && !gl.getExtension('WEBGL_compressed_texture_etc')) return 'medium';
@@ -288,8 +289,9 @@ export class Game {
   async load() {
     const { ui } = this, say = (p, label) => this.step(p, label);
     this.busy = true; this.loaded = this.dead = false;
-    await say(0.02, 'Waking the mountain'); await film.soon();
+    await say(0.02, 'Waking the mountain');
     if (!initGL(this.canvas)) throw Object.assign(new Error('This game needs WebGL 2, and this browser did not offer it. A current Chrome, Edge, Firefox or Safari will do, with hardware acceleration on.'), { plain: true });
+    await film.soon(SOFT.test(caps.renderer));
     this.lost = new AbortController();
     this.canvas.addEventListener('webglcontextlost', () => this.dropped(), { signal: this.lost.signal });
     const quality = this.tier = this.query.get('q') || this.wanted;
