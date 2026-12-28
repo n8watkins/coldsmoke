@@ -7,18 +7,20 @@ import { atOnce } from './slices.js';
 const dir = (az, el) => { const a = az * DEG, e = el * DEG; return [Math.sin(a) * Math.cos(e), Math.sin(e), -Math.cos(a) * Math.cos(e)]; };
 
 // az is measured from straight down the hill toward the rider's right.
+// glow: how bright something has to be for the lens to spread its light, how sharply that sets in, and from where on it flares. By day it lies
+// above snow in the sun: there is so much of that in the picture that its own glow would lie over it like a veil, and drown every ripple.
 export const CONDITIONS = [
   {
-    id: 'dawn', label: 'First light', sun: dir(33, 12.5), power: 21, mie: 1.25, exposure: 0.60, air: [1.25, 1.0, 1.02, 1.25], horizon: [1.10, 0.90, 0.98],
-    deck: 0.98, deckY: 640, mist: 1, haze: 1.0, cirrus: 0.62, tint: [0.96, 1.0, 1.09], grade: [1.10, 1.52, 1.28, 0.30], snowfall: 0.0, night: 0, dusk: 0.35,
+    id: 'dawn', label: 'First light', sun: dir(33, 12.5), power: 21, mie: 1.25, exposure: 0.67, air: [1.25, 1.0, 1.02, 1.25], horizon: [1.10, 0.90, 0.98],
+    deck: 0.98, deckY: 640, mist: 1, haze: 1.0, cirrus: 0.62, tint: [0.96, 1.0, 1.09], grade: [1.10, 1.52, 1.28, 0.30], glow: [3, 3, 3], snowfall: 0.0, night: 0, dusk: 0.35,
   },
   {
-    id: 'bluebird', label: 'Bluebird', sun: dir(52, 29), power: 21, mie: 0.55, exposure: 0.42, air: [1.05, 1.0, 1.0, 1.2], horizon: [1.0, 0.98, 1.02],
-    deck: 0.42, deckY: 430, mist: 0.4, haze: 0.62, cirrus: 0.38, tint: [0.99, 1.0, 1.03], grade: [1.10, 1.52, 1.25, 0.28], snowfall: 0.0, night: 0, dusk: 0,
+    id: 'bluebird', label: 'Bluebird', sun: dir(52, 29), power: 21, mie: 0.55, exposure: 0.47, air: [1.05, 1.0, 1.0, 1.2], horizon: [1.0, 0.98, 1.02],
+    deck: 0.42, deckY: 430, mist: 0.4, haze: 0.62, cirrus: 0.38, tint: [0.99, 1.0, 1.03], grade: [1.10, 1.52, 1.25, 0.28], glow: [3, 3, 3], snowfall: 0.0, night: 0, dusk: 0,
   },
   {
     id: 'aurora', label: 'Northern lights', sun: dir(-36, 21), power: 1, mie: 0.7, exposure: 1.05, air: [1, 1, 1, 1], horizon: [1, 1, 1],
-    deck: 0.7, deckY: 520, mist: 0.35, haze: 0.45, cirrus: 0.0, tint: [0.98, 1.0, 1.02], grade: [1.10, 1.42, 1.18, 0.40], snowfall: 0.25, night: 1, dusk: 0,
+    deck: 0.7, deckY: 520, mist: 0.35, haze: 0.45, cirrus: 0.0, tint: [0.98, 1.0, 1.02], grade: [1.10, 1.42, 1.18, 0.40], glow: [0.65, 1, 1.2], snowfall: 0.25, night: 1, dusk: 0,
   },
 ];
 

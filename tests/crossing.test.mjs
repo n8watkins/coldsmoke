@@ -115,11 +115,11 @@ test('whoever is close to the player is still there on the next mountain, riding
 });
 
 test('every picture is told how bright it is to be, how thick the air is, and which part of that is cloud', () => {
-  const nothing = { draw() {}, prepare() {} }, V = Object.assign(Object.create(View.prototype), { time: 0, casters: [], solids: [nothing], clouds: [], adapt: 1.25, mist: 1, rider: [0, 0, 0], riderSpeed: 0, trail: null, lamp: null, white: 0, snowfall: undefined, proj: new Float32Array(16), view: new Float32Array(16), vp: new Float32Array(16), ivp: new Float32Array(16), pvp: null, tex: {}, terrain: {},
+  const nothing = { draw() {}, prepare() {} }, V = Object.assign(Object.create(View.prototype), { time: 0, casters: [], solids: [nothing], clouds: [], adapt: 1.25, mist: 1, rider: [0, 0, 0], riderSpeed: 0, glow: [NaN, NaN, NaN], trail: null, lamp: null, white: 0, snowfall: undefined, proj: new Float32Array(16), view: new Float32Array(16), vp: new Float32Array(16), ivp: new Float32Array(16), pvp: null, tex: {}, terrain: {},
     ubo: { f: new Float32Array(196).fill(NaN), upload() {} }, atmos: { draw() {}, glow() {} }, post: { w: 160, h: 90, begin() {}, air() {}, present() {} }, shadows: { uv: [0, 1, 2].map(() => new Float32Array(16)), vp: [], planes: [], far: 200, size: 1024, update() {}, begin() {}, end() {} } }), cam = { pos: [3, 500, -40], dir: [0, -0.2, -1], fov: 1 };
   for (const cond of CONDITIONS) for (const white of [0, 0.4, 1]) {
     Object.assign(V, { cond, light: light(cond), white }); V.ubo.f.fill(NaN); V.frame(cam, DT); const f = V.ubo.f, holes = [...f].flatMap((x, i) => (Number.isNaN(x) && i !== 116 + 3 ? [i] : [])).filter((i) => i < 184 || i === 187 || i > 191); // of a lamp that is off only its power counts
-    assert.deepEqual(holes, [], `${cond.id}: nobody says what is in ${holes}`); assert(Math.abs(f[123] / (cond.exposure * 1.25) - 1) < 1e-6, `${cond.id}: brightness ${f[123]}`);
+    assert.deepEqual(holes, [], `${cond.id}: nobody says what is in ${holes}`); assert(Math.abs(f[123] / (cond.exposure * 1.25) - 1) < 1e-6, `${cond.id}: brightness ${f[123]}`); assert(V.glow.every((x) => x > 0), `${cond.id}: from what brightness on it glows: ${V.glow}`);
     assert(white ? f[171] > 0 && f[169] > 0 : f[171] === 0 && f[169] === 0); assert(Math.abs(f[170] - f[171] - cond.snowfall * 0.0011) < 1e-7, 'snow that falls hides no lamps');
   }
 });

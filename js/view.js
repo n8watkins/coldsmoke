@@ -27,7 +27,7 @@ export class View {
     this.clouds = [];       // transparent things with draw('fx')
     this.time = 0;
     this.trail = null;      // { tex, win: [cx, cz, size, 1/size] }
-    this.rider = [0, 0, 0]; this.riderSpeed = 0;
+    this.rider = [0, 0, 0]; this.riderSpeed = 0; this.glow = [1, 1, 1];
     this.lamp = null;       // { pos, dir, power }
     this.adapt = 1; this.motionBlur = 0.5; this.focus = 0; this.blur = 1; this.flash = 0; this.fade = 0; this.mist = 1; this.snowfall = null;
     this.white = 0; // how deep in a cloud, 0..1: see chain.js
@@ -109,8 +109,10 @@ export class View {
     const tanY = Math.tan(cam.fov / 2);
     post.air({ sky: this.atmos.tex, noise: this.tex.noise, tint: cond.air, sunUV: this.sunUV, near: NEAR, far: FAR, tanX: tanY * aspect, tanY });
     for (const c of this.clouds) c.draw('fx', post);
+    // In the shade the eye opens, and the sunlit wall across from it gets that much brighter: it must not begin to glow for that.
+    const { glow } = this, open = 1 + (Math.max(1, this.adapt) - 1) * (1 - cond.night); for (let i = 0; i < 3; i++) glow[i] = cond.glow[i] * (i === 1 ? 1 : open);
     post.present({
-      grade: cond.grade, fx: [this.motionBlur, this.focus, this.flash, this.fade], blur: this.blur,
+      grade: cond.grade, glow, fx: [this.motionBlur, this.focus, this.flash, this.fade], blur: this.blur,
       tint: cond.tint, sunUV: this.sunUV, outW: this.outW, outH: this.outH,
     });
     gl.depthMask(true);

@@ -66,7 +66,8 @@ void main(){
 
   // --- snow relief, coarse to fine, all shaped by one wind ---
   const vec2 WD = vec2(0.857,0.515); vec2 wq = vec2(dot(vWP.xz,WD), dot(vWP.xz,vec2(-WD.y,WD.x)));
-  vec2 s1 = texture(uSnowTex, wq/53.0).xy*2.0-1.0, s2 = texture(uSnowTex, wq/11.3+0.4).xy*2.0-1.0, s3 = texture(uSnowTex, wq/2.3+0.7).xy*2.0-1.0;
+  // The broad swells are drawn out along the wind. Round ones lie on a slope like stains.
+  vec2 s1 = (texture(uSnowTex, wq/vec2(96.0,34.0)).xy*2.0-1.0)*vec2(0.55,1.56), s2 = texture(uSnowTex, wq/11.3+0.4).xy*2.0-1.0, s3 = texture(uSnowTex, wq/2.3+0.7).xy*2.0-1.0;
   float f1 = exp(-dist/900.0), f2 = exp(-dist/190.0), f3 = exp(-dist/30.0);
   float worked = smoothstep(0.36,0.62,big.r);   // wind-worked here, untouched powder there
   vec2 det = s1*0.30*f1*(0.35+0.65*powder) + s2*0.27*f2*(0.12+0.88*powder)*(0.40+0.60*worked) + s3*0.13*f3*(0.5+0.5*worked);
@@ -126,6 +127,11 @@ void main(){
   sh *= min(csm, mix(1.0,treeSh,beyond)); 
   float occl = ao*trailAO*lineAO*mix(1.0,0.72+0.28*treeSh,0.8);
   vec3 col = snowShade(vWP, N, V, sh, occl)*passTone;
+  // Where the sun stands square on the snow, leaning a little this way or that hardly changes how much of it a drift gets, and a whole
+  // wall of them would be a blank sheet. Real drifts are steeper than these and shade each other: so let them show by which way they
+  // lean. What shade there is on snow in the sun is lit by the sky, so it takes away more red than blue.
+  float lean = dot(det,normalize(L.xz))*2.4*smoothstep(0.25,0.85,dot(Nn,L))*sh*(1.0-far);
+  col *= 1.0+lean/(1.0+2.5*abs(lean))*vec3(1.25,1.0,0.72);
 
   if (ice > 0.0) {
     vec3 ni = tilt(Nm, (texture(uRockTex, vec2(vWP.x*0.7+vWP.z*0.4, vWP.y)/5.0).xy*2.0-1.0)*0.55);

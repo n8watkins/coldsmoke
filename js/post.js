@@ -110,13 +110,13 @@ void main(){ vec2 d=(uSunUV.xy-vUV)*uLen/12.0; vec2 p=vUV+d*fract(52.9829189*fra
   for(int i=0;i<12;i++){ s+=textureLod(uSrc,p,0.0).r*k; w+=k; k*=0.955; p+=d; } o=vec4(s/w); }`;
 
 const DOWN_FS = `
-in vec2 vUV; out vec4 o; uniform sampler2D uSrc; uniform float uFirst;
+in vec2 vUV; out vec4 o; uniform sampler2D uSrc; uniform float uFirst; uniform vec3 uGlow;
 vec3 s(vec2 q){ return min(textureLod(uSrc,q,0.0).rgb,vec3(60.0)); }
 float k(vec3 c){ return 1.0/(1.0+max(c.r,max(c.g,c.b))); }
 void main(){ vec2 e=1.0/vec2(textureSize(uSrc,0));
   vec3 a=s(vUV+e*vec2(-1,-1)),b=s(vUV+e*vec2(1,-1)),c=s(vUV+e*vec2(-1,1)),d=s(vUV+e*vec2(1,1)),m=s(vUV);
   vec3 f=s(vUV+e*vec2(-2,0)),g=s(vUV+e*vec2(2,0)),h=s(vUV+e*vec2(0,-2)),i=s(vUV+e*vec2(0,2));
-  if(uFirst>0.5){ float wa=k(a),wb=k(b),wc=k(c),wd=k(d),wm=k(m)*2.0; vec3 r=(a*wa+b*wb+c*wc+d*wd+m*wm)/(wa+wb+wc+wd+wm); o=vec4(r*r/(r+0.65)+max(r-1.2,0.0)*0.35,1.0); }
+  if(uFirst>0.5){ float wa=k(a),wb=k(b),wc=k(c),wd=k(d),wm=k(m)*2.0; vec3 r=(a*wa+b*wb+c*wc+d*wd+m*wm)/(wa+wb+wc+wd+wm); float q=pow(max(r.r,max(r.g,r.b))/uGlow.x,uGlow.y); o=vec4(r*q/(1.0+q)+max(r-uGlow.z,0.0)*0.35,1.0); }
   else o=vec4((a+b+c+d)*0.125+m*0.25+(f+g+h+i)*0.0625,1.0); }`;
 const UP_FS = `
 in vec2 vUV; out vec4 o; uniform sampler2D uSrc; uniform float uK;
@@ -134,7 +134,9 @@ vec3 curve(vec3 x){ vec3 x2=x*x,x4=x2*x2; return 15.5*x4*x2-40.14*x4*x+31.96*x4-
 vec3 agx(vec3 v){
   v=mat3(0.842479062253094,0.0423282422610123,0.0423756549057051,0.0784335999999992,0.878468636469772,0.0784336,0.0792237451477643,0.0791661274605434,0.879142973793104)*v;
   v=clamp((log2(max(v,1e-6))+12.47393)/16.5,0.0,1.0); v=curve(v);
-  float l=dot(v,vec3(0.2126,0.7152,0.0722)); v=pow(max(v*uGrade.x,0.0),vec3(uGrade.y)); l=dot(v,vec3(0.2126,0.7152,0.0722)); v=mix(vec3(l),v,uGrade.z);
+  // The slope takes the brightest tenth past white. Bent over instead of cut off, sunlit snow keeps its shape there.
+  v=clamp(v*uGrade.x,0.0,1.07); vec3 over=max(v-0.93,0.0); v-=over*over*3.57;
+  v=pow(v,vec3(uGrade.y)); float l=dot(v,vec3(0.2126,0.7152,0.0722)); v=mix(vec3(l),v,uGrade.z);
   return mat3(1.19687900512017,-0.0528968517574562,-0.0529716355144438,-0.0980208811401368,1.15190312990417,-0.0980434501171241,-0.0990297440797205,-0.0989611768448433,1.15107367264116)*v;
 }
 float ign(vec2 p){ return fract(52.9829189*fract(dot(p,vec2(0.06711056,0.00583715)))); }
@@ -145,10 +147,11 @@ void main(){
   vec2 cc=vUV-0.5;
   if (uFX.x>0.0) {
     vec3 ray=viewRay(vUV); vec3 wp=uCam.xyz+ray*min(linZ(z),4000.0);
-    vec4 q=uPrevViewProj*vec4(wp,1.0); vec2 v=(vUV-(q.xy/q.w*0.5+0.5))*uFX.x*s.a;
-    float l=length(v); v*=min(1.0,0.035/max(l,1e-5));
-    if (l>0.0006) { vec3 a=c; float w=1.0,j=ign(gl_FragCoord.xy)-0.5;
-      for(int i=1;i<=6;i++){ float t=(float(i)+j)/6.0-0.5; vec4 k=textureLod(uHDR,vUV+v*t,0.0); float m=k.a; a+=k.rgb*m; w+=m; } c=a/w; }
+    // The mask: 1 stands still in the world, 0 rides along with the lens and stays sharp. What flies (below a half) is somewhere between, and must not take in what is behind it: it would be glass.
+    vec4 q=uPrevViewProj*vec4(wp,1.0); vec2 v=(vUV-(q.xy/q.w*0.5+0.5))*uFX.x;
+    v*=min(1.0,0.035/max(length(v),1e-5))*s.a; float flies=step(s.a,0.5);
+    if (length(v)>0.0006) { vec3 a=c; float w=1.0,j=ign(gl_FragCoord.xy)-0.5;
+      for(int i=1;i<=6;i++){ float t=(float(i)+j)/6.0-0.5; vec4 k=textureLod(uHDR,vUV+v*t,0.0); float m=mix(k.a,0.12,flies*step(0.5,k.a)); a+=k.rgb*m; w+=m; } c=a/w; }
   }
   if (uFX.y>0.0) { // shallow focus for the title and photo moments
     // Blur radius per source pixel, blended between the four around us so outlines stay smooth when the picture is scaled up.
@@ -229,10 +232,10 @@ export class Post {
     air.use().set({ uScene: this.scene.tex, uDepth: this.scene.depth, uSkyTex: sky, uNoiseTex: noise, uShaft: S[0].tex, uAirTint: tint, uProj: this.proj });
     fullscreen();
   }
-  present({ grade, fx, blur = 1, tint, sunUV, outW, outH, sharp = 0.35, fb = null }) {
+  present({ grade, glow, fx, blur = 1, tint, sunUV, outW, outH, sharp = 0.35, fb = null }) {
     gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.disable(gl.CULL_FACE); gl.depthMask(false);
     const { down, up, fin, present } = this.p, M = this.mips;
-    down.use();
+    down.use().set({ uGlow: glow });
     for (let i = 0; i < M.length; i++) { M[i].bind(); down.set({ uSrc: i ? M[i - 1].tex : this.hdr.tex, uFirst: i ? 0 : 1 }); fullscreen(); }
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
     up.use();

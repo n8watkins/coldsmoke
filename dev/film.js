@@ -53,7 +53,8 @@ export async function film(game) {
   const bear = () => { let b = null; for (const o of game.bears?.list || []) if (o.live && (!b || o.dist < b.dist)) b = o; return b ? `  bear ${b.dist.toFixed(0)} m ${b.act}` : ''; };
   const take = (label) => {
     if (!game.sized) game.fit();
-    game.paint(cam); go(); game.paint(cam); // two in a row, so motion blur sees one frame of movement
+    game.paint(cam); for (let i = 0; i < 14; i++) game.particles.prepare(game.view, H); // the light in the clouds follows them over a few pictures, and here there is only this one
+    go(); game.paint(cam); // two in a row, so motion blur sees one frame of movement
     const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d');
     x.drawImage(canvas, 0, 0, w, h);
     const R = game.R; x.font = '12px sans-serif'; x.fillStyle = '#000'; x.fillRect(0, h - 17, w, 17); x.fillStyle = '#fff';

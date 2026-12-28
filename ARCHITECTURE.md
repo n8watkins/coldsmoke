@@ -310,7 +310,7 @@ vec3  ambient(vec3 n);                 // sky + snow-bounce irradiance, already 
 vec3  skyReflect(vec3 r);              // sky radiance along r, for lenses and metal
 vec3  lampLight(vec3 wp, vec3 n);      // the rider's headlamp at night, 0 by day
 vec3  snowShade(vec3 wp, vec3 n, vec3 v, float shadow, float ao); // the same snow the mountain uses
-vec4  finish(vec3 hdr, float mask);    // encode for the MSAA target. mask 0 = rider (no motion blur), 1 = world
+vec4  finish(vec3 hdr, float mask);    // encode for the MSAA target. mask 0 = rider (no motion blur), 1 = world, below a half = it flies: less blur, none of what is behind it, no shade of a cloud
 ```
 
 Lighting is linear HDR: `uSunCol.rgb` is sun radiance (about 3 to 6), albedo is 0..1, diffuse is `albedo * uSunCol.rgb * ndl * shadow / PI * PI`
@@ -351,6 +351,8 @@ Alpha-tested foliage should use `gl.SAMPLE_ALPHA_TO_COVERAGE` with alpha sharpen
 
 One entry of `CONDITIONS` is a whole mood: where the sun or moon stands, how clear the air is (`mie`, `haze`), the sea of clouds (`deck` 0..1 how closed,
 `deckY` how high), `mist` you ride through, `cirrus`, `snowfall`, `exposure`, and the last touch, `grade: [slope, power, saturation, vignette]`.
+`glow: [from, how sharply, flare]` says how bright something has to be for the lens to spread its light. By day that lies above snow in the sun: half the picture is snow, and its own glow
+would lie over it like a veil. `View` raises it as the eye opens (`adapt`). The last curve bends over before white instead of being cut off, so that a wall which is much too bright still has a shape.
 The same scattering model paints the sky on the GPU and works out sun colour and ambient light on the CPU, so snow and sky agree.
 
 ## Snow, kind by kind (`snows.js`)
@@ -364,7 +366,13 @@ there groomed, what is in the air. A zone that is not in it goes by its ground (
 `particles.ground` is that table for the mountain at hand, `particles.K` the numbers under the board now. They ease from one place to the next in about half a second. Everybody who throws
 snow has a `K` of their own (`thrower()`). `particles.calm` (reduced motion) takes the wave over your head, the gusts and most of the solid pieces away. `particles.heard = { ice, wet, slide, pan }` goes to `audio.snow`.
 
-`particles.chunks` holds plates, lumps and splinters: solid, lit like the slope, in `view.solids` and `view.casters`. They look at the ground and at nothing else, and hop off the slope, not off the level. The shadow of the mountain itself they get from the baked map, like everything in `particles.js`. `particles.sluff` holds the parcels
+A puff has a mass of snow and spreads, so it is thickest while it is small. In a cloud that is right, but one that flies alone is then an opaque ball with an edge, and close to the lens a stain. Whoever throws few of
+them, or throws them far apart, sets `P.top[i]`, how thick this one may get (`FULL` hides what is behind it, about 1 is a veil), and `sort` thins whatever looks large in the picture.
+There are not enough puffs in view (116, 72 or 42 by tier) for a thick cloud to be made of thin ones, so both limits hold only for a puff on its own: `light` adds up how much snow lies on the way of the
+light through each, and where they crowd (`P.crowd[i]`, 0 to 1) they may be as thick as they are. The shade on the ground (`seen`) goes by what is drawn, not by what is there.
+All this follows the clouds over several frames. Whoever paints single moments (`dev/film.js`) has to let it settle first, or sees clouds that are too thin and too bright.
+
+`particles.chunks` holds plates, lumps and splinters: solid, lit like the slope, in `view.solids` and `view.casters`. While one is in the air (`up`) light comes through it from all sides, it crumbles at the rim, a plate goes to pieces, and it leaves the shadow of the cloud to the ground (mask 0.45). They look at the ground and at nothing else, and hop off the slope, not off the level. The shadow of the mountain itself they get from the baked map, like everything in `particles.js`. `particles.sluff` holds the parcels
 of a slide; `load` 0..1 is how much is on the move near the rider. Neither can touch anybody.
 While `chunks.mine` is set, what is thrown carries the colour of the player's trail (`uTint`, one more bit in the lump's last number); boughs, sluff and other people's snow stay white.
 

@@ -148,6 +148,6 @@ const lum = ({ skyE: s, sunCol: c }) => 0.3 * (s[0] + 0.3 * c[0]) + 0.6 * (s[1] 
 export const share = (p, q, k) => (Math.abs(q / p - 1) < 0.01 ? k : (p * (q / p) ** k - p) / (q - p)); // how much of q makes k of the way from p to it
 export function between(a, b, k, to) {
   Object.assign(to.cond, a.cond); Object.assign(to.light, a.light); to.light.toward = norm(a.light.sun.map((x, i) => lerp(x, b.light.sun[i], k)));
-  for (const [out, p, q, by, names] of [[to.cond, a.cond, b.cond, k, ['exposure', 'haze', 'snowfall', 'night', 'dusk', 'air', 'tint', 'grade']], [to.light, a.light, b.light, share(lum(a.light), lum(b.light), k), ['sunCol', 'sh', 'skyE']]])
+  for (const [out, p, q, by, names] of [[to.cond, a.cond, b.cond, k, ['exposure', 'haze', 'snowfall', 'night', 'dusk', 'air', 'tint', 'grade', 'glow']], [to.light, a.light, b.light, share(lum(a.light), lum(b.light), k), ['sunCol', 'sh', 'skyE']]])
     for (const n of names) out[n] = typeof p[n] === 'number' ? lerp(p[n], q[n], by) : p[n].map((x, i) => lerp(x, q[n][i], by));
 }
