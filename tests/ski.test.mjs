@@ -2,7 +2,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { SkiPose, SKI } from '../js/skipose.js';
-import { Pose, SIDES } from '../js/pose.js';
+import { Pose, SIDES, HAND, JOINT, B as BONES } from '../js/pose.js';
+import { mitt } from '../js/sdf.js';
 import { DEG, TAU, add, sub, mul, dot, len, norm, qrot, qconj, qmul, qaxis, qframe, smooth } from '../js/math.js';
 import { planCourse, sculpt } from '../js/course.js';
 import { buildWorld } from '../js/world.js';
@@ -248,4 +249,18 @@ test('nothing said to a skier speaks of a board', () => {
   assert.deepEqual(GEARS.map((g) => g.id), ['board', 'ski']); assert.equal(known('ski'), 'ski'); for (const odd of [undefined, null, 'sledge', 7]) assert.equal(known(odd), 'board');
   assert.equal(said('Hold on to the board', 'ski'), 'Hold on to a ski'); assert.equal(said('Hold on to the board', 'board'), 'Hold on to the board');
   for (const m of MOVES) { assert.doesNotMatch(JSON.stringify(moveOf(m.id, 'ski')).replace(/\{\w+\}/g, ''), /\bboard\b|Indy:|Melon/i, m.id); assert.deepEqual(moveOf(m.id), m); const t = tile(m.id, 'ski'); if (t) assert.doesNotMatch(t, /NaN|undefined/); }
+});
+
+test('a left hand on the left arm and a right hand on the right one', () => {
+  // As the body is built: arms down, palms to the thighs, so the thumbs point forward and the glove is thicker there than behind.
+  assert.ok(HAND.palm[0] < -0.5 && HAND.thumb[2] > 0.5, `the thumb points ${HAND.thumb.map((v) => v.toFixed(2))}`);
+  const beside = (t) => mitt(...JOINT.wrist.map((v, a) => v + HAND.along[a] * 0.066 + HAND.palm[a] * 0.014 + HAND.thumb[a] * t)); assert.ok(beside(0.06) < 0 && beside(-0.06) > 0, 'the glove has its thumb behind');
+  // And round a pole: the thumb is on top, the palm on the inside, so the pole stands nearer to the body than the wrist does.
+  for (const name of ['still', 'ready', 'ride', 'slow', 'long']) {
+    const { pose } = settle(GROUND[name]), inv = qconj(pose.root), side = qrot(pose.qc, X);
+    for (const [i, s] of [[0, 1], [1, -1]]) {
+      const L = SIDES[i], hand = pose.bones[BONES[i ? 'handR' : 'handL']].q, up = mul(qrot(inv, pose.poles[i].d), -1), who = `${name}, ${i ? 'right' : 'left'}`;
+      assert.ok(dot(qrot(hand, L.thumb), up) > 0.5, `${who}: the thumb is not on top of the pole`); assert.ok(dot(qrot(hand, L.palm), side) * s < -0.2, `${who}: the palm looks away from the body`);
+    }
+  }
 });

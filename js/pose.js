@@ -33,8 +33,9 @@ export const B = Object.fromEntries(BONES.map((n, i) => [n, i]));
 export const STANCE = { x: 0.27, yaw: [18 * DEG, -9 * DEG], sole: 0.036, mid: 0.050 };
 export const BOARD = { half: 0.78, edge: 0.127, deck: 0.014 };
 
-// Hand axes in the bind pose: along the fingers, out of the palm, toward the thumb.
-const HL = foreDir, HN = norm(reject([-1, -0.35, 0.1], HL)), HT = cross(HL, HN);
+// Hand axes of the left hand in the bind pose: along the fingers, out of the palm, toward the thumb. The palm faces the thigh, so the thumb points forward (+z);
+// the other way round it would be a right hand on a left arm.
+const HL = foreDir, HN = norm(reject([-1, -0.35, 0.1], HL)), HT = cross(HN, HL);
 export const HAND = { along: HL, palm: HN, thumb: HT };
 
 const flipX = (p) => [-p[0], p[1], p[2]];
@@ -753,7 +754,7 @@ export class Pose {
       const curlAx = cross(L.along, L.palm), curl = a.curl ?? 0.4;
       this.put(L.b_fingers, qmul(hq, qaxis(curlAx, curl * 1.25)), kn, k0);
       const t0 = mad(L.wrist, L.along, 0.035), tp = add(a.W, qrot(hq, sub(t0, L.wrist)));
-      this.put(L.b_thumb, qmul(hq, qmul(qaxis(curlAx, curl * 0.35), qaxis(L.along, -L.s * curl * 0.45))), tp, t0);
+      this.put(L.b_thumb, qmul(hq, qmul(qaxis(curlAx, curl * 0.35), qaxis(L.along, L.s * curl * 0.45))), tp, t0);
       a.palmPos = add(a.W, qrot(hq, add(mul(L.along, 0.085), mul(L.palm, 0.01))));
       // Leg.
       const hl = norm(cross(sub(l.W, l.S), l.pole)), qt = qmul(frame(norm(sub(l.E, l.S)), hl), L.qLeg), qn = qmul(frame(norm(sub(l.W, l.E)), hl), L.qShin);

@@ -482,7 +482,7 @@ export class SkiPose extends Pose {
       }
       this.swingPole(i, d, sure, R, dt, env);
       // The fist closes round the pole: the pole is the axis of the hand, the fingers go on from the forearm as well as they can.
-      const down = qrot(inv, pole.d), fd = norm(sub(arm.W, arm.E)), along = arm.along = this.turnHand(arm.along, norm(reject(add(fd, qrot(fr, [0, -0.1, 0.12])), down)), down, dt), th = mul(down, -1), palm = mul(cross(th, along), s);
+      const down = qrot(inv, pole.d), fd = norm(sub(arm.W, arm.E)), along = arm.along = this.turnHand(arm.along, norm(reject(add(fd, qrot(fr, [0, -0.1, 0.12])), down)), down, dt), th = mul(down, -1), palm = mul(cross(along, th), s); // thumb up the pole, palm toward the body
       let q = handFrame(along, palm, s);
       if (this.skim[i] > 0.01) q = qslerp(q, handFrame(norm(reject(add(fd, qrot(fr, [0, 0, 0.3])), Y)), [0, -1, 0], s), this.skim[i]);
       if (c > 0) q = qslerp(q, handFrame(this.grip[i].along, this.grip[i].palm, s), c);
