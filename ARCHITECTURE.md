@@ -435,8 +435,11 @@ Nearly all of the wait is the browser compiling shaders, and the rider's is by f
   If none is for 0.6 s (`LATE`), the drawing is put back and the flip book made instead, and `coldsmoke.film` in the storage says that the next five visits get that from the start.
   Where the graphics card is only a program (`slow()`), nothing a thread paints reaches the screen while the game keeps the driver busy. There, and where a thread is not allowed, it is a
   flip book (`reel()`): first the rider alone over the one in the drawing, then a wide still of the slope for each take, moved behind the page like a camera that turns (`plan()`), and sheets of small pictures of the two that CSS transforms move about.
+  Each take has an hour of its own (`HOURS`), so it gets lighter from one to the next. On an upright page `plan()` turns to the friend and opens the lens, no further than `OPEN`, until both fit.
+  Pictures go to the page by way of a canvas (`bitmap()`): Firefox gets half-transparent points wrong when they come straight from an `ImageData`.
   Transforms go on whatever the page does. Nobody waits for any of it: the drawing is there until then.
   With `prefers-reduced-motion` it is one still, and nothing fades. `film.end()` takes it all down again, thread and graphics memory included. By itself: `dev/opening.html`.
+- `Game.warm()` draws two pictures at each place, not more: a third brings no program or state that the first two have not had. It waits for the card after each one, so the picture in front goes on.
 - Whatever makes the page wait for the graphics card also stops the picture, so nothing here does. No `readPixels` into memory: `Game.drawn()` waits with a fence, `Game.survey()` hands over the mountains
   around in strips of about 20 ms, and `fetched()` in `opening-worker.js` reads through a buffer. Taking an `ImageBitmap` from a WebGL canvas counts as well: it finishes the work of everybody.
 - What is pressed while it loads must do nothing on the title. The browser may hear of it a second late, so `ui.deaf` goes by the time of the event, and starts only when the title has really been on the screen.
