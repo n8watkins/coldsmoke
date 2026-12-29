@@ -13,6 +13,7 @@ import { MOVES, SCENE, moveOf, riding, scene, tile } from './moves.js';
 import { GEARS, NAMES, known, said } from './gear.js';
 import { RunMap } from './runmap.js';
 import { Dial, radioMark } from './dial.js';
+import { Stereo } from './stereo.js';
 import { Lobby } from './lobby.js';
 import { Today, fits, leaf, made, note, onward, where } from './today.js';
 import { dayLevel } from './daily.js';
@@ -231,7 +232,7 @@ export class UI {
     this.info = { mountain: '', conditions: [], condition: null };
     this.fn = () => {};
     this.open = null;            // the menu that has the keys, or null while riding
-    this.aside = null;           // 'settings' or 'moves', while one of them covers the menu it was opened from
+    this.aside = null;           // 'settings', 'moves', 'radio' or 'songs', while one of them covers the menu it was opened from
     this.leaving = [];           // boards on their way down
     this.helpKeys = [];          // where a button shows the key for the list of moves
     this.airWord = new Text();   // on glass there are no keys
@@ -249,14 +250,15 @@ export class UI {
     // On a phone on its side the two columns of the results share what the notches leave of the width.
     this.wing = (full) => { if (this.form !== 'short') return full; const s = getComputedStyle(this.resultsEl); return Math.min(full, ((this.width - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight)) / this.unit - 12) / 2); };
 
-    this.dial = new Dial(this); this.lobby = new Lobby(this); this.today = new Today(this, mountainName); this.talk = new Talk(this);
+    this.dial = new Dial(this); this.stereo = new Stereo(this); this.lobby = new Lobby(this); this.today = new Today(this, mountainName); this.talk = new Talk(this);
+    input.onDial = (down, by, meant) => this.stereo.hold(down, by, meant);
     this._sheets();
     this.rideHud = new Ride(this);
     this.thumbs = new Thumbs(this);
     this.closet = new Closet(this);
     this.word = h('div', 'board');
-    root.append(this.painting, this.rideHud.el, this.thumbs.el, this.sign, this.resultsEl, this.closet.el, h('div', 'note', this.word), this.dial.board);
-    this.talk.mark(...root.querySelectorAll('.sheet:is(.halted, .tuning, .book, .voicing) > .go'), this.closet.done);
+    root.append(this.painting, this.rideHud.el, this.thumbs.el, this.sign, this.resultsEl, this.closet.el, this.stereo.sign, this.stereo.quick, h('div', 'note', this.word), this.dial.board);
+    this.talk.mark(...root.querySelectorAll('.sheet:is(.halted, .tuning, .book, .voicing, .dialing, .shelved) > .go'), this.closet.done);
 
     this.fitTo(root.clientWidth || innerWidth, root.clientHeight || innerHeight);
     new ResizeObserver(([e]) => this.fitTo(e.contentRect.width, e.contentRect.height)).observe(root);
@@ -272,7 +274,13 @@ export class UI {
     this.hide();
   }
 
-  onAction(fn) { this.fn = fn; }
+  // Which screen is up, and what covers it, say where the radio's sign hangs.
+  get screen() { return this._screen; }
+  set screen(s) { this._screen = s; this.stereo?.sync(); }
+  get aside() { return this._aside; }
+  set aside(a) { if (a === this._aside) return; this._aside = a; this.stereo?.sync(); }
+
+  onAction(fn) { this.fn = fn; this.stereo.refresh(); }
   sound(kind) { this.bus.emit('ui', { kind }); }
 
   // ---- Screens ---------------------------------------------------------------------
@@ -300,12 +308,12 @@ export class UI {
   // The levels, as the list of runs at the foot of a lift. `level` is the one to ride next.
   // level: the one to have chosen. next: the one that is up next, which may be another. endless: the run without a finish, which stands below them.
   // avalanche: the same with something behind you. today: the run of the day, { level, day, up }, see today.js. With `up` it is the yellow one, and no level is.
-  title({ levels, level, next = level, settings, endless, avalanche, today = null }) {
+  title({ levels, level, next = level, ridden = null, settings, endless, avalanche, today = null }) {
     const from = this.screen;
     if (settings) this.setSettings(settings);
     this._hangers();
     this.today.title(today); this._absent('title', this.rule, !!today && levels.some((l) => l.medal)); if (today?.up) level = today.level.id; // whoever has a medal knows what the goals are, and the day needs the room
-    this._runs(levels, today?.up ? null : levels.some((l) => l.id === level) ? level : next, next); this._sand(this.sand, endless, 'No finish line'); this._sand(this.flown, avalanche, 'Outrun it');
+    this._runs(levels, today?.up ? null : levels.some((l) => l.id === level) ? level : next, next, ridden); this._sand(this.sand, endless, 'No finish line'); this._sand(this.flown, avalanche, 'Outrun it');
     if (from === 'title') return;
     const opening = from === 'loading', chosen = from === 'brief' && this._run(this.level.id);
     this._clear(opening);
@@ -374,7 +382,7 @@ export class UI {
   // An endless run has come to its next mountain: another map, and what it is called.
   further(plan, { name, n }) { this.mountain = name; this.rideHud.drawMap(plan); this.rideHud.x = -99; this.note(`Mountain ${n}: ${name}`, 3200); }
 
-  update(R, dt) { if (this.screen === 'ride') this.rideHud.update(R, dt); }
+  update(R, dt) { if (this.screen === 'ride') { this.rideHud.update(R, dt); this.stereo.frame(); } }
 
   pause(show) {
     if (show === (this.screen === 'pause')) return;
@@ -477,8 +485,10 @@ export class UI {
     const [text, note, name] = level?.leg ? [retry, `From the top of ${this.mountain}`, 'restart'] : again ? [retry, goal ? `For ${medalFor(done + 1)}: ${low(goal.text)}` : 'Every goal here is reached', 'restart'] : [`Next: ${next.name}`, levelOf(next.id).about, 'next'];
     this._point(text, note, () => { this.sound(again ? 'start' : 'click'); this.fn(name, 'results'); });
     const button = (label, action, sound = 'click') => h('button', 'board small', { type: 'button', onclick: () => { this.sound(sound); this.fn(action, 'results'); } }, label);
-    this.others.replaceChildren(...[!again && button(retry, 'restart', 'start'), again && next && button(`Next: ${next.name}`, 'next'), level && (!level.light || level.leg) && button('New mountain', 'reroll'), button('All levels', 'quit', 'back'), this.dressing()].filter(Boolean));
+    this.others.replaceChildren(...[!again && button(retry, 'restart', 'start'), again && next && button(`Next: ${next.name}`, 'next'), level && (!level.light || level.leg) && button('New mountain', 'reroll'), button('All levels', 'quit', 'back'), this.dressing(), ...this._tail()].filter(Boolean));
   }
+  // The radio and the settings, at the end of the row under the results.
+  _tail() { return this.tail ||= [this.stereo.chip(true), h('button', 'board small', { type: 'button', onclick: (e) => this._settings(e) }, 'Settings')]; }
 
   _point(text, why, onclick) {
     this.letters.paint(this.onwardText, text, () => this.wing(this.broad(true)) - (this.input.device === 'touch' ? 74 : 150), () => (this.form === 'short' ? 40 : 46), { max: 118 });
@@ -488,7 +498,7 @@ export class UI {
   _day(first) {
     const { day, change } = this.today, [text, why, name, value] = onward(day); this.sumLine.data = where(day);
     this._point(text, why, () => { this.sound(name === 'restart' ? 'start' : 'click'); this.fn(name, value); });
-    if (first) this.others.replaceChildren(h('button', 'board small', { type: 'button', onclick: () => { this.sound('back'); this.fn('quit', 'results'); } }, 'All levels'), this.dressing(), change);
+    if (first) this.others.replaceChildren(h('button', 'board small', { type: 'button', onclick: () => { this.sound('back'); this.fn('quit', 'results'); } }, 'All levels'), this.dressing(), change, ...this._tail());
   }
 
   // The wardrobe, see wardrobe.js.
@@ -525,7 +535,8 @@ export class UI {
   setSettings(s) {
     const { gear: was } = this.settings, { quality, music, effects, muted, look, keys } = Object.assign(this.settings, s), gear = this.settings.gear = known(this.settings.gear), check = (buttons, value) => { for (const b of buttons) b.setAttribute('aria-checked', b.value === value); };
     check(this.qualities, quality); check(this.sounds, muted ? 'off' : 'on'); check(this.airKeys, keys === false ? 'off' : 'on'); this.talk.show();
-    for (const [el, v] of [[this.music, music], [this.effects, effects]]) { el.value = Math.round(v * 100); el.style.setProperty('--at', v); }
+    for (const [el, v] of [[this.music, music], [this.effects, effects], [this.stereo.slide, music]]) { el.value = Math.round(v * 100); el.style.setProperty('--at', v); }
+    this.stereo.refresh();
     check(this.gears.children, gear); this.under.textContent = GEARS.find((g) => g.id === gear).name; if (gear !== was) this._shod(gear);
     // The rider on the plates wears what the player wears.
     this._hangers(); const o = dress(look); if (o === this.dressed) return;
@@ -565,7 +576,7 @@ export class UI {
     this.today.boards({ button });
     const together = this.lobby.sheets({ mark, button, go, learn, cut, names: CONDITIONS }), [first, second] = this.lobby.doors;
     // Title, which is also the loading screen: the wordmark goes up first and stays up.
-    this.mark = mark('h1', 'mark', 'Coldsmoke', cut(96, 74), undefined, () => (this.form === 'pane' ? this.column() : this.broad() - 40));
+    this.mark = mark('h1', 'mark', 'Coldsmoke', () => ('twin' in this.root.dataset ? 76 : cut(96, 74)()), undefined, () => (this.form === 'pane' ? this.column() : this.broad() - 40));
     this.stepName = new Text(); this.stepDone = new Text();
     this.step = h('div', 'board snow small step', { role: 'status' }, h('span', '', this.stepName), h('b', '', this.stepDone));
     this.runs = h('div', 'runs', { role: 'group', 'aria-label': 'Levels' });
@@ -573,7 +584,7 @@ export class UI {
     const title = h('section', 'sheet front', { 'aria-label': 'Coldsmoke' }, this.mark, this.step, this.today.sign,
       this.rule = h('p', 'board snow small rule', 'Every level has three goals. Reach all three for gold.', picture(medalDisc('gold'))), this.runs,
       this.trips = h('div', 'trips', ...[this.sand, this.flown] = [ENDLESS, AVALANCHE].map(({ id }) => h('button', 'run board', { type: 'button', value: id, onclick: () => { this.sound('click'); this.fn('level', id); } }))), gap(),
-      h('div', 'row more', first, learn('Moves'), dressing(), button('', 'Settings', (e) => this._settings(e))));
+      h('div', 'row more', first, learn('Moves'), dressing(), this.stereo.chip(), button('', 'Settings', (e) => this._settings(e))));
 
     // The briefing. Free Ride also lets you choose the mountain and the light.
     this.levelCode = h('span'); this.levelNumber = new Text(); this.levelName = h('span', 'let'); this.levelAbout = new Text();
@@ -593,13 +604,13 @@ export class UI {
     this.dropIn = h('button', 'finger go drop', { type: 'button', onclick: () => this._drop() }, h('i'), h('span', 'word', this.dropText, h('span', 'under', this.dropNote)), this.dropKey);
     const brief = h('section', 'sheet brief', { 'aria-label': 'About this level' },
       h('h2', 'board plate', h('span', 'code', this.levelCode, h('b', '', this.levelNumber)), h('span', 'what', this.levelName, h('span', 'about', this.levelAbout))),
-      this.wild, this.tastes, this.warn, this.trip, this.goals, this.today.card, this.today.beside, this.map.el, this.dropIn, h('div', 'row more four', button('', 'All levels', act('quit', undefined, 'back')), second, learn('Moves'), dressing(), button('', 'Settings', (e) => this._settings(e))));
+      this.wild, this.tastes, this.warn, this.trip, this.goals, this.today.card, this.today.beside, this.map.el, this.dropIn, h('div', 'row more four', button('', 'All levels', act('quit', undefined, 'back')), second, learn('Moves'), dressing(), this.stereo.chip(), button('', 'Settings', (e) => this._settings(e))));
 
     this.resume = go('Resume', act('resume'));
     this.allControls = h('dl', 'board keys');
     this.pauseHead = h('p', 'board snow small tallied'); this.pauseAims = h('div', 'aims', { role: 'group', 'aria-label': 'Goals' });
     const pause = h('section', 'sheet halted', { 'aria-label': 'Paused' }, mark('h2', 'mark', 'Paused', cut(74, 52), { max: 120 }), gap(), this.resume, gap(), h('div', 'stand', this.pauseHead, this.pauseAims), gap(),
-      h('div', 'row more four', button('', 'Restart', act('restart', 'pause')), button('', 'Settings', (e) => this._settings(e)), this.talk.open({ button }), this.enough = button('', 'Leave the run', act('quit', 'pause', 'back'))),
+      h('div', 'row more four', button('', 'Restart', act('restart', 'pause')), this.stereo.chip(), button('', 'Settings', (e) => this._settings(e)), this.talk.open({ button }),this.enough = button('', 'Leave the run', act('quit', 'pause', 'back'))),
       h('div', 'aid', learn('How to do every move'), this.allControls));
 
     const settings = h('section', 'sheet tuning', { 'aria-label': 'Settings' }, mark('h2', 'mark', 'Settings', cut(74, 60), { max: 120 }), gap(), ...this._options(), gap(), go('Done', () => this._return()));
@@ -614,7 +625,7 @@ export class UI {
     this.reload = go('Reload', () => location.reload());
     const error = h('section', 'sheet trouble', { 'aria-label': 'Problem', role: 'alert' }, mark('h1', 'mark red', 'Game stopped', cut(74, 60), { max: 120 }), this.trouble, gap(), this.reload);
 
-    this.sheets = { title, brief, pause, settings, moves, voice, error, ...together };
+    this.sheets = { title, brief, pause, settings, moves, voice, error, ...together, ...this.stereo.sheets({ mark, go, cut, slider: (name, label) => this._slider(name, label) }) };
     this.absent = { title: [this.step, this.today.sign], brief: [] }; // boards that are not wanted at the moment
     this.sign = h('div', 'sign', h('div', 'post'), ...Object.values(this.sheets));
     this.painting = h('div', 'painting', picture(trailMap()), h('div', 'reveal', h('div', '', picture(trail))));
@@ -643,14 +654,18 @@ export class UI {
       h('div', 'foot', this.onward, this.others));
   }
 
+  _slider(name, label) {
+    return h('input', 'slide', {
+      type: 'range', min: 0, max: 100, step: 5, 'aria-label': label, onchange: () => this.sound('click'),
+      oninput: (e) => { const v = { [name]: e.target.value / 100 }; this.setSettings(v); this.fn('volume', { music: this.settings.music, effects: this.settings.effects, ...v }); },
+    });
+  }
+
   _options() {
     // Show the change here first, then tell the game.
     const set = (change, name, value) => { this.setSettings(change); this.fn(name, value); };
     const choice = (value, label, pick) => h('button', '', { type: 'button', role: 'radio', value, onclick: () => { this.sound('click'); pick(value); } }, label);
-    const slider = (name, label) => h('input', 'slide', {
-      type: 'range', min: 0, max: 100, step: 5, 'aria-label': label, onchange: () => this.sound('click'),
-      oninput: (e) => { const v = { [name]: e.target.value / 100 }; set(v, 'volume', { music: this.settings.music, effects: this.settings.effects, ...v }); },
-    });
+    const slider = (name, label) => this._slider(name, label);
     this.qualities = [['auto', 'Auto'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High']].map(([v, t]) => choice(v, t, () => set({ quality: v }, 'quality', v)));
     this.sounds = [['on', 'On'], ['off', 'Off']].map(([v, t]) => choice(v, t, () => set({ muted: v === 'off' }, 'mute', v === 'off')));
     this.music = slider('music', 'Music volume');
@@ -673,7 +688,7 @@ export class UI {
     // Board or skis. All of it: whoever builds a better place for clothes can put this row there.
     this.gears = group('Board or skis', GEARS.map(({ id, name }) => { const b = choice(id, picture(riding(id)), () => set({ gear: id }, 'gear', id)); b.setAttribute('aria-label', name); return b; })); this.under = h('span');
     return [row('flat gear', ['Ride', this.under], this.gears), row('wear', ['Outfit', this.wearing], this.outfits), row('picture', 'Graphics', group('Graphics quality', this.qualities), this.warning),
-      row('loud', 'Music', this.music, h('div', '', 'Effects'), this.effects, this.dial.row), row('flat hear', 'Sound', group('Sound', this.sounds)), row('flat help', [this.airWord], group('Keys in the air', this.airKeys))];
+      row('loud', 'Music', this.music, h('div', '', 'Effects'), this.effects),row('flat hear', 'Sound', group('Sound', this.sounds)), row('flat help', [this.airWord], group('Keys in the air', this.airKeys))];
   }
 
   _conditions(list) {
@@ -708,16 +723,18 @@ export class UI {
     this.warnings.replaceChildren(...[['loose', 'It comes from above'], ['earn', 'Tricks fill your boost'], ['boost', 'Boost gets you away'], ['fall', 'A fall costs 20 to 50 m']].map(([id, text]) => h('div', 'tile', picture(tile(id, this.settings.gear)), h('span', '', text))));
     this.lookBack.replaceChildren(...this.words(this.input.device === 'touch' ? 'Hold the distance sign to look back.' : 'Hold {back} to look back at it.').map((w) => (typeof w === 'string' ? h('span', '', w.trim()) : w)));
   }
-  _runs(levels, level, next) {
+  _runs(levels, level, next, ridden = this.ridden) {
+    this.ridden = ridden; this.runs.style.setProperty?.('--rows', Math.ceil(levels.length / 2));
     const { letters } = this, begun = levels.some((l) => l.medal || l.best);
     letters.forget(this.runs);
     this.runs.replaceChildren(...levels.map((l) => {
       const up = l.id === level, name = h('span', 'let');
-      letters.paint(name, l.name, () => (up ? { wide: 270, short: 230, tall: this.room - 150, pane: 440 }[this.form] : 226), () => (this.form === 'short' ? (up ? 32 : 21) : up ? 38 : 25), { max: up ? 104 : 92 });
+      const twin = () => 'twin' in this.root.dataset;
+      letters.paint(name, l.name, () => (up ? (twin() ? 190 : { wide: 270, short: 230, tall: this.room - 150, pane: 440 }[this.form]) : twin() ? 200 : 226), () => (this.form === 'short' ? (up ? 32 : 21) : up ? 38 : 25), { max: up ? 104 : 92 });
       return h('button', up ? 'run finger' : 'run board', { type: 'button', value: l.id, onclick: () => { this.sound('click'); this.fn('level', l.id); } },
         h('span', 'code', picture(codeSvg(l.grade)), h('b', '', String(l.n))),
         h('span', 'what', name, up ? h('span', 'about', l.about) : null, h('span', 'asks', ...asks(l.goals).map((t, i) => h('span', '', tick(l.goals[i].done && 'done'), t)))),
-        l.medal ? picture(medalDisc(l.medal)) : null, h('span', 'sky', picture(viewOf(l.light))), up && level === next ? h('b', 'tab', begun ? 'Next' : 'Start here') : null);
+        l.medal ? picture(medalDisc(l.medal)) : null, h('span', 'sky', picture(viewOf(l.light))), l.id === next && level ? h('b', 'tab', begun ? 'Next' : 'Start here') : l.id === ridden ? h('b', 'tab', 'Just ridden') : null);
     }));
     for (const b of this.runs.children) flag(b, 'next', b.value === next);
   }
@@ -743,12 +760,13 @@ export class UI {
     this.fn('start');
   }
 
-  // Settings and moves cover the menu they were opened from, and give it back when they are done.
+  // Settings, moves and the radio cover the menu they were opened from, and give it back when they are done.
   _cover(name, opener, first) {
     this.sound('click');
     this._opener = opener;
     this.aside = name;
     this.resultsEl.hidden = true;
+    if (this.screen === 'fitting') this.closet.el.hidden = true;
     this._raise(name);
     this._menu(this.sign, first);
   }
@@ -757,14 +775,22 @@ export class UI {
     const brisk = this.brisk;
     this.sound('back');
     if (brisk) return this.fn('resume');
+    if (this.aside === 'songs') { this.aside = 'radio'; this._raise('radio'); this._settle(); return this._menu(this.sign, this.stereo.listed.getClientRects().length ? this.stereo.listed : this.stereo.plates[0]); }
     this._shut();
     if (this.screen === 'results') { this._lower(); this.resultsEl.hidden = false; return this._menu(this.resultsEl, this._opener); }
+    if (this.screen === 'fitting') { this._lower(); this.closet.el.hidden = false; this._settle(); return this._menu(this.closet.el, this._opener); }
     this._raise(this.screen);
     this._menu(this.sign, this._opener);
   }
   _settings(e) {
     this.warning.hidden = this.screen !== 'pause';
     this._cover('settings', e.currentTarget, this.sheets.settings.querySelector('[aria-checked="true"]'));
+  }
+  // The list of songs hangs one step further in than the radio, and gives back to it.
+  _songs() {
+    this.aside = 'songs';
+    this._raise('songs');
+    this._menu(this.sign, this.stereo.list.querySelector('[aria-current]') || this.stereo.list.querySelector('button') || this.stereo.shelved.querySelector('.add'));
   }
   _moves(id, opener = document.activeElement) {
     if (this.aside === 'moves') return this._return();
@@ -796,8 +822,8 @@ export class UI {
       touch: [[['Left thumb'], 'Steer. In the air, spin and flip'], [['Right thumb'], 'Hold Jump, then let go. Slide Grab to pick one']],
     }[d];
     const more = {
-      keyboard: [[['up', 'down'], 'Tuck for speed. Brake, stop, sit down'], [keys('F'), 'Hold to look back'], [keys('Q'), 'Change camera'], [keys('G'), 'Wave'], [keys('R'), 'Put me back on the run'], [keys('T'), 'Next radio station'], [keys('M'), 'Sound on or off'], [['Esc'], 'Pause']],
-      gamepad: [[['Left stick'], 'Up to tuck. Down to brake, stop, sit down'], [['Right stick'], 'Hold to look back'], [['LB'], 'Change camera'], [['L3'], 'Wave'], [['Back'], 'Put me back on the run'], [['R3'], 'Next radio station'], [['Start'], 'Pause']],
+      keyboard: [[['up', 'down'], 'Tuck for speed. Brake, stop, sit down'], [keys('F'), 'Hold to look back'], [keys('Q'), 'Change camera'], [keys('G'), 'Wave'], [keys('R'), 'Put me back on the run'], [keys('T'), 'Next radio station. Hold for all'],[keys('M'), 'Sound on or off'], [['Esc'], 'Pause']],
+      gamepad: [[['Left stick'], 'Up to tuck. Down to brake, stop, sit down'], [['Right stick'], 'Hold to look back'], [['LB'], 'Change camera'], [['L3'], 'Wave'], [['Back'], 'Put me back on the run'], [['R3'], 'Next radio station. Hold for all'],[['Start'], 'Pause']],
       touch: [[['Left thumb'], 'Up to tuck. Down to brake, stop, sit down'], ...(this.level?.chase ? [[['Distance'], 'Hold that sign to look back']] : []), [['Top right'], 'Pause, next radio station, wave']],
     }[d];
     const fill = (el, list, foot) => el.replaceChildren(...list.flatMap(([k, text]) => [h('dt', '', ...k.map(key)), h('dd', '', text)]), foot ? h('p', '', foot) : '');
@@ -813,7 +839,7 @@ export class UI {
     const without = this.absent[name] || [...this.lobby.off];
     for (const a of this.leaving) a.cancel();
     this.sign.hidden = this.sign.inert = false;
-    flag(this.sign, 'full', name === 'moves' || name === 'brief' || name === 'pause' || name === 'hall'); this.sign.dataset.on = name;
+    flag(this.sign, 'full', name === 'moves' || name === 'brief' || name === 'pause' || name === 'hall' || name === 'radio' || name === 'songs'); this.sign.dataset.on = name;
     for (const key in this.sheets) this.sheets[key].hidden = key !== name;
     const parts = [...this.sheets[name].children];
     for (const part of parts) {
@@ -910,6 +936,8 @@ export class UI {
     flag(this.root, 'keys', true);
     if (cmd === 'back') return this._back();
     if (cmd === 'moves') return this._moves();
+    if (cmd === 'radio') return this.aside === 'radio' || this.aside === 'songs' ? this._return() : this.stereo.open(at || this.first);
+    if ((cmd === 'left' || cmd === 'right') && this.aside === 'radio' && this.stereo.turn(at, cmd === 'right' ? 1 : -1)) return this.sound('hover');
     if (cmd === 'turnleft' || cmd === 'turnright') return this.screen === 'fitting' ? this.fn('turn', cmd === 'turnleft' ? -0.5 : 0.5) : undefined;
     if (cmd === 'start') return this.aside ? this._return() : [...this.open.querySelectorAll('.finger')].find((b) => b.getClientRects().length)?.click(); // the yellow one, wherever the ring is
     // A click with the mouse leaves the keys with what was clicked, and nothing shows it. As long as there is no ring to be seen, the sign on
@@ -975,7 +1003,9 @@ export class UI {
     // On ultrawide screens the ride's signs come in from the far edges, to stay in sight.
     const inset = Math.max(0, Math.round((w - h * 2) / 2));
     this.root.style.setProperty('--in', `${inset}px`);
-    this.rideHud.hands.place(form, u, (w - 2 * (inset + { wide: 28 * u, pane: 22, tall: 12, short: 14 }[form])) / u);
+    flag(this.root, 'twin', form === 'wide' && w / menu >= 1180); // room on the title for the levels in two columns
+    this.stereo.fit(w, h, form, u); this.stereo.sync();
+    this.rideHud.hands.place(form, u,(w - 2 * (inset + { wide: 28 * u, pane: 22, tall: 12, short: 14 }[form])) / u);
     if (this._later) { for (const f of this._later) f(); this._later = null; } else this.letters.repaint();
     if (this.screen === 'fitting') this.closet.letter();
     this._settle();

@@ -2503,6 +2503,15 @@ export class GameAudio {
   }
 
   // ---- The radio ----
+  // While somebody is choosing a station, or their own songs, the band comes out to be heard.
+  audition(on) { this.auditing = on; this.safe(() => this.door(on)); }
+  // On the pause everything sounds as if from next door, and over the title the band only hums. Neither will do to choose a station by.
+  door(open) {
+    const { band, mix, ctx } = this;
+    if (!band) return;
+    if (this.scene === 'pause') { band.paused = !open; mix.shut(open ? 12000 : 360, ctx.currentTime, open ? 0.05 : 0.5); }
+    else if (this.scene === 'title') { if (!open) band.leave(); else if (band.name === 'title') band.go('intro'); }
+  }
   // To another station: hiss at once, and under it whatever that song needs is made. Then the band comes in with it, on a downbeat, at the right
   // place for where the ride is by now. Somebody who turns the dial on and on is only waited for, and nothing is made for stations they pass.
   async tune(id, quiet = false) {
@@ -2518,10 +2527,8 @@ export class GameAudio {
       this.onair = 1; this.setVolume(); this.hiss?.(); this.hiss = null;
       // On the pause everything sounds as if from next door, and in the middle of a jump there is next to nothing to hear. Nobody can choose a
       // station like that. So the door stays open for a while, and the bells ring.
-      if (this.scene === 'pause') {
-        const door = (open) => { this.band.paused = !open; mix.shut(open ? 12000 : 360, ctx.currentTime, open ? 0.05 : 0.5); };
-        door(true); setTimeout(() => { if (here() && this.scene === 'pause') door(false); }, 9000);
-      }
+      if (this.auditing) this.door(true);
+      else if (this.scene === 'pause') { this.door(true); setTimeout(() => { if (here() && this.scene === 'pause' && !this.auditing) this.door(false); }, 9000); }
     } catch (e) { this.fail(e, 5); if (id !== 'front' && here()) { this.onLost?.(); this.tune('front'); } }
   }
   tuneNow(id) {

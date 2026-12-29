@@ -27,6 +27,8 @@ const MARKS = {
   tailgate: '<path d="M1 9h9V6h6.500l3.500 5h3v7h-2.100a3 3 0 0 0-5.800 0H9.900a3 3 0 0 0-5.800 0H3v-3H1zm11-1v3h5.600l-2.1-3zM7 16.500a2.5 2.500 0 1 1 0 5 2.5 2.500 0 0 1 0-5zm11 0a2.5 2.500 0 1 1 0 5 2.5 2.500 0 0 1 0-5z" fill-rule="evenodd"/>',
   // Only the mountain: two peaks.
   none: '<path d="M1 20 9 7l4 6.500L16 10l7 10z"/>',
+  // The radio itself.
+  radio: '<path d="M7 7.6 17.4 2l.9 1.7L11 7.6h9.5V20h-17V7.6zM8.6 17.4a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zm5.6-6.7v1.9h4v-1.9zm0 3.6v1.9h4v-1.9z"/>',
   // Your own: a note.
   own: '<path d="M9 3.500 21 1v15.500a3.500 3.500 0 1 1-2.400-3.3V6L11.4 7.500v11.500A3.500 3.500 0 1 1 9 15.700z"/>',
 };

@@ -193,6 +193,15 @@ kbd.thumb { padding-inline: .8em; border-radius: 9em; gap: .35em; }
 
 /* Title: the levels, as the list of runs at the foot of a lift. The one to ride next is the pointed one. */
 .sign[data-on="title"] { width: calc(500 * var(--u)); }
+/* A wide page has room for the levels side by side, so that all of them are up at once. */
+.cs[data-twin] .sign[data-on="title"] { width: calc(832 * var(--u)); }
+.cs[data-twin] .front > .runs { grid-auto-flow: column; grid-template-rows: repeat(var(--rows), auto); grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: calc(10 * var(--u)); --point: var(--out); }
+.cs[data-twin] .front .run.finger { margin: 0; --tip: calc(26 * var(--u)); padding-right: calc(24 * var(--u)); }
+.cs[data-twin] .front .run.finger .code { width: calc(64 * var(--u)); }
+.cs[data-twin] .front .run.finger .sky, .cs[data-twin] .front .run.finger:not(.day) .about { display: none; }
+.cs[data-twin] .front .run .sky { width: calc(26 * var(--u)); }
+.cs[data-twin] .front .run .asks { gap: calc(5 * var(--u)); font-size: max(11.5px, 13.4 * var(--u)); }
+.cs[data-twin] .front .run .what { padding-inline: calc(11 * var(--u)) calc(6 * var(--u)); }
 .rule { display: flex; align-items: center; justify-content: space-between; text-wrap: balance; gap: calc(12 * var(--u)); }
 .rule svg { width: 1.7em; height: 1.7em; margin-block: -.4em; flex: none; }
 /* It scrolls inside itself when there are more levels than room, fading where it goes on. The padding is for what sticks out: the point, the ring. */
@@ -652,6 +661,7 @@ kbd.thumb { padding-inline: .8em; border-radius: 9em; gap: .35em; }
   grid-template: "head tally" auto "foot tally" 1fr / calc(500 * var(--u)) calc(440 * var(--u)); }
 .head::before { content: ''; z-index: -1; bottom: -2000px; }
 .head { grid-area: head; position: relative; display: flex; flex-direction: column; gap: calc(4 * var(--u)); min-width: 0; }
+.foot > .more { flex-wrap: wrap; }
 .foot { grid-area: foot; position: relative; display: flex; flex-direction: column; gap: calc(13 * var(--u)); min-width: 0; padding-top: calc(17 * var(--u)); }
 .tally { grid-area: tally; position: relative; min-height: 0; display: flex; flex-direction: column; gap: calc(4 * var(--u)); }
 .total { flex: none; padding: calc(11 * var(--u)) calc(20 * var(--u)) calc(7 * var(--u)); }
@@ -980,24 +990,139 @@ kbd.thumb { padding-inline: .8em; border-radius: 9em; gap: .35em; }
 
 /* ---- The radio --------------------------------------------------------------------------------- */
 
-/* In the settings: a window with the station in it, and a knob on either side. */
-.option.loud > .radio { grid-column: 1 / -1; grid-row: 1; display: grid; grid-template-columns: max(44px, 46 * var(--u)) minmax(0, 1fr) max(44px, 46 * var(--u)); gap: calc(3 * var(--u)); padding: 0; }
-.radio .twist { background: var(--spruce-lit); display: grid; place-items: center; min-height: max(44px, 50 * var(--u)); }
-.radio .twist:hover, .radio .plain:hover { background: #276b56; }
-.radio .twist svg { width: max(13px, 16 * var(--u)); height: max(13px, 16 * var(--u)); margin: auto; fill: var(--snow); }
-.tuned { background: var(--ink); display: flex; align-items: center; gap: calc(14 * var(--u)); padding: calc(8 * var(--u)) calc(14 * var(--u)) calc(5 * var(--u)); min-width: 0; }
-.tuned b { font: 800 calc(24 * var(--u)) / 1 var(--display); color: var(--yellow); min-width: 2.6em; flex: none; padding-top: .1em; }
-.tuned > div { min-width: 0; }
-.tuned strong { display: block; white-space: nowrap; font-size: max(15px, 18 * var(--u)); line-height: 1.15; }
-.tuned small { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: max(12px, 14 * var(--u)); line-height: 1.2; color: var(--frost); }
-.shelf { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: calc(4 * var(--u)) calc(3 * var(--u)); }
-.shelf .plain { background: var(--spruce-lit); padding: calc(9 * var(--u)) calc(16 * var(--u)) calc(6 * var(--u)); font-size: max(14px, 16 * var(--u)); line-height: 1.2; }
-.shelf .plain[aria-checked="true"] { background: var(--yellow); color: var(--ink); }
-.option .shelf p { flex: 1 1 calc(180 * var(--u)); padding-left: calc(8 * var(--u)); font-size: max(12px, 14 * var(--u)); }
+/* The radio is one more sign on the mountain. It hangs top right over the menus: an arrow either way, and the station, which opens them all. */
+.stereo { position: absolute; top: var(--t); right: var(--r); width: calc(372 * var(--u)); display: flex; flex-direction: column; gap: calc(4 * var(--u)); isolation: isolate; }
+.stereo > .post { z-index: -1; left: calc(50% - 8 * var(--u)); top: calc(-12 * var(--u)); bottom: calc(-30 * var(--u)); }
+.stereo .set { display: grid; grid-template-columns: max(44px, 42 * var(--u)) minmax(0, 1fr) max(44px, 42 * var(--u)); gap: calc(3 * var(--u)); padding: calc(5 * var(--u)); pointer-events: auto; }
+.twist { display: grid; place-items: center; background: var(--spruce-lit); min-width: 44px; min-height: 44px; }
+.twist:hover { background: #276b56; }
+.twist svg { width: max(13px, 16 * var(--u)); height: max(13px, 16 * var(--u)); margin: auto; fill: var(--snow); }
+.face { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: calc(9 * var(--u)); background: var(--ink); padding: calc(4 * var(--u)) calc(9 * var(--u)) calc(3 * var(--u)) calc(4 * var(--u)); min-width: 0; min-height: calc(60 * var(--u)); }
+.face:hover { background: #12352a; }
+.face > b { align-self: stretch; display: grid; place-items: center; min-width: calc(72 * var(--u)); background: var(--yellow); color: var(--ink); font: 800 calc(23 * var(--u)) / 1 var(--display); padding-top: .12em; margin-block: 0 calc(1 * var(--u)); }
+.face .what { display: grid; min-width: 0; line-height: 1.2; }
+.face .what > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.face .word { display: flex; align-items: center; gap: calc(7 * var(--u)); font-size: max(11.5px, 12.5 * var(--u)); color: var(--frost); }
+.face .word kbd { font-size: max(10px, 11 * var(--u)); height: 1.55em; }
+.face strong { font-size: max(15px, 18 * var(--u)); }
+.face small { font-size: max(11.5px, 13 * var(--u)); color: var(--frost); }
+.face .glyph svg { width: calc(30 * var(--u)); height: calc(30 * var(--u)); fill: var(--yellow); }
+.silent { display: flex; align-items: center; justify-content: space-between; gap: calc(10 * var(--u)); background: var(--red); color: #fff; padding: 0 0 0 calc(14 * var(--u)); font-size: max(13px, 15 * var(--u)); pointer-events: auto; }
+.silent button { min-height: 44px; padding: .12em calc(16 * var(--u)) 0; background: var(--snow); color: var(--ink); font-weight: 700; margin: calc(3 * var(--u)); }
+
+/* A button for it, where a row of boards has to do: on a phone, and under the results. */
+.tune { display: flex; align-items: center; justify-content: center; gap: .4em; }
+.tune svg { width: 1.3em; height: 1.3em; margin-block: -.3em; fill: currentColor; flex: none; }
+.tune b { color: var(--yellow); }
+.cs:is([data-form="wide"], [data-form="pane"]) .tune:not(.always) { display: none; }
+.cs:is([data-form="tall"], [data-form="short"]) .stereo:not([data-on="fitting"], [data-on="door"], [data-on="hall"]) { display: none; }
+.cs:is([data-form="tall"], [data-form="short"]) .stereo { width: auto; }
+.cs:is([data-form="tall"], [data-form="short"]) .stereo :is(.post, .twist, .what) { display: none; }
+.cs:is([data-form="tall"], [data-form="short"]) .stereo .set { display: flex; padding: 0; background: none; }
+.cs:is([data-form="tall"], [data-form="short"]) .face { grid-template-columns: auto auto; gap: 8px; min-height: 44px; padding: 4px 10px 4px 4px; }
+.cs:is([data-form="tall"], [data-form="short"]) .face > b { min-height: 36px; min-width: 56px; font-size: 17px; }
+.cs:is([data-form="tall"], [data-form="short"]) .face .glyph { order: 2; }
+.cs:is([data-form="tall"], [data-form="short"]) .face .glyph svg { width: 24px; height: 24px; }
+
+/* The whole dial: a ring of stations round the one that is on. */
+.sign:is([data-on="radio"], [data-on="songs"]) { left: 0; right: 0; top: 0; width: auto; }
+.sign:is([data-on="radio"], [data-on="songs"]) > .post { display: none; }
+.sheet.dialing, .sheet.shelved { pointer-events: auto; }
+.sheet.dialing > .mark { position: absolute; left: var(--l); top: var(--t); z-index: 1; }
+.dialing .stations { position: absolute; inset: 0; }
+.dialing .ring { position: absolute; inset: 0; }
+.plate { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: calc(8 * var(--u)); background: var(--spruce); padding: calc(5 * var(--u)) calc(10 * var(--u)) calc(4 * var(--u)); min-height: 44px; position: relative; }
+.plate:hover { background: var(--spruce-lit); }
+.plate > svg { width: calc(34 * var(--u)); height: calc(34 * var(--u)); min-width: 24px; min-height: 24px; fill: var(--snow); grid-row: 1 / 3; }
+.plate > b { font: 800 calc(14 * var(--u)) / 1.2 var(--display); color: var(--yellow); }
+.plate .what { display: grid; min-width: 0; }
+.plate strong { font-size: max(14px, 17 * var(--u)); line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.plate small { display: none; }
+.plate[aria-checked="true"] { background: var(--yellow); color: var(--ink); }
+.plate[aria-checked="true"] > svg { fill: var(--ink); }
+.plate[aria-checked="true"] > b { color: var(--ink); }
+.cs .plate[data-aim] { outline: calc(4 * var(--u)) solid var(--snow); outline-offset: calc(2 * var(--u)); z-index: 2; }
+.ring .plate { position: absolute; left: calc(50% + var(--x) * 420 * var(--u)); top: calc(47% + var(--y) * 240 * var(--u)); translate: -50% -50%; width: calc(182 * var(--u)); height: max(52px, 64 * var(--u)); }
+.ring .plate:active { transform: translateY(2px); }
+.dialing .hub { position: absolute; left: 50%; top: 47%; translate: -50% -50%; width: calc(404 * var(--u)); display: flex; flex-direction: column; gap: calc(7 * var(--u)); padding: calc(10 * var(--u)); background: var(--ink); }
+.hub .now { display: grid; justify-items: center; text-align: center; gap: calc(2 * var(--u)); padding: calc(6 * var(--u)) calc(6 * var(--u)) calc(3 * var(--u)); }
+.hub .now b { font: 800 calc(40 * var(--u)) / 1 var(--display); color: var(--yellow); }
+.hub .now strong { font-size: max(18px, 26 * var(--u)); line-height: 1.15; }
+.hub .now small { font-size: max(12px, 14.5 * var(--u)); line-height: 1.25; color: var(--frost); min-height: 2.5em; text-wrap: balance; }
+.apart-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: calc(3 * var(--u)); }
+.apart-row .plate { background: var(--spruce); }
+.apart-row .plate:hover { background: var(--spruce-lit); }
+.apart-row .plate[aria-checked="true"] { background: var(--yellow); }
+.apart-row .plate > b { display: none; }
+.apart-row .plate > svg { width: calc(26 * var(--u)); height: calc(26 * var(--u)); }
+.apart-row .plate strong { font-size: max(13px, 15.5 * var(--u)); }
+.songctl { display: grid; grid-template-columns: auto auto 1fr 1fr; gap: calc(3 * var(--u)); }
+.songctl .twist { min-width: max(44px, 46 * var(--u)); }
+.dialing .plain, .shelved .plain { min-height: 44px; padding: .15em calc(12 * var(--u)) 0; background: var(--spruce-lit); text-align: center; font-size: max(14px, 16 * var(--u)); line-height: 1.2; }
+.dialing .plain:hover, .shelved .plain:hover { background: #276b56; }
+.dialing .plain[aria-checked="true"] { background: var(--yellow); color: var(--ink); }
+.vol { display: grid; grid-template-columns: auto minmax(0, 1fr) 2.2em; align-items: center; gap: calc(12 * var(--u)); min-height: 44px; padding-inline: calc(8 * var(--u)); pointer-events: auto; font-size: max(13px, 16 * var(--u)); }
+.vol b { text-align: right; font-variant-numeric: tabular-nums; }
+.sheet.dialing > .go { position: absolute; left: 50%; bottom: var(--b); translate: -50% 0; margin: 0; min-width: calc(220 * var(--u)); min-height: 44px; }
+
+/* A page too small for a ring has them in a list. */
+.sheet.dialing[data-list] { gap: 6px; padding: var(--t) var(--r) var(--b) var(--l); }
+.dialing[data-list] > .mark { position: static; align-self: flex-start; }
+.dialing[data-list] .stations { position: static; flex: 1 1 0; min-height: 96px; overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: none; touch-action: pan-y; pointer-events: auto; }
+.dialing[data-list] .stations::-webkit-scrollbar { display: none; }
+.dialing[data-list] .ring { position: static; display: grid; grid-template-columns: minmax(0, 1fr); gap: 3px; padding: 6px; }
+.dialing[data-list] .ring .plate { position: relative; left: auto; top: auto; translate: none; width: auto; height: auto; min-height: 50px; grid-template-columns: auto 3.6em minmax(0, 1fr); }
+.dialing[data-list] .ring .plate > svg { grid-row: 1; width: 28px; height: 28px; }
+.dialing[data-list] .ring .plate > b { font-size: 16px; }
+.dialing[data-list] .ring .plate small { display: block; font-size: 12px; line-height: 1.2; opacity: .8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dialing[data-list] .hub { position: static; translate: none; width: auto; flex: none; gap: 3px; padding: 6px; }
+.dialing[data-list] .now { display: none; }
+.dialing[data-list] > .go { position: static; translate: none; align-self: flex-start; }
+.cs[data-form="pane"] .sheet.dialing { align-items: stretch; }
+.cs[data-form="tall"] .dialing[data-list] > .mark { margin-bottom: 0; }
+.cs[data-form="short"] .sheet.dialing[data-list] { display: grid; grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr) minmax(0, 1fr); gap: 6px 12px; align-items: start; }
+.cs[data-form="short"] .dialing[data-list] > * { width: auto; }
+.cs[data-form="short"] .dialing[data-list] > .mark { grid-area: 1 / 1; justify-self: start; }
+.cs[data-form="short"] .dialing[data-list] .stations { grid-area: 2 / 1 / 4 / 2; align-self: stretch; }
+.cs[data-form="short"] .dialing[data-list] .hub { grid-area: 1 / 2 / 3 / 3; max-height: 100%; overflow: hidden auto; scrollbar-width: none; pointer-events: auto; }
+.cs[data-form="short"] .dialing[data-list] > .go { grid-area: 3 / 2; justify-self: start; }
+
+/* The songs the player brought along. */
+.sheet.shelved { align-items: center; padding: var(--t) var(--r) var(--b) var(--l); }
+.cs[data-form="short"] .sheet.shelved > *, .sheet.shelved > * { width: min(100%, 540 * var(--u)); }
+.shelved > .mark { align-self: center; width: min(100%, 540 * var(--u)); }
+.songs-list { list-style: none; flex: 0 1 auto !important; min-height: 52px; overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: none; pointer-events: auto; touch-action: pan-y; padding: 6px; display: grid; align-content: start; gap: 3px; }
+.songs-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px; }
+.songs-list li.none { display: block; padding: 12px; color: var(--frost); }
+.songs-list button { min-height: 44px; padding: .15em 12px 0; background: var(--spruce-lit); font-size: max(14px, 16 * var(--u)); line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.songs-list button:hover { background: #276b56; }
+.songs-list button[aria-current] { background: var(--yellow); color: var(--ink); }
+.shelved .stays { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 6px 14px 6px 6px; pointer-events: auto; }
+.shelved .stays p { flex: 1 1 200px; font-size: max(12.5px, 14.5 * var(--u)); line-height: 1.25; color: var(--frost); }
+.shelved > .go { align-self: center; margin-right: 0; min-height: 44px; }
+.cs[data-form="short"] .sheet.shelved { gap: 4px; }
+
+/* On the ride, while the button is held: the same ring, small, and the ride goes on under it. */
+.quick { position: absolute; left: 50%; top: 50%; width: 0; height: 0; z-index: 3; }
+.quick .mini, .quick .hub { position: absolute; translate: -50% -50%; }
+.quick .mini { left: calc(var(--x) * 300 * var(--u)); top: calc(var(--y) * 200 * var(--u)); width: calc(154 * var(--u)); height: max(36px, 44 * var(--u)); display: grid; grid-template-columns: 1.1em auto minmax(0, 1fr); align-items: center; gap: calc(6 * var(--u)); padding: 0 calc(8 * var(--u)); background: var(--spruce); font-size: max(12px, 14.5 * var(--u)); }
+.quick .mini kbd { min-width: 0; width: 1.4em; padding-inline: 0; font-size: .8em; background: none; color: var(--frost); }
+.quick .mini svg { width: calc(24 * var(--u)); height: calc(24 * var(--u)); min-width: 18px; min-height: 18px; fill: var(--snow); }
+.quick .mini span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-top: .12em; }
+.quick .mini[data-on] { background: var(--ink); color: var(--yellow); }
+.quick .mini[data-on] svg { fill: var(--yellow); }
+.quick .mini[data-aim] { background: var(--yellow); color: var(--ink); }
+.quick .mini[data-aim] svg { fill: var(--ink); }
+.quick .mini[data-aim] kbd { color: var(--ink); }
+.quick .hub { left: 0; top: 0; width: calc(230 * var(--u)); display: grid; justify-items: center; text-align: center; gap: calc(3 * var(--u)); padding: calc(12 * var(--u)) calc(10 * var(--u)); background: var(--ink); }
+.quick .hub strong { font-size: max(16px, 20 * var(--u)); line-height: 1.15; }
+.quick .hub small { font-size: max(11.5px, 13 * var(--u)); color: var(--frost); }
 
 /* On the ride: what is on, for two seconds. */
 .note.station { top: calc(var(--t) + 78 * var(--u)); z-index: 2; }
-.station .board { display: flex; align-items: stretch; padding: 0; }
+.station .board { display: grid; grid-template-columns: auto minmax(0, 1fr); padding: 0; }
+.station .sides { grid-column: 1 / -1; display: flex; justify-content: space-between; gap: calc(20 * var(--u)); background: var(--ink); padding: calc(5 * var(--u)) calc(10 * var(--u)) calc(3 * var(--u)) !important; font-size: max(11.5px, 13.5 * var(--u)); color: var(--frost); white-space: nowrap; }
+.cs[data-touch] .station .sides, .note.station[data-beside] .sides { display: none; }
 .station b { background: var(--yellow); color: var(--ink); display: grid; place-items: center; padding: .1em calc(14 * var(--u)) 0; font-size: max(20px, 26 * var(--u)); }
 .station .board > div { padding: calc(9 * var(--u)) calc(18 * var(--u)) calc(6 * var(--u)) calc(14 * var(--u)); }
 .station .board > div .let { font-size: max(18px, 23 * var(--u)); }
@@ -1011,22 +1136,19 @@ kbd.thumb { padding-inline: .8em; border-radius: 9em; gap: .35em; }
 .cs[data-form="short"][data-touch] .note.station { right: calc(var(--r) + var(--aside) + 205 * var(--u)); } /* but not across the speed and the goals */
 .cs[data-form="short"][data-touch]:not([data-narrow]) .note.station { right: calc(var(--r) + var(--aside) + 242 * var(--u)); }
 .cs[data-form="tall"] .note.station[data-under] { top: calc(var(--t) + 156 * var(--u)); } /* clear of the sign of a new zone */
+.cs[data-form="tall"][data-touch] .note.station { right: var(--r); top: calc(max(92 * var(--u), 97px) + 92 * var(--u)); } /* and on a phone held upright below the speed */
 .cs .note.station[data-beside] { left: auto; right: var(--r); top: var(--t); }
 .cs[data-touch] .station .board { min-height: 44px; }
 .cs[data-form="short"][data-touch] .tasks { right: var(--aside); }
 .cs[data-touch]:is([data-form="wide"], [data-form="pane"]) .hud:has(.place > p) .motion { top: calc(130 * var(--u)); } /* and under the distance */
 .cs[data-touch]:is([data-form="wide"], [data-form="pane"]) .motion, .cs[data-form="wide"][data-touch] .tasks { right: var(--aside); } /* on a tablet the hand that waves would lie across the speed. Upright the goals have no room to give */
-.cs[data-form="tall"] .tuned { gap: calc(9 * var(--u)); padding-inline: calc(9 * var(--u)); }
-.cs[data-form="tall"] .tuned b { font-size: calc(21 * var(--u)); }
 .cs:is([data-form="wide"], [data-form="tall"]) .tuning > .option:not(.loud) { padding-block: calc(9 * var(--u)) calc(10 * var(--u)); }
 /* Ten more points of height would push the button off a laptop's screen. */
 .cs[data-form="wide"] .tuning > .loud { padding-block: calc(7 * var(--u)); row-gap: calc(3 * var(--u)); }
-.cs[data-form="wide"] .radio .twist { min-height: 38px; }
-.cs[data-form="wide"] .tuned { padding-block: calc(3 * var(--u)) calc(1 * var(--u)); }
-.cs[data-form="wide"] .shelf .plain { padding-block: calc(6 * var(--u)) calc(3 * var(--u)); }
+/* The way out is never off the page: where the settings scroll, it stays at the foot. */
+.sheet.tuning[data-over] > .go { position: sticky; bottom: 0; z-index: 2; }
 /* A low page has no height left for another line, but a whole half that nobody uses. */
 .cs[data-form="short"] .tuning > .loud { position: absolute; right: 0; bottom: var(--b); width: min(420 * var(--u), 100% - 460 * var(--u)); padding-block: calc(16 * var(--u)); row-gap: calc(16 * var(--u)); }
-@media (max-width: 760px) { .cs[data-form="short"] .tuned { flex-direction: column; align-items: flex-start; justify-content: center; gap: calc(3 * var(--u)); } }
 /* On a small phone the speed hangs a little lower, below the button. The sign of a new zone stays put and laps over its edge: lower, it would cover the trick. */
 .cs[data-form="tall"][data-touch] .motion { top: max(92 * var(--u), 97px); }
 .cs[data-form="tall"][data-touch] .gantry { z-index: 2; pointer-events: none; top: max(92 * var(--u), 97px); } /* and clear of the button too */
