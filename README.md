@@ -112,6 +112,7 @@ most; if you are the seventh, your button says so. You can silence anybody for y
 | How to do every move | H | |
 | Wave | G | L3 |
 | Voice chat: hold to talk, or turn an open microphone off and on | B | LT |
+| Next song | N | Hold R3 |
 | Next radio station | T | R3 |
 | Sound on or off | M | |
 
@@ -121,8 +122,11 @@ you, hold the sign with the distance to look back.
 You can stop anywhere and stay as long as you like: stand, sit facing the valley or kneel facing the hill, and brake again to roll over. Hold jump
 and let go to hop up and ride on, to the left or right if you steer that way, or just steer and slide off.
 
-The radio has five stations, from lazy beats to loud guitars. It can also play your own songs, straight from your device: nothing is uploaded, and you
-pick them again next time. Or turn it to **Just the mountain** and hear only the wind and the board.
+The radio has nine stations with three songs each: fast drums and bright bells, fiddles and boots, lazy beats, loud guitars, breakbeats, neon lights,
+sunny bass, disco, and basses that shake snow off the roof. **All Lifts Open** plays them all, shuffled, and every run begins with another song. Open **Radio**
+on the title or on the pause to see the whole dial and tap any song, or change it on the way: N is the next song, T the next station, and on a phone the radio
+button at the top right brings up both. It can also play your own songs, straight from your device: nothing is uploaded, and you pick them again next time. Or
+turn it to **Just the mountain** and hear only the wind and the board.
 
 There is nothing to learn by heart. In the air the screen shows what each key does at that moment, and a light between them tells you
 how the landing would go if you let go now. After a crash it says what went wrong. **Moves**, on the title and in the pause menu, acts out
@@ -164,7 +168,8 @@ npx wrangler deploy
 - `js/physics.js` rides an edge the way a board does: lean over and the sidecut turns you, go flat and you slide.
 - `js/snows.js` is a table of what flies off the board in each place, and `js/particles.js` throws it.
 - `js/wire.js` packs a rider into 76 bytes ten times a second and plays them back on everybody else's mountain; `worker/` is the room in between.
-- `js/audio.js` is the band and the mountain: drums, bass, pads, wind, edges and landings, all synthesised. The songs are in `js/song-*.js`.
+- `js/audio.js` is the band and the mountain: drums, bass, pads, wind, edges and landings, all synthesised. The songs are in
+  `js/song-*.js`, and `js/stations.js` is the dial.
 
 The parts that need no graphics have tests:
 

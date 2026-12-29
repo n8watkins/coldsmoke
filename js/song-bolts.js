@@ -24,10 +24,10 @@ export default ({ note, hz, chord, tune, kit, list, NEVER, NODRUMS, NEED, shot, 
     G5:4 E5:4 G5:4 A5:4       | F#5:6 E5:2 D5:8       `);
   // Low down, for steep places.
   const RATCHET = tune(`
-    E4:3 E4:1 G4:2 E4:2 A4:3 G4:1 E4:4   | E4:3 E4:1 G4:2 E4:2 D4:4 B3:4  |
-    G4:3 G4:1 B4:2 G4:2 D5:4 B4:4        | A4:3 A4:1 C5:2 A4:2 E5:4 D5:4  |
-    E4:3 E4:1 G4:2 E4:2 A4:3 G4:1 E4:4   | E4:3 E4:1 G4:2 B4:2 D5:4 E5:4  |
-    A#4:3 A#4:1 D5:2 A#4:2 F5:4 D5:4     | A4:3 A4:1 C5:2 E5:2 G5:4 A5:4  `);
+    E4:3 D4:1 E4:2 A4:2 G4:3 D4:1 E4:4   | E4:3 D4:1 E4:2 G4:2 B4:4 A4:4  |
+    G4:3 F#4:1 G4:2 B4:2 D5:4 B4:4       | A4:3 G4:1 A4:2 C5:2 E5:4 D5:4  |
+    E4:3 D4:1 E4:2 A4:2 G4:3 D4:1 E4:4   | E4:3 D4:1 E4:2 G4:2 B4:4 E5:4  |
+    A#4:3 A4:1 A#4:2 D5:2 F5:4 D5:4      | A4:3 G4:1 A4:2 E5:2 G5:4 A5:4  `);
   // A question shouted from one side of the gully, and the answer from the other.
   const HOLLER = tune(`
     E5:2 D5:2 B4:4 r:8 | D5:2 B4:2 G4:4 r:8 | F#5:2 E5:2 D5:4 r:8    | E5:2 D5:2 A4:4 r:4 B4:2 D5:2 |

@@ -14,7 +14,8 @@ const HOLD = {
   KeyZ: 'indy', KeyX: 'melon', KeyC: 'mute', KeyV: 'tail',
   KeyY: 'indy',                  // where a German keyboard has its Z, for as long as we do not know that it is one
 };
-const TAP = { Enter: 'confirm', NumpadEnter: 'confirm', Escape: 'pause', KeyP: 'pause', KeyR: 'reset', KeyQ: 'camera', KeyT: 'radio', KeyG: 'wave', KeyH: 'moves' };
+const TAP = { Enter: 'confirm', NumpadEnter: 'confirm', Escape: 'pause', KeyP: 'pause', KeyR: 'reset', KeyQ: 'camera', KeyG: 'wave', KeyH: 'moves' };
+const DIAL = { KeyT: 'station', KeyN: 'song' }; // the next one, whatever the game is busy with
 const MENU = {
   ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down',
   Enter: 'confirm', NumpadEnter: 'confirm', Space: 'confirm', Escape: 'back', KeyP: 'back', KeyH: 'moves', KeyQ: 'turnleft', KeyE: 'turnright',
@@ -29,7 +30,8 @@ const LAYOUTS = [
 
 // Standard gamepad mapping.
 const PAD = { jump: 0, mute: 1, indy: 2, tail: 3, melon: 5, talk: 6, boost: 7, up: 12, down: 13, left: 14, right: 15 };
-const PAD_TAP = [[0, 'confirm'], [9, 'pause'], [8, 'reset'], [4, 'camera'], [10, 'wave'], [11, 'radio']];
+const PAD_TAP = [[0, 'confirm'], [9, 'pause'], [8, 'reset'], [4, 'camera'], [10, 'wave']];
+const KNOB = 11, LONG = 420; // the right stick, pressed: a tap is the next station, so many ms of it the next song
 const PAD_MENU = [[0, 'confirm'], [9, 'start'], [1, 'back'], [12, 'up'], [13, 'down'], [14, 'left'], [15, 'right'], [4, 'turnleft'], [5, 'turnright']];
 
 // Keyboard steering: full lock in about a tenth of a second, let go in half that.
@@ -60,6 +62,7 @@ export class Input {
     this.padHeld = 0;            // button bits last seen
     this.padIgnore = 0;          // buttons still down from a menu: they count again once released
     this.padNav = { cmd: null, at: 0, wait: false };
+    this.knob = 0;               // since when the right stick is pressed, or -1 once that has been understood
     this.last = performance.now();
     this._menu = null;
     this._device = matchMedia('(hover: none) and (pointer: coarse)').matches ? 'touch' : 'keyboard';
@@ -68,7 +71,7 @@ export class Input {
     // A first guess, until the browser or the first key pressed knows better. Most browsers tell only the page that was opened, not one inside it.
     this.letters = LAYOUTS.find((l) => l.speak.test(navigator.language))?.keys || {};
     navigator.keyboard?.getLayoutMap?.().then((map) => { this.letters = {}; for (const [code, key] of [...map, ...map]) this._learn(code, key); this.onDevice?.(this._device); }, () => {});
-    this.onMute = null;          // called when the key for it goes down, whatever the game is busy with
+    this.onMute = this.onRadio = null; // called when the key for it goes down, whatever the game is busy with. onRadio gets 'station' or 'song'
     this.onTalk = null;          // called with true when the key for talking goes down and with false when it comes up, in menus as well; and with the time of the key, by the clock of the page
     this.talk = { key: false, pad: false }; // what holds it down at the moment
 
@@ -85,7 +88,7 @@ export class Input {
     target.addEventListener('pointerdown', () => { if (!document.hasFocus()) window.focus(); });
     const count = () => { this.pads = this._list().filter(Boolean).length; if (this._menu) this._watchPad(); };
     on('gamepadconnected', count);
-    on('gamepaddisconnected', () => { count(); this._talk('pad', false); if (this.device === 'gamepad') this.away(); });
+    on('gamepaddisconnected', () => { count(); this.knob = 0; this._talk('pad', false); if (this.device === 'gamepad') this.away(); });
     count();
   }
 
@@ -173,6 +176,7 @@ export class Input {
     this._learn(e.code, e.key, e.shiftKey);
     if (document.activeElement?.type === 'text' && !/^(Enter|NumpadEnter|Escape|ArrowUp|ArrowDown)$/.test(e.code)) return; // somebody is writing their name, and there may be an M in it
     if (e.code === 'KeyM') { e.preventDefault(); if (!e.repeat) this.onMute?.(); return; }
+    if (DIAL[e.code]) { e.preventDefault(); if (!e.repeat) this.onRadio?.(DIAL[e.code]); return; }
     if (e.code === 'KeyB') { if (!e.repeat) { this.device = 'keyboard'; this._talk('key', true, e.timeStamp); } return; }
     if (this._menu) return this._menuKey(e);
     this._shift(e);
@@ -201,7 +205,7 @@ export class Input {
 
   _menuKey(e) {
     const cmd = MENU[e.code];
-    if (!cmd) { if (e.code === 'KeyT' && !e.repeat) this.taps.add(TAP[e.code]); return; }
+    if (!cmd) return;
     e.preventDefault();
     this.device = 'keyboard';
     if (e.repeat && !(cmd in STEER)) return;
@@ -232,11 +236,18 @@ export class Input {
     return best;
   }
 
+  // The next station when the stick comes up again, or the next song if it stays down.
+  _dial(raw) {
+    const now = performance.now(), down = raw >> KNOB & 1;
+    if (!down) { if (this.knob > 0) this.onRadio?.(now - this.knob > LONG ? 'song' : 'station'); this.knob = 0; } // where pictures are slow, holding it can end between two looks
+    else if (!this.knob) this.knob = now; else if (this.knob > 0 && now - this.knob > LONG) { this.knob = -1; this.onRadio?.('song'); }
+  }
+
   _bits(pad) { let bits = 0; for (let i = 0; i < pad.buttons.length && i < 17; i++) if (pad.buttons[i].pressed || pad.buttons[i].value > 0.4) bits |= 1 << i; return bits; }
 
   _readPad(pad, out) {
     const raw = this._bits(pad), fresh = raw & ~this.padHeld;
-    this.padHeld = raw;
+    this.padHeld = raw; this._dial(raw);
     this.padIgnore &= raw;
     const bits = raw & ~this.padIgnore, on = (i) => (bits >> i) & 1;
     let x = pad.axes[0] || 0, y = -(pad.axes[1] || 0);
@@ -268,7 +279,7 @@ export class Input {
 
   _padMenu(pad) {
     const raw = this._bits(pad), fresh = raw & ~this.padHeld, nav = this.padNav, now = performance.now();
-    this.padHeld = raw; if (fresh >> PAD.talk & 1) this.device = 'gamepad'; this._pull(raw);
+    this.padHeld = raw; if (fresh >> PAD.talk & 1) this.device = 'gamepad'; this._dial(raw); this._pull(raw);
     let cmd = null;
     for (const [i, c] of PAD_MENU) if (fresh & (1 << i)) cmd = c;
     // The stick, and a held direction, repeat like a held key.

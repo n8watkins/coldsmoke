@@ -25,7 +25,7 @@ export class Shelf {
   // Some browsers have no file chooser to offer, and then there is no such station.
   static get works() { try { const i = document.createElement('input'); i.type = 'file'; return i.type === 'file' && !i.disabled && !!URL.createObjectURL; } catch { return false; } }
 
-  constructor() { this.songs = []; this.order = []; this.at = 0; this.shuffle = false; this.playing = false; this.loud = 0; this.count = this.last = 0; this.onChange = null; }
+  constructor() { this.songs = []; this.order = []; this.at = 0; this.shuffle = false; this.playing = false; this.loud = 0; this.count = this.last = 0; this.turns = 0; this.onChange = null; }
   get now() { return this.songs[this.order[this.at]] || null; }
   get title() { return this.now ? this.now.name.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').trim() : ''; }
 
@@ -66,23 +66,24 @@ export class Shelf {
   go() { const song = this.now; this.el.play().catch((e) => { if (e.name === 'NotAllowedError' && this.url && this.now === song) this.open(song); }); }
   // A page that may not play from an address made up on the spot can still read the file and unpack it, at the price of the memory.
   async open(song) {
-    this.halt();
+    this.halt(); const turn = this.turns; // the same file can be asked for twice before it is unpacked
     try {
       const b = await this.ctx.decodeAudioData(await song.arrayBuffer());
-      if (this.now !== song || !this.playing) return;
+      if (this.turns !== turn || !this.playing) return;
       const s = this.src = this.ctx.createBufferSource(); s.buffer = b; s.connect(this.gain); s.connect(this.ear);
       s.onended = () => { if (this.src === s) this.next(); }; s.start();
-    } catch { this.bad.add(song); if (this.now === song) this.next(); }
+    } catch { this.bad.add(song); if (this.turns === turn) this.next(); }
   }
   next(by = 1) {
     if (!this.playing || !this.songs.length) return;
     if (this.bad.size >= this.songs.length) { this.stop(); this.onChange?.('none'); return; }
-    this.at += by;
+    this.at += by; if (this.at < 0) this.at = this.order.length - 1;
     if (this.at >= this.order.length) { this.at = 0; if (this.shuffle) { this.playing = false; this.sort(); this.playing = true; } }
     if (this.bad.has(this.now)) return this.next(by);
     this.play();
   }
   halt() {
+    this.turns++;
     if (this.url) { const { url } = this; this.url = null; this.el.pause(); this.el.removeAttribute('src'); this.el.load(); URL.revokeObjectURL(url); }
     if (this.src) { const s = this.src; this.src = null; s.stop(); s.disconnect(); }
   }
