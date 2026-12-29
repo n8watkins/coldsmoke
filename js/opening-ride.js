@@ -95,9 +95,25 @@ function shot(s) {
   const n = SHOTS.length - 1, a = SHOTS[(i + n - 1) % n], b = SHOTS[i], c = SHOTS[i + 1], d = SHOTS[(i + 2) % n || n], t = (s - b[0]) / (c[0] - b[0]);
   return [1, 2, 3, 4].map((k) => { const m = (c[k] - a[k]) / 2 * 0.8, q = (d[k] - b[k]) / 2 * 0.8; return ((2 * t - 3) * t * t + 1) * b[k] + ((t - 2) * t + 1) * t * m + (3 - 2 * t) * t * t * c[k] + (t - 1) * t * t * q; });
 }
-// tall: how wide the page is for its height. On an upright one there is no room beside them, so it follows them more closely.
+const OPEN = 0.64, slim = (fov, tall) => Math.tan(fov / 2) * min(1.55, 0.9 / tall ** 0.55); // how far a lens may open for the friend; and half the height an upright page sees
+// tall: how wide the page is for its height. On an upright one there is no room beside them, so it follows them more closely. It also turns to where the friend is, and opens until both fit,
+// but not at the start, which has to look like the drawing.
 export function lens(s, tall = 2) {
-  let [round0, far, high, wide] = shot(s); if (tall < 1) round0 -= 0.75 * (round0 - 62) * smooth(175, 95, round0) * smooth(40, 66, round0); // and more from the front, where the friend is behind them and not beside the page
+  const l = stand(s, tall); if (tall >= 1) return l;
+  let side = 0, open = 0, n = 0; for (let o = -9; o <= 9; o += 3) { const w = 12 - abs(o), [a, b] = room(s + o, tall); side += w * a; open += w * b; n += w; } // nobody turns a camera as fast as they jump about
+  const k = smooth(5, 13, abs(round(s) - START)) / n, { eye, look } = l, f = sub(look, eye), t = side * k;
+  return { eye, look: [look[0] - f[2] * t, look[1], look[2] + f[0] * t], fov: 2 * Math.atan(Math.tan(l.fov / 2) * (1 + open * k)) };
+}
+// How far to the side that would be, for every metre ahead, and how much wider.
+function room(s, tall) {
+  const { eye, look, fov } = stand(s, tall), f = sub(look, eye), d = Math.hypot(f[0], f[2]), at = ({ x }, z) => { const a = x - eye[0], b = z - eye[2], far = (a * f[0] + b * f[2]) / d; return [(b * f[0] - a * f[2]) / d / max(far, 0.5), far]; };
+  const [u, near] = at(place(s), -s), [v, far] = at(mate(s), lag(s) - s); if (far < 1.2) return [0, 0];
+  const a = 0.75 / near, b = 0.75 / far, l = min(u - a, v - b), r = max(u + a, v + b), half = slim(fov, tall) * tall, wide = clamp((r - l) / 2, half, half / OPEN); return [clamp((l + r) / 2, u + a - wide, u - a + wide), wide / half - 1];
+}
+// But not where the friend goes by: from there one of them would hide the other.
+const FRONT = [[0, 1], [64, 1], [78, 0], [96, 0], [106, 1], [190, 1], [202, 0], [226, 0], [238, 1], [434, 1], [442, 0], [448, 0], [456, 1], [560, 1]];
+function stand(s, tall, front = between(FRONT, round(s), 1)) {
+  let [round0, far, high, wide] = shot(s); if (tall < 1) round0 -= 0.75 * front * (round0 - 62) * smooth(175, 95, round0) * smooth(40, 66, round0); // and more from the front, where the friend is behind them and not beside the page
   const k = [-6, -3, 0, 3, 6].map((o) => place(s + o)), mid = (f) => (k[0][f] + 2 * k[1][f] + 3 * k[2][f] + 2 * k[3][f] + k[4][f]) / 9; // it does not go along with every turn
   const x = lerp(mid('x'), k[2].x, 0.35), y = lerp(mid('y'), k[2].y, 0.45), a = round0 * PI / 180, eye = [x + sin(a) * far, 0, -s - cos(a) * far], es = -eye[2];
   const lip = JUMPS.reduce((k, j) => k + j.high * 1.05 * smooth(-17, -7, round(s) - j.at) * smooth(5, -1, round(s) - j.at), 0); // beside a kicker as high as its lip, or it would be all one sees
@@ -109,7 +125,7 @@ export function lens(s, tall = 2) {
 // Where the trees stand. Not where they ride or fly, not in the lens, and none between the two: there is always something going on that one would miss.
 export function plant(seed = 7) {
   const r = rng(seed), trees = [], path = []; for (let s = -20; s < SPAN + 22; s++) { const p = place(s), { eye } = lens(s); path.push([p.x, s, eye[0], -eye[2], beside(s), p.y, eye]); }
-  const slim = path.map(([, s]) => { const { eye } = lens(s, 0.5); return [eye[0], -eye[2], eye]; });
+  const slim = path.map(([, s]) => { const { eye } = stand(s, 0.5, 1); return [eye[0], -eye[2], eye]; });
   const near = (x, s, wide, brief) => {
     if (abs(x - drift(s)) > 16) return false; let hides = 0;
     for (let i = floor(s) + 6; i < floor(s) + 34; i++) {
@@ -157,7 +173,6 @@ export function hidden([ex, ey, ez], [x, y, z], trees) {
 }
 // One take, worked out for a page: `spots`, where they are at each picture; `lens`, for one wide picture of everything that is seen in the take; `size`, how many pages that is, across and up; and
 // `pan`, what of it the page shows at each picture, [left, top, how much larger], in pages. The slope is painted once and moved behind them, and they are never out of it. The lens closes in while they are far away.
-const OPEN = 0.64; // how far a lens may open for the friend
 export function plan({ from, to, eye: [o, es, h], fov }, tall, at, rate) {
   const spots = []; for (let s = from; s < to; s += PACE * tempo(s) / rate) spots.push(s);
   const ex = drift(es) + o, eye = [ex, ground(ex, es) + h, -es], us = spots.map((s) => { const { x, y } = place(s); return [x, y + 0.85, -s]; }), look = add(eye, add(norm(sub(us[0], eye)), norm(sub(us.at(-1), eye)))), see = lookAt(eye, look, [0, 1, 0]);

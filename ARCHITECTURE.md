@@ -457,6 +457,7 @@ Nearly all of the wait is the browser compiling shaders, and the rider's is by f
   Two ride there, the second in whichever finished outfit looks least like the player's, and the light goes from the blue hour to the morning with the number (`film.light()`).
   Boards and skis are measured against the slope as it is painted (`One.settle()`); `tests/opening-ride.test.mjs` goes down the whole of it.
   With a graphics card that is a film (`Show`). It starts at the moment of the drawing and takes its place in a fifth of a second. The thread asks the card with fences which pictures are done.
+  On an upright page its camera turns to the friend as well and opens the lens for both (`room()`), and stays out of line with them where they go by (`FRONT`).
   If none is for 0.6 s (`LATE`), the drawing is put back and the flip book made instead, and `coldsmoke.film` in the storage says that the next five visits get that from the start.
   Where the graphics card is only a program (`slow()`), nothing a thread paints reaches the screen while the game keeps the driver busy. There, and where a thread is not allowed, it is a
   flip book (`reel()`): first the rider alone over the one in the drawing, then a wide still of the slope for each take, moved behind the page like a camera that turns (`plan()`), and sheets of small pictures of the two that CSS transforms move about.

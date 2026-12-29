@@ -53,7 +53,7 @@ for (const gear of ['board', 'ski']) test(`${gear}: the friend is there, never i
       if (b.filter(([x, y]) => x > 0 && x < 1 && y > 0 && y < 1 && !(x < right && y < low)).length / b.length - over > 0.5) seen[k]++;
     });
   }
-  assert(seen[0] > 0.8 * n && seen[1] > 0.5 * n && seen[2] > 0.8 * n, `the friend is to be seen in ${seen.map((v) => Math.round(v / n * 100))} % of the pictures`);
+  assert(seen[0] > 0.8 * n && seen[1] > 0.8 * n && seen[2] > 0.8 * n, `the friend is to be seen in ${seen.map((v) => Math.round(v / n * 100))} % of the pictures`);
 });
 
 test('the film begins with a turn and is in the air within two seconds, and we meet the same slope as it is painted', () => {
