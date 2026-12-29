@@ -209,7 +209,7 @@ export class Input {
     e.preventDefault();
     this.device = 'keyboard';
     if (e.repeat && !(cmd in STEER)) return;
-    this._menu(cmd);
+    this._menu(cmd, e.timeStamp);
   }
 
   // When the latest key bound to an action went down, or 0.

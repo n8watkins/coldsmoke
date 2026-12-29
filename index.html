@@ -6,110 +6,156 @@
 <meta name="claude:search" content="Coldsmoke: a 3D snowboarding and skiing game in raw WebGL2 and WebAudio, with no engine, libraries or asset files. Ride a 3.4 km run from a summit above the clouds: couloir, tree glades, terrain park, a jump over a crevasse. Flips, spins, grabs, rail slides, near misses, combos and medals. Three conditions: first light, bluebird, northern lights. Every mountain is generated from a seed. Keyboard, gamepad and touch.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#16302a">
-<link rel="stylesheet" href="js/ui.css">
-<!-- modules: node tools/preload.mjs -->
-<link rel="modulepreload" href="js/bus.js">
-<link rel="modulepreload" href="js/hud.js">
-<link rel="modulepreload" href="js/input.js">
-<link rel="modulepreload" href="js/audio.js">
-<link rel="modulepreload" href="js/game.js">
-<link rel="modulepreload" href="js/math.js">
-<link rel="modulepreload" href="js/course.js">
-<link rel="modulepreload" href="js/levels.js">
-<link rel="modulepreload" href="js/chain.js">
-<link rel="modulepreload" href="js/goals.js">
-<link rel="modulepreload" href="js/moves.js">
-<link rel="modulepreload" href="js/gear.js">
-<link rel="modulepreload" href="js/runmap.js">
-<link rel="modulepreload" href="js/dial.js">
-<link rel="modulepreload" href="js/lobby.js">
-<link rel="modulepreload" href="js/today.js">
-<link rel="modulepreload" href="js/daily.js">
-<link rel="modulepreload" href="js/talk.js">
-<link rel="modulepreload" href="js/wardrobe.js">
-<link rel="modulepreload" href="js/swatches.js">
-<link rel="modulepreload" href="js/looks.js">
-<link rel="modulepreload" href="js/plates.js">
-<link rel="modulepreload" href="js/stations.js">
-<link rel="modulepreload" href="js/tuner.js">
-<link rel="modulepreload" href="js/avalanche.js">
-<link rel="modulepreload" href="js/gl.js">
-<link rel="modulepreload" href="js/region.js">
-<link rel="modulepreload" href="js/world.js">
-<link rel="modulepreload" href="js/view.js">
-<link rel="modulepreload" href="js/others.js">
-<link rel="modulepreload" href="js/company.js">
-<link rel="modulepreload" href="js/together.js">
-<link rel="modulepreload" href="js/atmosphere.js">
-<link rel="modulepreload" href="js/forest.js">
-<link rel="modulepreload" href="js/signs.js">
-<link rel="modulepreload" href="js/props.js">
-<link rel="modulepreload" href="js/pipework.js">
-<link rel="modulepreload" href="js/particles.js">
-<link rel="modulepreload" href="js/trails.js">
-<link rel="modulepreload" href="js/rider.js">
-<link rel="modulepreload" href="js/earn.js">
-<link rel="modulepreload" href="js/party.js">
-<link rel="modulepreload" href="js/mirror.js">
-<link rel="modulepreload" href="js/bears.js">
-<link rel="modulepreload" href="js/physics.js">
-<link rel="modulepreload" href="js/autopilot.js">
-<link rel="modulepreload" href="js/tricks.js">
-<link rel="modulepreload" href="js/keep.js">
-<link rel="modulepreload" href="js/endless.js">
-<link rel="modulepreload" href="js/daybook.js">
-<link rel="modulepreload" href="js/ghost.js">
-<link rel="modulepreload" href="js/wall.js">
-<link rel="modulepreload" href="js/crown.js">
-<link rel="modulepreload" href="js/judges.js">
-<link rel="modulepreload" href="js/lessons.js">
-<link rel="modulepreload" href="js/camera.js">
-<link rel="modulepreload" href="js/replay.js">
-<link rel="modulepreload" href="js/noise.js">
-<link rel="modulepreload" href="js/thicket.js">
-<link rel="modulepreload" href="js/slices.js">
-<link rel="modulepreload" href="js/superpipe.js">
-<link rel="modulepreload" href="js/finals.js">
-<link rel="modulepreload" href="js/receiver.js">
-<link rel="modulepreload" href="js/radio.js">
-<link rel="modulepreload" href="js/wire.js">
-<link rel="modulepreload" href="js/net.js">
-<link rel="modulepreload" href="js/days.js">
-<link rel="modulepreload" href="js/order.js">
-<link rel="modulepreload" href="js/textures.js">
-<link rel="modulepreload" href="js/terrain.js">
-<link rel="modulepreload" href="js/shadows.js">
-<link rel="modulepreload" href="js/post.js">
-<link rel="modulepreload" href="js/shading.js">
-<link rel="modulepreload" href="js/voice.js">
-<link rel="modulepreload" href="js/dress.js">
-<link rel="modulepreload" href="js/snows.js">
-<link rel="modulepreload" href="js/chunks.js">
-<link rel="modulepreload" href="js/sluff.js">
-<link rel="modulepreload" href="js/rest.js">
-<link rel="modulepreload" href="js/sdf.js">
-<link rel="modulepreload" href="js/pose.js">
-<link rel="modulepreload" href="js/skipose.js">
-<link rel="modulepreload" href="js/skis.js">
-<link rel="modulepreload" href="js/clothes.js">
-<link rel="modulepreload" href="js/bearpose.js">
-<link rel="modulepreload" href="js/bear.js">
-<link rel="modulepreload" href="js/wallride.js">
-<link rel="modulepreload" href="js/pipebot.js">
-<link rel="modulepreload" href="js/standings.js">
-<link rel="modulepreload" href="js/pipecam.js">
-<link rel="modulepreload" href="js/backcam.js">
-<link rel="modulepreload" href="js/days-table.js">
-<link rel="modulepreload" href="js/speech.js">
-<link rel="modulepreload" href="js/skiparty.js">
-<!-- /modules -->
 <style>
   html, body { height: 100%; margin: 0; background: #16302a; overflow: hidden; overscroll-behavior: none; }
   #view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
-  #ui { position: fixed; inset: 0; }
+  #ui { position: fixed; inset: 0; z-index: 2; }
+  /* Until the first real picture is there, and where none can be: that very moment, drawn. --z: how many pixels are a thousand units of the drawing, --x and --y: where its middle belongs. The script under it knows better. */
+  #film { position: fixed; inset: 0; z-index: 1; overflow: hidden; pointer-events: none; background: #a59ac0; --z: 124vh; --x: 65%; --y: 55%; --a: #f24b33; --b: #f6e7ca; --c: #07606c; --d: #1c2a4a; --e: #111a30; --f: #f1e7d3; --g: #ee4f3a; --h: #085864; --i: #e8cf9d; --j: #85532d; --k: #d8ccb6; --l: #272d39; --m: #b95bad; --n: #f0573e; --o: #0a2f3a; --p: #f8ead0; }
+  #film[hidden] { display: none; }
+  .dawn, .us, #film > canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .dawn svg { position: absolute; left: calc(var(--x) - 1.4 * var(--z)); top: calc(var(--y) - .76 * var(--z)); width: calc(2.2 * var(--z)); height: calc(1.32 * var(--z)); overflow: visible; }
+  .us { transform-origin: var(--x) var(--y); animation: us 2.7s ease-in-out -1.35s infinite alternate; will-change: transform; }
+  .us path { fill: currentColor; stroke: currentColor; } .us path[fill] { fill: revert-layer; stroke: none; }
+  @keyframes us { from { transform: translate(-.7%, 1%) rotate(-2.4deg); } to { transform: translate(.7%, -1%) rotate(2.4deg); } }
+  #film:not([data-gear=ski]) .ski, #film[data-gear=ski] .board { display: none; }
+  .w3 { fill: #8a82a6; } .w2 { fill: #514e6c; } .w1 { fill: #2b2c3a; } .snow { fill: #b7b4dc; opacity: .7; } .w1 .snow { opacity: .3; }
+  .us text { font: 800 20px Anybody, "Arial Narrow", Arial, sans-serif; fill: var(--p); } .us .r { fill: var(--n); }
+  .blow { position: absolute; inset: -420px; --d: #fff 0 1.4px, #fff0 2.6px; background: radial-gradient(circle at 12% 23%, var(--d)), radial-gradient(circle at 71% 9%, var(--d)), radial-gradient(circle at 38% 61%, var(--d)), radial-gradient(circle at 90% 47%, var(--d)), radial-gradient(circle at 55% 88%, var(--d)), radial-gradient(circle at 24% 95%, var(--d)), radial-gradient(circle at 5% 70%, var(--d)); background-size: 420px 420px; animation: blow 2.6s linear infinite; }
+  @keyframes blow { to { transform: translate(-420px, 420px); } }
+  @media (max-aspect-ratio: 1/1) { .warm { transform: translateX(420px); } } /* that lens looks closer to the sun */
+  @media (prefers-reduced-motion: reduce) { .us { animation: none; } .blow { display: none; } }
 </style>
 </head>
 <body>
+<!-- Somebody riding, before anything else is asked for. The style sheet comes after it, or the page would stay empty until that is here. -->
+<div id="film" aria-hidden="true">
+<!-- dawn: node tools/dawn.mjs -->
+<div class="dawn"><svg viewBox="-1400 -760 2200 1320"><defs><g id="t"><path d="M0-100l4 14-2-4 3 14-3-4 5 13-4-4 5 13-4-4 7 13-6-4 6 13-6-4 9 13-8-4 8 13-8-4 11 12-9-4 9 13-10-4-5 1 0 9-4 0 0-9-5-1-10 4 9-13-8 4 10-12-9 4 9-13-7 4 8-13-7 4 7-13-5 4 6-13-5 4 6-13-4 4 5-13-3 4 3-14-1 4z"/><path class="snow" d="M-4 -87l2-5 1 2zM1 -91l1 0 1 4zM-2 -79l2-4 4 5zM-7 -68l4-5 2 2zM1 -72l3 0 3 4zM-3 -61l3-4 6 5zM-11 -50l7-5 3 2zM2 -54l4 0 4 4zM-4 -43l4-4 9 5zM-14 -32l9-5 4 2zM3 -36l6 0 5 4zM-6 -25l6-4 11 5zM-17 -15l10-5 5 2zM3 -19l7 0 6 4zM-7 -8l7-4 13 5z"/></g><linearGradient id="h" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="-15" y2="82"><stop stop-color="#8f9fd0"/><stop offset=".45" stop-color="#a79fc8"/><stop offset="1" stop-color="#d0bccf"/></linearGradient><linearGradient id="r" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="-15" y2="75"><stop stop-color="#585f95"/><stop offset=".45" stop-color="#7a739f"/><stop offset="1" stop-color="#cbb6cb"/></linearGradient><linearGradient id="s" gradientUnits="userSpaceOnUse" x1="-1400" x2="800"><stop stop-color="#c6b8d8"/><stop offset=".34" stop-color="#d9c8dd"/><stop offset=".56" stop-color="#b5b4d9"/><stop offset=".75" stop-color="#a6b3db"/></linearGradient></defs><linearGradient id="a" gradientUnits="userSpaceOnUse" x2="0" y1="-560" y2="300"><stop stop-color="#4d5da1"/><stop offset="0.37" stop-color="#7b81b7"/><stop offset="0.55" stop-color="#a3a1c3"/><stop offset="1" stop-color="#cab8d0"/></linearGradient><linearGradient id="b" gradientUnits="userSpaceOnUse" x1="-1300" x2="340"><stop stop-color="#d3b4ac"/><stop offset="0.37" stop-color="#d5b8b3" stop-opacity="0.97"/><stop offset="0.57" stop-color="#d5b7b4" stop-opacity="0.72"/><stop offset="0.75" stop-color="#d0b2b8" stop-opacity="0.32"/><stop offset="1" stop-color="#c4b0c4" stop-opacity="0"/></linearGradient><path fill="url(#a)" d="M-2300 -1660h4000v3120H-2300z"/><path class="warm" fill="url(#b)" d="M-2300 -1660h4000v3120H-2300z"/><g transform="scale(4)"><path fill="url(#h)" d="M-232-40l4 4 2 8 8 14 1 5 5 5 4 2 7 0 9-2 18-1 4 4 3 9 13-14 4 3 4-1 6-5 4-6 6-6 5-1 3 2 4-7 5 6 3-4 4 3 2 4 6 5 9-2 4 3 3-5 4-5 7 5 3-2 5 0 12 15 4-1 5-6 9-4 6-9 1 0 2-1 2 1 3-5 3 1 2-8 1-1 4 5 3-1 3 4 8 4 4 0 3-2 2 4 5 4 7-3 6-7 1-3 2 1 5 10 4-2 10-2 7 5 6-7 8 17 4 4 5-1 2-3 7 9 4-4 3 0 6-9 13 9 2-1 2-4 4 2 5 0 7-5 4 2 4-2 7 13 7 11 13 3 5-3 5 4 5 1 11 10 0 81-6 1-6-1-7 1-5-2-10 0-8-1-23-17-11-12-13-15-10-9-18 1-8-4-7 7-10 3-7-1-4 0-4-1-10 0-2 1-17-2-12 1-8-3-4 1-6 0-6-3-6 0-2 2-4-1-10-11-5 0-9 3-3-2-4 0-1-2-3 0-7 3-4 0-5-2-9 2-10 0-21 22-6 5-9 5-11 4-16 9-5 0-10-3-8-1-19-6-7-1-18 1-7-1-9 0-4-1-4-3-14 3-3 0-2-2-6 1-5-1-10 4-35 2-17 8 0-93 14-2 14-12 9-2 11 5 11-1 8-4 3 0 7-5 7 0 3-1 4 0 7-5 9-3z"/><path fill="url(#r)" d="M-235-33l4 1 0 6-9 14-8 6-4 7-1-3-21 10-3-1 10-16 8-3 3 1zM-14-30l0 8 3-3 4 0 4 9 0 10-9 5-4-1-3 2 1-6-2 0-2 3 2-9-3-2-3 6 1 4-3 12-6 6 4-6-1-16-2 0-4 12-5 3-1-3-2-1 2-12 10-6 6-9 5 0 3-5 3 1zM-115-22l8 4-2 7 6 9-1 9 2 1-4 10-5 5-2 5-2-2 1-5-2-1-6 3-2-1 1-10-4-4 3-13 7-7-2-4 4 0zM-228-22l5 5 4 9 2 15-2 3-2 0-1-2-10-26 1-3zM31-22l4 4 3 9 4 1 6 5 4 0 3 6 0 10-5 5-2 15-2 2-8-17-2-13-2 1 1 9-2 4-3 4-1-2-3-38zM-267-21l2 1-3 7-17 9-3-1 1-3 11-5zM-79-21l4 5 4 1 2 11 3-1-1-6 4-2 1-4 11 12 2 0-1 12-2 1-10 10-3-2-8 1-1-14-10-2 2-7 0-5-2-1zM-131-20l-1 12 2 5-8 5 0-6 2-6-7 5zM59-16l10 10 0 4-11-3-4-4 4-4zM3-13l7 5 3 4-2 3-6-8-2 3zM107-8l4 7 3-1 2 5-3 3-2 9-7-4zM150-8l14 24-4 5-8-8-2 0-2 4-5-1-5 3-4-4-5-11 1-2 3 1 7 5 4-6 0-6zM-61-1l0 7 5 1 0-4zM-147 1l3 5-1 5-9 6-6-2-5-9 2-3 2 3 3-2 3 2zM-94 3l2 4-1 8-9 7 1-8zM3 4l19 32 2 11-8-3-6-13-6 6-18-17 1 0 2 3 2-1 3-7 5-1 1-8 2 1zM72 8l3 2 2-2-2 9-6-5zM117 10l5 1 3 3-3 4-5 1-2-2 0-4zM92 11l24 39 0 4 5 13-5-2 3 6-15-16zM-196 31l6 2 0 6-2 2-20 7-4-1 6-7zM-128 53l1 2-4 4-3 8-4 2 1-5zM128 62l8 7 11 23-2-2-2 0-12-13-2-5 2-1z"/><path fill="#c3b4da" opacity=".6" d="M106-14l-1 23-6 1-6-11 7-4zM139-13l7 3-6 4-7 0-5 4-8-3 3-5 9 2zM-14 1l-1 9-6 4 27 24 13 9 14 2 8 8-39 0-24-5-10 2-12-12-13 3-9-4-10 3-34-1 19-4 9 3 12-3 24-15 16-14 9 2zM113 6l3 0-2 11-3-3zM185 23l3 1-5 5 1 5-4 1 2 5 9 2 5-7 4 1 0 71-37-1 21-8 3-11-3-33-21-2 14-11-1-8-15-4 16-1z"/></g><g class="w2"><use href="#t" transform="matrix(2.19 0 -.59 2.19 -1234 4)"/><use href="#t" transform="matrix(3.3 0 -.35 3.3 -518 286)"/><use href="#t" transform="matrix(2.71 0 -.27 2.71 -490 282)"/><use href="#t" transform="matrix(2.54 0 -.59 2.54 -1072 61)"/><use href="#t" transform="matrix(2.86 0 -.41 2.86 -687 219)"/><use href="#t" transform="matrix(2.49 0 -.54 2.49 -1011 84)"/><use href="#t" transform="matrix(2.08 0 -.61 2.08 -1322 -69)"/><use href="#t" transform="matrix(2.36 0 -.01 2.36 -13 367)"/><use href="#t" transform="matrix(2.34 0 .25 2.34 548 555)"/><use href="#t" transform="matrix(2.03 0 -.27 2.03 -635 182)"/><use href="#t" transform="matrix(2.52 0 -.53 2.52 -969 53)"/><use href="#t" transform="matrix(2.41 0 -.42 2.41 -807 120)"/></g><g class="w1"><use href="#t" transform="matrix(3.03 0 -.71 3.03 -1071 2)"/><use href="#t" transform="matrix(2.26 0 -.64 2.26 -1267 -71)"/><use href="#t" transform="matrix(2.41 0 -.33 2.41 -632 77)"/><use href="#t" transform="matrix(2.25 0 -.09 2.25 -180 201)"/><use href="#t" transform="matrix(2.41 0 .15 2.41 296 370)"/><use href="#t" transform="matrix(2.18 0 .32 2.18 751 529)"/><use href="#t" transform="matrix(3.95 0 .22 3.95 269 346)"/><use href="#t" transform="matrix(2 0 -.26 2 -594 17)"/></g><path fill="url(#s)" d="M-1399-260l562 178 152 40 304 106 218 92 180 64 80 38 182 64 130 56 58 14 82 30 178 80 70 26 3 3 0 28-2199 1z"/><path fill="#8fa6dc" opacity=".12" d="M-1399-260l562 178 152 40 304 106 218 92 180 64 80 38 182 64 130 56 58 14 82 30 178 80 70 26 3 31-1599 1-598-138z"/><g class="w1"><use href="#t" transform="matrix(3.53 0 .48 3.53 689 492)"/><use href="#t" transform="matrix(4.6 0 .49 4.6 529 443)"/></g></svg><div class="us"><svg viewBox="-1400 -760 2200 1320"><g class="board" stroke-width="1.5" stroke-linejoin="round"><path style="color:var(--a)" d="M-41-64l21 7 20 13-13-2-11 3-9 13 1 15-5-2-8 1-29 17-9 7-4 25-6-1-9-16-1-28 4-17 29-7 4 2-9 4 1 5 6-2-4 6 10-2 17-20zM-228-53l28 21 6-11 7 4 0 8-11 38-6 6-1-16-20 30-5 2-16-7-17-14zM-170-30l19 11-15 88-9 15-2 11-21-10-8-9-2-8 5-12 0-26 20-25zM-120-24l3 1-3 16 2 23 19 25 9 1 4 44-4 7-11 4-60 3-3-12 8-18 15-86z"/><path style="color:var(--b)" d="M-162-107l26 7-1 14 4-2 5-11 26 0 0 10-15 58-20 0 4-36-4-8 1-10-8 17-5 35-20-6-3-58 6-1zM-184-105l-6 12 2 46-7-2-2 13-29-26 10-22 18-16zM-86-96l23 14 18 17-1 11-10 17-16 12-3-2 0-4 9-3-11-7-20 4 12-47z"/><path style="color:var(--c)" d="M-152-147l17 2 1 15 6 7 12 4 11-3 6 6-4 15-25 2-5 11-4 2 2-13-15-5 5-6 0-11 4-2 5-11-22 0-9 5-1-3 0-9 3-3zM-138-85l3 1-2 9 4 8-5 36-11-3 5-34zM-45-66l5 2 0 7-7 19-15 15-10 3 1-5 15-12 7-10zM-226-60l25 20 3 7-25-15-4-4zM-195-49l8 3-1 7-7-5zM-13-46l13 3 8 7 3 10-13-8-11 2-6 9 1 9 5 6-3 7-12-7-6-17 10-18zM-78-41l5 6-26 6 2-8zM-167-31l16 5 31 2-21 8-15 86-8 18 2 12-14-5 0-6 10-20 15-88-18-10zM-263 9l17 13 20 7-10 16-12 8-7 1-20-15 0-12zM-85 41l11 24-1 16-7 9-11 6 8-12-6-39z"/><path style="color:var(--d)" d="M-75 82l10 16 14 52 28 19 13 14 0 15-15 19-16 1-10-3-15-19-15-5-10-12-14-30-13-10 3 8-3 12-6 6-20 8-13-3-15-10-19-1-12-7-7-12-1-10 7-23 3-24 18 10 27 8 17-4 6 3 32-3 6-3 6 2z"/><path style="color:var(--e)" d="M-6-34l15 5 2 12-8-10-12-1-7 8 1 11-4-7 0-9zM-275 39l22 15-10 1-2 4-5-2-10-13z"/><path style="color:var(--f)" d="M-135-177l9 0 7 5 3 18-13 3-5 6-18-2-13 3 10-23zM-119-177l15 7-7 2zM-98-165l7 18-4-2zM-109-162l9 2 0 9-9-2zM-147-135l11 1-7 13-10-5-14 4 1-10z"/><path style="color:var(--g)" d="M-131-178l12 1 6 5 4 19-7-1-3-18zM-98-162l3 13-4-2z"/><path style="color:var(--h)" d="M-180-109l15 8-7 4 0 6 3 52 25 8 28-1 14-61 14-6 3 2 0 13-18 72 1 28 9 16 5 2 4-3 2 6-4 5-13-1-18-23-3-14 2-28-33-2-15-5-5 2-4 16-15 29-13 14-3-1-1-7 9-15 10-30-1-75z"/><path style="color:var(--i)" d="M-6-28l9 1 8 11 3 15-5 13-5-1-11-14-4-23zM-299 44l21 0 6 10-43-3z"/><path style="color:var(--j)" d="M-12-25l7 26 10 11 7-3-1 9-4 3-13-2-7-8-3-31zM-316 51l44 3 6 5 3-4 4 2 8-3-9 11-12 3-48-4-2-6z"/><path style="color:var(--k)" d="M-115 148l0 12-7 6zM-168 167l22 13-11 6-3-12-10-5zM-131 168l3 3-11 6-4-3zM-52 220l24 9-7 9-1-8-5-5-9-2-7 5z"/><path style="color:var(--l)" d="M-119 139l5 4 0 9zM-168 168l8 6 2 12-11 0-6-6zM-50 223l12 4 2 13-9 1-12-5 0-8z"/><path style="color:var(--m)" d="M-120-150l19 2 11 6 2 10-5 13-4-1-6-7-12 3-16-8 0-14z"/><path style="color:#14161c" d="M-109-170l9 2 2 6-11 0-3-6zM-121-154l19 2 13 7 2 14-5 15-9 0-4-6-16 2-12-9 0-18zM-120-150l-11 4 0 14 16 8 12-3 6 7 4 1 5-13-2-10-11-6zM-159-126l14 5 0 11-4 6-13-4-3-13zM-115 142l6 3 0 15-7 8 0 7-4 4-32 14-16-3-6-5-1-4 6 5 10 1 13-7-22-13 1-3 23 9 3 4 13-6 0-4 6-1 7-6zM-30 152l7 1 9 7 4 23-6-8-22-17zM-15 207l-5 25-4 0-7 12-15 1-13-6 0-6 7 7 13 1 11-12-20-8-8 3 2-10 25 4z"/><path style="color:#dfe6ee" d="M-228 127l16 1 2 12 8 13 11 6 19 1 5 3-8 16 1 6 6 5 18 3 26-12 8-7 50 22 13 17-7 23 7 8 22 0 7-12 4 0 4-14 87 34 8 6 1 6-10 10-22 8-22 1-20-5-109-57-120-51-13-12-6-13 2-11z"/><path style="color:#7d8794" d="M-241 150l18 20 120 51 112 58 33 4 34-12-13 8-21 6-35-4-116-60-114-49-12-10z"/><path fill="#14204a" opacity=".3" d="M-130-158l26 5-19 0-13 8zM-136-138l2 18 26 3 2 14 6-6-5 11-21 3-9 11-1 6 11 0 24-16-3 12-19 18-39-8-9-25 10-5 16 23 9-19-25-7 10-2 1-17zM-199-63l11 3 0 34-9-2-7 24-35 49-15 6-9 14-20-2 9-10 9 3-5-11 18-2 13-13-2-15-7 4-9-7 21 2 0-9 11-4 0-10 12-13 3-31zM-92-45l9 10 5-7 16 6 21-4-1 7 9 1 1 16-13 0-57 33 5-14-6 2 1-8 4 3 14-15-18 2zM-23-23l9 17-11-5zM-118 18l5 8-10 8 16-2 5 6-2 11 9-8-1 29-27 9-5-19-15 0-3-11 40-2-21-1 1-11-6 0 2-12 9 1zM-105 77l16 5-7 12 17-5-9 18 8 12-13 21-41-17 7 9-35-3-10 18 20 1-1 5-33 3-3-13-7-1 8-3-4-7 12-17-17-29 32 14 33-1 18-6zM-159 105l-20 3 4 4 22-4 50 18zM-68 147l2 37-7 6 4-14-23-16zM-141 148l1 7 12 1-4 16-18-8 5-8-9 1zM-29 154l14 7-3 13-19-15zM-161 167l12 11-4 7-12 4-9-10zM-51 221l14 9-5 13-13-7z"/><path fill="#0b1230" opacity=".4" d="M-141-126l-4 14 35 13-18 0-9 13 2-13-15-5 3-19zM-187 90l29 11 54-3-21 14-4-7-40-2zM-156 118l12 9-23 3-6 12-1-9z"/><path fill="#ffdcd6" opacity=".22" d="M72 253l6 13-15 8z"/></g><g class="ski" stroke-width="1.5" stroke-linejoin="round"><path style="color:var(--a)" d="M-147-36l13 11 5 11 10 0 14-9 18-1 14 9 5 20 15-10 3-9 1 7 8 3 5 8-11 20-8-3-6 19-11 18-25-7-4 9 1 12-11 8 1-13 8-19-13 23 0 9-9 0-38 19-5-4-5-14 6-9 5-18 30 1 22-12-8-8-7 8-12 4-22-2 11-28-23 24-14-8zM-93-31l-25 4-4 3-11-2 11 1zM-191 37l14 11-22 25 0 27-12-16 0-18 4-12z"/><path style="color:var(--b)" d="M-106-83l7 1 4 3-16 9 25-3 16 6 12 11-1 27-10 17-8-12-16-7-29 6-11-1 1-7-10-10 9-13-8 5-26-4 3-6 12-9zM-75-76l16 13-19-11zM-55-56l15 8 4 6-17 17-16 24 0-5 9-12 9-23z"/><path style="color:var(--c)" d="M-74-112l21 3-2 13 3 6 9 7 16 3 0 7-7 15-9 9-12-7-16-19 3-12 6-2 4-11-22 0-10 5 1-11zM-142-42l10 9-1 8 11 1 4-3 26-4 9 3 11 9 2 10-7-9-10-6-18 1-14 9-10 0-5-11-13-11zM-51-12l-2 7-14 8zM-36 2l18 11 4 8-11 16-7 26-17 6-23-11 17-37 9 2zM-147 17l-11 27-11-2zM-177 48l16 6-5 18-6 9 5 14 5 4-19 4-14-2-6-11 2-17zM-102 48l-8 19 1 9-5 4-1-9z"/><path style="color:var(--d)" d="M-100 67l13 11 6 13-92 24-15-13 24-2 40-20 17-1 5-4zM-78 96l19 30 4 15-1 10-15 22-1 23-21 16-29-1-10-6-4-13 5-16 13-22-16-8-33-28z"/><path style="color:var(--e)" d="M-14 19l8 4-1 7-8 11-3 12-10 1 3-17zM-29 55l6 4-11 8-2-2z"/><path style="color:var(--f)" d="M-53-135l10 0 8 5 0 17-12 0-5 5-12-4-21 2 15-20zM-27-119l8 4-1 8-7-4zM-80-100l24 2-9 12-12-7-13 6 1-10z"/><path style="color:var(--g)" d="M-40-134l10 5 2 18-6-3 0-13zM-17-116l1 11-3-2z"/><path style="color:var(--h)" d="M-96-78l11 1 17 8 12 10 5 10-9 31-9 12-1-6 11-17 2-26-11-11-15-6-28 2zM-136-56l4 1-21 28-15 33-10 17-8 2 0 3 4 8 19 9 27 2 12-4 7-8 8 8-11 8-16 5-33-3-21-13-4-15-9 2-14-11-2-6 3-13 23-28 6-5 5 0 16-18 25 3zM-43-33l-7 20-18 18-1-6 7-10z"/><path style="color:var(--i)" d="M-6 27l8 11 2 11-9 10 2 11-7-6 7 14-2 5-10 8 1-26 4-8-6-10z"/><path style="color:var(--j)" d="M-17 51l7 6-4 8-1 26-20 2-6-4 1-6 10-6-3-11 4-4 15-2-7-5z"/><path style="color:var(--k)" d="M-81 201l13 5 5 9-4-1-9 13-17-2 3-14zM-115 210l5 3 14 0-2 8-20-9z"/><path style="color:var(--m)" d="M-44-111l14 2 16 10 0 14-5 9-8-10-11 0-12-9 0-11z"/><path style="color:#14161c" d="M-26-126l9 5-1 6-10-6zM-41-114l12 2 16 10-1 15 0-12-16-10-14-2-7 9 4 11 11 6 9-1 7 10 6-9-5 12-8-1-2-8-12 0-12-10 1-16zM-77-93l9 5-3 14-18-6 0-8zM4 37l6 6-4 4-4-6zM-27 54l13 6-5 3-10-8zM-10 64l6 7 3-4 4 2 0 10-6 0zM-54 67l5 3-36 14-1-2zM-31 76l-9 7-1 6-6-1-153 38 6 6 26-12 5 1-31 14 2 5-4 6-7-6-10 2 9-6 0-9-102 26-5 3 0 10-5-9-24 2 22-9 1-10 3 7 7 2 259-66zM-150 178l18 2-3 19 10 11 26 12 4-9 5-2-3 14 17 2 9-13 4 1 0-3 25 16 3 5-5 0 0 7-10 9-68-35-14 1-27-11-3-2 3-3 31 13-27-14-1-3 6-8-3-4z"/><path style="color:#dfe6ee" d="M-258 130l11 3-17 5 0-7zM-238 136l17 5 71 36-3 6 3 4-6 8 1 3 27 14-31-13-6 1-77-36-20-22zM-126 214l13 3 63 32 10-9 0-7 5 0-1-4 72 30 47 15 13 14 1 6-8 7-22 4-28-5-169-84z"/><path style="color:#7d8794" d="M40 300l13 4 26-1-21 2z"/><path fill="#14204a" opacity=".3" d="M-61-101l6 1-3 16 27 11-11 23 5 7-17 16-1-30-23-18zM-97-73l5 2-44 19-45 74-6 0-3-9-16 12-6-5 18-9 2-10 13-9-1-9 8-2 14-22 1-12-10-2 4-6 21 2zM-151-18l20 8-3 7 17 18 2 19-21 13-29-3-6-10-8 2 17-17zM-52 3l0 5 7-3 0 10 16 4 7 11-3 6-47-23zM-14 22l-3 13 10-9 4 6-4 24-17-19zM-89 41l32 13-17-1zM-117 49l-4 24-7 4 23-1-8 15-21-7-12 7 6 4-36 14-20-9 0-4 22 0 14-29 10-3 0-9zM-102 86l8 9-17-2zM-117 196l20 6-9 7zM-81 202l8 2-5 12 2 8 6-4-3 9-20-7z"/><path fill="#0b1230" opacity=".4" d="M-65-77l28 21-4 11-27-27zM-106-69l-30 17-35 65-16 10-2-9 36-50-1-16-12-3zM-146 7l22 9-24 4z"/></g></svg></div><i class="blow"></i></div>
+<!-- /dawn -->
+</div>
+<script>
+// Puts the drawing where the real picture will have it, in the player's own colours, and sends for the thread that paints the real one before the page asks for anything else. More in opening.js.
+window.dawn = (function (film, mine, seen, dawn) {
+  try { mine = JSON.parse(localStorage['coldsmoke.settings']); seen = JSON.parse(localStorage['coldsmoke.dawn']); } catch (e) { /* nothing kept */ }
+  film.dataset.gear = /[?&]gear=ski\b/.test(location.search) || mine && mine.gear === 'ski' ? 'ski' : 'board';
+  dawn = {
+    tint: function (list) { for (var i = 0; i < 16; i++) film.style.setProperty('--' + 'abcdefghijklmnop'[i], list[i]); },
+    place: function () { // as placeIn() and aim() have it. 0.404: half the height of the lens. On an upright page lens() looks a little past them, by about that much
+      var w = innerWidth || 1280, h = innerHeight || 720, r = w / h, x = r > 1.15 ? Math.min(0.30, 0.10 + 0.13 * r) : 0, y = r > 1.15 ? (h < 560 ? -0.06 : -0.10) : -0.20, z;
+      x = (x + 1) / 2 * w; y = (1 - y) / 2 * h; z = Math.max(h / 0.808 / (r < 1 ? Math.min(1.55, 0.9 / Math.pow(r, 0.55)) : 1), x / 1.4, (w - x) / 0.8); if (r < 1) { x += z * .06; y += z * .022; }
+      film.style.setProperty('--x', x + 'px'); film.style.setProperty('--y', y + 'px'); film.style.setProperty('--z', z + 'px');
+    },
+    hire: function () { // all its files in one go. What it hears before they are there waits in `early`
+      var js = new URL('js/', document.baseURI), w = new Worker(URL.createObjectURL(new Blob(['self.early=[];onmessage=e=>early.push(e.data);for(const f of "' + /*cast: node tools/preload.mjs*/'opening-worker rider looks pose skipose clothes skis math opening-ride opening-scene opening-figure gl shading sdf goals rest avalanche party skiparty noise atmosphere chain slices'/*end*/ + '".split(" "))import("' + js + '"+f+".js").catch(e=>postMessage({failed:String(e)}))'], { type: 'text/javascript' })), { type: 'module' });
+      w.onerror = w.onmessage = function () { w.lost = true; }; return w;
+    }
+  };
+  // Other clothes than the ones these colours were written down for: then they stand against the sun, and nobody can make out any.
+  if (mine && mine.look) dawn.tint(seen && JSON.stringify(seen.look) === JSON.stringify(mine.look) ? seen.tint : '4b3021553400214b'.split('').map(function (c) { return '#' + ['1d2840', '232f49', '2a3753', '31405d', '3a4a68', '435473'][c]; }));
+  dawn.place(); try { dawn.worker = dawn.hire(); } catch (e) { /* then without */ }
+  return dawn;
+})(document.getElementById('film'));
+</script>
+<link rel="stylesheet" href="js/ui.css">
+<script type="module" async fetchpriority="high" src="js/opening.js"></script>
+<!-- modules: node tools/preload.mjs -->
+<link rel=modulepreload href=js/bus.js fetchpriority=low>
+<link rel=modulepreload href=js/hud.js fetchpriority=low>
+<link rel=modulepreload href=js/input.js fetchpriority=low>
+<link rel=modulepreload href=js/audio.js fetchpriority=low>
+<link rel=modulepreload href=js/game.js fetchpriority=low>
+<link rel=modulepreload href=js/math.js fetchpriority=low>
+<link rel=modulepreload href=js/course.js fetchpriority=low>
+<link rel=modulepreload href=js/levels.js fetchpriority=low>
+<link rel=modulepreload href=js/chain.js fetchpriority=low>
+<link rel=modulepreload href=js/goals.js fetchpriority=low>
+<link rel=modulepreload href=js/moves.js fetchpriority=low>
+<link rel=modulepreload href=js/gear.js fetchpriority=low>
+<link rel=modulepreload href=js/runmap.js fetchpriority=low>
+<link rel=modulepreload href=js/dial.js fetchpriority=low>
+<link rel=modulepreload href=js/lobby.js fetchpriority=low>
+<link rel=modulepreload href=js/today.js fetchpriority=low>
+<link rel=modulepreload href=js/daily.js fetchpriority=low>
+<link rel=modulepreload href=js/talk.js fetchpriority=low>
+<link rel=modulepreload href=js/wardrobe.js fetchpriority=low>
+<link rel=modulepreload href=js/opening.js fetchpriority=low>
+<link rel=modulepreload href=js/swatches.js fetchpriority=low>
+<link rel=modulepreload href=js/looks.js fetchpriority=low>
+<link rel=modulepreload href=js/plates.js fetchpriority=low>
+<link rel=modulepreload href=js/stations.js fetchpriority=low>
+<link rel=modulepreload href=js/tuner.js fetchpriority=low>
+<link rel=modulepreload href=js/avalanche.js fetchpriority=low>
+<link rel=modulepreload href=js/gl.js fetchpriority=low>
+<link rel=modulepreload href=js/region.js fetchpriority=low>
+<link rel=modulepreload href=js/slices.js fetchpriority=low>
+<link rel=modulepreload href=js/world.js fetchpriority=low>
+<link rel=modulepreload href=js/view.js fetchpriority=low>
+<link rel=modulepreload href=js/others.js fetchpriority=low>
+<link rel=modulepreload href=js/company.js fetchpriority=low>
+<link rel=modulepreload href=js/together.js fetchpriority=low>
+<link rel=modulepreload href=js/atmosphere.js fetchpriority=low>
+<link rel=modulepreload href=js/forest.js fetchpriority=low>
+<link rel=modulepreload href=js/signs.js fetchpriority=low>
+<link rel=modulepreload href=js/props.js fetchpriority=low>
+<link rel=modulepreload href=js/pipework.js fetchpriority=low>
+<link rel=modulepreload href=js/particles.js fetchpriority=low>
+<link rel=modulepreload href=js/trails.js fetchpriority=low>
+<link rel=modulepreload href=js/rider.js fetchpriority=low>
+<link rel=modulepreload href=js/earn.js fetchpriority=low>
+<link rel=modulepreload href=js/party.js fetchpriority=low>
+<link rel=modulepreload href=js/mirror.js fetchpriority=low>
+<link rel=modulepreload href=js/bears.js fetchpriority=low>
+<link rel=modulepreload href=js/physics.js fetchpriority=low>
+<link rel=modulepreload href=js/autopilot.js fetchpriority=low>
+<link rel=modulepreload href=js/tricks.js fetchpriority=low>
+<link rel=modulepreload href=js/keep.js fetchpriority=low>
+<link rel=modulepreload href=js/endless.js fetchpriority=low>
+<link rel=modulepreload href=js/daybook.js fetchpriority=low>
+<link rel=modulepreload href=js/ghost.js fetchpriority=low>
+<link rel=modulepreload href=js/wall.js fetchpriority=low>
+<link rel=modulepreload href=js/crown.js fetchpriority=low>
+<link rel=modulepreload href=js/judges.js fetchpriority=low>
+<link rel=modulepreload href=js/lessons.js fetchpriority=low>
+<link rel=modulepreload href=js/camera.js fetchpriority=low>
+<link rel=modulepreload href=js/replay.js fetchpriority=low>
+<link rel=modulepreload href=js/noise.js fetchpriority=low>
+<link rel=modulepreload href=js/thicket.js fetchpriority=low>
+<link rel=modulepreload href=js/superpipe.js fetchpriority=low>
+<link rel=modulepreload href=js/finals.js fetchpriority=low>
+<link rel=modulepreload href=js/receiver.js fetchpriority=low>
+<link rel=modulepreload href=js/radio.js fetchpriority=low>
+<link rel=modulepreload href=js/wire.js fetchpriority=low>
+<link rel=modulepreload href=js/net.js fetchpriority=low>
+<link rel=modulepreload href=js/days.js fetchpriority=low>
+<link rel=modulepreload href=js/order.js fetchpriority=low>
+<link rel=modulepreload href=js/textures.js fetchpriority=low>
+<link rel=modulepreload href=js/terrain.js fetchpriority=low>
+<link rel=modulepreload href=js/shadows.js fetchpriority=low>
+<link rel=modulepreload href=js/post.js fetchpriority=low>
+<link rel=modulepreload href=js/shading.js fetchpriority=low>
+<link rel=modulepreload href=js/voice.js fetchpriority=low>
+<link rel=modulepreload href=js/dress.js fetchpriority=low>
+<link rel=modulepreload href=js/snows.js fetchpriority=low>
+<link rel=modulepreload href=js/chunks.js fetchpriority=low>
+<link rel=modulepreload href=js/sluff.js fetchpriority=low>
+<link rel=modulepreload href=js/rest.js fetchpriority=low>
+<link rel=modulepreload href=js/sdf.js fetchpriority=low>
+<link rel=modulepreload href=js/pose.js fetchpriority=low>
+<link rel=modulepreload href=js/skipose.js fetchpriority=low>
+<link rel=modulepreload href=js/skis.js fetchpriority=low>
+<link rel=modulepreload href=js/clothes.js fetchpriority=low>
+<link rel=modulepreload href=js/bearpose.js fetchpriority=low>
+<link rel=modulepreload href=js/bear.js fetchpriority=low>
+<link rel=modulepreload href=js/wallride.js fetchpriority=low>
+<link rel=modulepreload href=js/pipebot.js fetchpriority=low>
+<link rel=modulepreload href=js/standings.js fetchpriority=low>
+<link rel=modulepreload href=js/pipecam.js fetchpriority=low>
+<link rel=modulepreload href=js/backcam.js fetchpriority=low>
+<link rel=modulepreload href=js/days-table.js fetchpriority=low>
+<link rel=modulepreload href=js/speech.js fetchpriority=low>
+<link rel=modulepreload href=js/skiparty.js fetchpriority=low>
+<!-- /modules -->
 <canvas id="view" aria-label="A rider on a mountain"></canvas>
 <div id="ui"></div>
 <script type="module" src="js/main.js"></script>

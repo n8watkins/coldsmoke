@@ -319,14 +319,25 @@ kbd.thumb { padding-inline: .8em; border-radius: 9em; gap: .35em; }
 .trouble summary { margin-top: calc(10 * var(--u)); width: max-content; font-size: max(13px, 15 * var(--u)); text-decoration: underline; text-underline-offset: .2em; cursor: pointer; }
 .trouble pre { margin: calc(8 * var(--u)) 0 0; font: max(11px, 12 * var(--u))/1.45 ui-monospace, Menlo, Consolas, monospace; white-space: pre-wrap; }
 
-/* Loading: a trail-map painting, with the run drawn down it as the work gets done. The reveal is two opposing
-   transforms, so it keeps moving on the compositor while the main thread is busy building the mountain. */
+/* Loading: somebody rides behind the boards, see opening.js and the drawing in index.html. Whatever moves there on the page itself does so by transforms alone,
+   so on the compositor, while the main thread is busy building the mountain. */
+#film .stage { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); overflow: hidden; }
+#film .take { position: absolute; inset: 0; }
+#film .pan { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; }
+#film .pan > canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+#film .who { position: absolute; left: 0; top: 0; overflow: hidden; transform-origin: 0 0; will-change: transform; }
+#film :is(.who, .us) > canvas { position: absolute; left: 0; top: 0; }
+/* Where the processor puts the picture together, falling snow takes a third of a core from the mountain, because all of the page changes with it. */
+#film[data-slow] .blow { display: none; } #film[data-slow] .us { animation-timing-function: steps(40); }
+
+/* Behind bad news, and on a page without a ride: a trail map. */
 .painting { position: absolute; inset: 0; background: #8fb7dc; }
 .painting svg { position: absolute; inset: 0; width: 100%; height: 100%; }
 .reveal, .reveal > * { position: absolute; inset: 0; transition: transform .35s linear; }
 .reveal { overflow: hidden; transform: translateY(calc((var(--p) - 1) * 100%)); }
 .reveal > * { transform: translateY(calc((1 - var(--p)) * 100%)); }
 .step { display: flex; justify-content: space-between; gap: 1em; }
+.step::after { content: ''; position: absolute; inset: auto 0 0; height: calc(4 * var(--u)); background: var(--yellow); transform: scaleX(var(--p, 0)); transform-origin: 0 0; transition: transform .4s linear; }
 .step b { font-variant-numeric: tabular-nums; }
 
 /* ---- Riding ------------------------------------------------------------------------------------ */
