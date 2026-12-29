@@ -25,6 +25,7 @@
 <canvas id="scope" height="150"></canvas>
 <section><b>Scene</b><div id="scenes"></div></section>
 <section><b>Station</b><div id="stations"></div></section>
+<section><b>Song</b><div id="songs"></div></section>
 <section><b>Ride</b><div id="ride"></div></section>
 <section><b>Surface</b><div id="surface"></div></section>
 <section><b>Riding</b><div id="moves"></div></section>
@@ -41,7 +42,7 @@
 
 <script type="module">
 import { GameAudio } from '../js/audio.js';
-import { STATIONS } from '../js/stations.js';
+import { STATIONS, songsOf } from '../js/stations.js';
 import { Bus } from '../js/bus.js';
 import { ZONES } from '../js/levels.js';
 import { clamp, damp, sat, TAU } from '../js/math.js';
@@ -327,7 +328,14 @@ for (const [name, script] of Object.entries(SCRIPTS)) button('scenes', `Play ${n
   audio.setScene('title'); audio.setScene('run'); ride = new ScriptedRide(audio, bus, script);
 });
 
-choose('stations', STATIONS.filter((s) => s.id !== 'own').map((s) => s.name), (n) => audio.tune(STATIONS.find((s) => s.name === n).id));
+// The radio. What is on is marked, whoever has changed it. "By ear" is what the radio page does: the main tune at full strength, wherever the
+// ride is. "Time is up" makes the song that is on give way at the end of its page, as it does by itself after three minutes.
+const dial = STATIONS.filter((s) => s.id !== 'own').map((s) => [s.id, button('stations', s.name, () => audio.tune(s.id))]);
+const songs = songsOf('all').map((s) => [s.id, button('songs', s.title, () => audio.pick(s.id))]);
+const mark = audio.tuner.onSong = ({ station, song }) => { for (const [id, b] of dial) b.classList.toggle('on', id === station); for (const [id, b] of songs) b.classList.toggle('on', id === song); };
+mark({ station: 'all', song: songs[0][0] });
+button('songs', 'Previous', () => audio.skip(-1)); button('songs', 'Next', () => audio.skip(1)); button('songs', 'Time is up', () => { audio.tuner.from = -1e3; });
+button('songs', 'By ear', (b) => audio.listen(b.classList.toggle('on')));
 
 // Where the sliders put the rider: on a rail, in the air or on the snow.
 const place = () => { R.mode = rail ? 'grind' : R.height > 0.1 ? 'air' : 'ground'; };

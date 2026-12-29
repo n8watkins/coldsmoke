@@ -255,8 +255,8 @@ export class UI {
     this.thumbs = new Thumbs(this);
     this.closet = new Closet(this);
     this.word = h('div', 'board');
-    root.append(this.painting, this.rideHud.el, this.thumbs.el, this.sign, this.resultsEl, this.closet.el, h('div', 'note', this.word), this.dial.board);
-    this.talk.mark(...root.querySelectorAll('.sheet:is(.halted, .tuning, .book, .voicing) > .go'), this.closet.done);
+    root.append(this.painting, this.rideHud.el, this.thumbs.el, this.sign, this.resultsEl, this.closet.el, h('div', 'note', this.word), this.dial.board, this.dial.button, this.dial.knobs);
+    this.talk.mark(...root.querySelectorAll('.sheet:is(.halted, .tuning, .book, .voicing, .receiver) > .go'), this.closet.done);
 
     this.fitTo(root.clientWidth || innerWidth, root.clientHeight || innerHeight);
     new ResizeObserver(([e]) => this.fitTo(e.contentRect.width, e.contentRect.height)).observe(root);
@@ -380,7 +380,7 @@ export class UI {
     if (show === (this.screen === 'pause')) return;
     this._shut();
     if (show) {
-      this.screen = 'pause';
+      this.screen = 'pause'; this.dial.fold();
       this.rideHud.el.hidden = true;
       const { goals, trip } = this.rideHud, reached = goals.filter((g) => g.done).length;
       this.pauseHead.replaceChildren(h('span', '', this.level?.name || 'This run'), h('b', '', trip ? `${away(trip.far)}, mountain ${trip.n}` : goals.length ? `${reached} of ${goals.length} goals` : ''));
@@ -528,6 +528,7 @@ export class UI {
     for (const [el, v] of [[this.music, music], [this.effects, effects]]) { el.value = Math.round(v * 100); el.style.setProperty('--at', v); }
     check(this.gears.children, gear); this.under.textContent = GEARS.find((g) => g.id === gear).name; if (gear !== was) this._shod(gear);
     // The rider on the plates wears what the player wears.
+    if ('shuffle' in s) this.dial.setShuffle(s.shuffle); this.dial.page.heed(this.settings);
     this._hangers(); const o = dress(look); if (o === this.dressed) return;
     this.dressed = o; outfitVars(this.root, o); this.outfits.replaceChildren(...this._outfits(o));
   }
@@ -560,6 +561,7 @@ export class UI {
     const act = (name, value, sound = 'click') => () => { this.sound(sound); this.fn(name, value); };
     const gap = () => h('div', 'gap');
     const dressing = () => button('dress', 'Wardrobe', act('wardrobe')); this.dressing = dressing;
+    const tuning = () => h('button', 'board small wave', { type: 'button', 'aria-label': 'Radio', onclick: (e) => this._radio(e.currentTarget) }, radioMark(), h('span', '', 'Radio'));
     const learn = (text) => h('button', 'board small learn', { type: 'button', onclick: (e) => this._moves(null, e.currentTarget) }, h('span', '', text), this.helpKeys[this.helpKeys.push(key('H')) - 1]);
 
     this.today.boards({ button });
@@ -573,7 +575,7 @@ export class UI {
     const title = h('section', 'sheet front', { 'aria-label': 'Coldsmoke' }, this.mark, this.step, this.today.sign,
       this.rule = h('p', 'board snow small rule', 'Every level has three goals. Reach all three for gold.', picture(medalDisc('gold'))), this.runs,
       this.trips = h('div', 'trips', ...[this.sand, this.flown] = [ENDLESS, AVALANCHE].map(({ id }) => h('button', 'run board', { type: 'button', value: id, onclick: () => { this.sound('click'); this.fn('level', id); } }))), gap(),
-      h('div', 'row more', first, learn('Moves'), dressing(), button('', 'Settings', (e) => this._settings(e))));
+      h('div', 'row more', first, learn('Moves'), dressing(), tuning(), button('', 'Settings', (e) => this._settings(e))));
 
     // The briefing. Free Ride also lets you choose the mountain and the light.
     this.levelCode = h('span'); this.levelNumber = new Text(); this.levelName = h('span', 'let'); this.levelAbout = new Text();
@@ -593,13 +595,13 @@ export class UI {
     this.dropIn = h('button', 'finger go drop', { type: 'button', onclick: () => this._drop() }, h('i'), h('span', 'word', this.dropText, h('span', 'under', this.dropNote)), this.dropKey);
     const brief = h('section', 'sheet brief', { 'aria-label': 'About this level' },
       h('h2', 'board plate', h('span', 'code', this.levelCode, h('b', '', this.levelNumber)), h('span', 'what', this.levelName, h('span', 'about', this.levelAbout))),
-      this.wild, this.tastes, this.warn, this.trip, this.goals, this.today.card, this.today.beside, this.map.el, this.dropIn, h('div', 'row more four', button('', 'All levels', act('quit', undefined, 'back')), second, learn('Moves'), dressing(), button('', 'Settings', (e) => this._settings(e))));
+      this.wild, this.tastes, this.warn, this.trip, this.goals, this.today.card, this.today.beside, this.map.el, this.dropIn, h('div', 'row more four', button('', 'All levels', act('quit', undefined, 'back')), second, learn('Moves'), dressing(), tuning(), button('', 'Settings', (e) => this._settings(e))));
 
     this.resume = go('Resume', act('resume'));
     this.allControls = h('dl', 'board keys');
     this.pauseHead = h('p', 'board snow small tallied'); this.pauseAims = h('div', 'aims', { role: 'group', 'aria-label': 'Goals' });
     const pause = h('section', 'sheet halted', { 'aria-label': 'Paused' }, mark('h2', 'mark', 'Paused', cut(74, 52), { max: 120 }), gap(), this.resume, gap(), h('div', 'stand', this.pauseHead, this.pauseAims), gap(),
-      h('div', 'row more four', button('', 'Restart', act('restart', 'pause')), button('', 'Settings', (e) => this._settings(e)), this.talk.open({ button }), this.enough = button('', 'Leave the run', act('quit', 'pause', 'back'))),
+      h('div', 'row more four', button('', 'Restart', act('restart', 'pause')), tuning(), button('', 'Settings', (e) => this._settings(e)), this.talk.open({ button }), this.enough = button('', 'Leave the run', act('quit', 'pause', 'back'))),
       h('div', 'aid', learn('How to do every move'), this.allControls));
 
     const settings = h('section', 'sheet tuning', { 'aria-label': 'Settings' }, mark('h2', 'mark', 'Settings', cut(74, 60), { max: 120 }), gap(), ...this._options(), gap(), go('Done', () => this._return()));
@@ -614,9 +616,9 @@ export class UI {
     this.reload = go('Reload', () => location.reload());
     const error = h('section', 'sheet trouble', { 'aria-label': 'Problem', role: 'alert' }, mark('h1', 'mark red', 'Game stopped', cut(74, 60), { max: 120 }), this.trouble, gap(), this.reload);
 
-    this.sheets = { title, brief, pause, settings, moves, voice, error, ...together };
+    this.sheets = { title, brief, pause, settings, moves, voice, radio: this.dial.page.sheet({ mark, go }), error, ...together };
     this.absent = { title: [this.step, this.today.sign], brief: [] }; // boards that are not wanted at the moment
-    this.sign = h('div', 'sign', h('div', 'post'), ...Object.values(this.sheets));
+    this.sign = h('div', 'sign', h('div', 'post'), ...Object.values(this.sheets), this.dial.corner);
     this.painting = h('div', 'painting', picture(trailMap()), h('div', 'reveal', h('div', '', picture(trail))));
     this.painting.style.setProperty('--p', 0);
 
@@ -746,18 +748,19 @@ export class UI {
   // Settings and moves cover the menu they were opened from, and give it back when they are done.
   _cover(name, opener, first) {
     this.sound('click');
-    this._opener = opener;
+    this._opener = opener; this.within = null;
     this.aside = name;
     this.resultsEl.hidden = true;
     this._raise(name);
     this._menu(this.sign, first);
   }
-  _shut() { if (this.aside === 'moves') this.book.stop(); this.aside = null; this.brisk = false; }
+  _shut() { if (this.aside === 'moves') this.book.stop(); if (this.aside === 'radio') this.fn('listen', false); this.aside = null; this.brisk = false; }
   _return() {
-    const brisk = this.brisk;
+    const { brisk, within } = this;
     this.sound('back');
     if (brisk) return this.fn('resume');
     this._shut();
+    if (within) { this.within = null; this.aside = 'settings'; this._opener = within; this._raise('settings'); return this._menu(this.sign, this.dial.door); }
     if (this.screen === 'results') { this._lower(); this.resultsEl.hidden = false; return this._menu(this.resultsEl, this._opener); }
     this._raise(this.screen);
     this._menu(this.sign, this._opener);
@@ -765,6 +768,13 @@ export class UI {
   _settings(e) {
     this.warning.hidden = this.screen !== 'pause';
     this._cover('settings', e.currentTarget, this.sheets.settings.querySelector('[aria-checked="true"]'));
+  }
+  // The radio page. While it is open the band plays out loud, so that one can choose by ear.
+  _radio(opener) {
+    if (this.aside === 'radio' || !this.sheets[this.screen]) return;
+    const within = this.aside === 'settings' ? this._opener : null;
+    this._cover('radio', opener, this.dial.page.open()); this.within = within;
+    this.fn('listen', true);
   }
   _moves(id, opener = document.activeElement) {
     if (this.aside === 'moves') return this._return();
@@ -796,14 +806,14 @@ export class UI {
       touch: [[['Left thumb'], 'Steer. In the air, spin and flip'], [['Right thumb'], 'Hold Jump, then let go. Slide Grab to pick one']],
     }[d];
     const more = {
-      keyboard: [[['up', 'down'], 'Tuck for speed. Brake, stop, sit down'], [keys('F'), 'Hold to look back'], [keys('Q'), 'Change camera'], [keys('G'), 'Wave'], [keys('R'), 'Put me back on the run'], [keys('T'), 'Next radio station'], [keys('M'), 'Sound on or off'], [['Esc'], 'Pause']],
-      gamepad: [[['Left stick'], 'Up to tuck. Down to brake, stop, sit down'], [['Right stick'], 'Hold to look back'], [['LB'], 'Change camera'], [['L3'], 'Wave'], [['Back'], 'Put me back on the run'], [['R3'], 'Next radio station'], [['Start'], 'Pause']],
-      touch: [[['Left thumb'], 'Up to tuck. Down to brake, stop, sit down'], ...(this.level?.chase ? [[['Distance'], 'Hold that sign to look back']] : []), [['Top right'], 'Pause, next radio station, wave']],
+      keyboard: [[['up', 'down'], 'Tuck for speed. Brake, stop, sit down'], [keys('F'), 'Hold to look back'], [keys('Q'), 'Change camera'], [keys('G'), 'Wave'], [keys('R'), 'Put me back on the run'], [keys('NT'), 'Next song, next radio station'], [keys('M'), 'Sound on or off'], [['Esc'], 'Pause']],
+      gamepad: [[['Left stick'], 'Up to tuck. Down to brake, stop, sit down'], [['Right stick'], 'Hold to look back'], [['LB'], 'Change camera'], [['L3'], 'Wave'], [['Back'], 'Put me back on the run'], [['R3'], 'Next radio station. Hold it: next song'], [['Start'], 'Pause']],
+      touch: [[['Left thumb'], 'Up to tuck. Down to brake, stop, sit down'], ...(this.level?.chase ? [[['Distance'], 'Hold that sign to look back']] : []), [['Top right'], 'Pause, radio, wave']],
     }[d];
     const fill = (el, list, foot) => el.replaceChildren(...list.flatMap(([k, text]) => [h('dt', '', ...k.map(key)), h('dd', '', text)]), foot ? h('p', '', foot) : '');
     if (this.talk.v?.on) more.splice(-1, 0, [{ keyboard: keys('B'), gamepad: ['LT'], touch: ['Microphone'] }[d], this.talk.v.how === 'free' ? 'Microphone off and on' : 'Hold to talk']);
     fill(this.allControls, [...rows, ...more]);
-    for (const k of this.helpKeys) k.textContent = this.input.printed('H');
+    for (const k of this.helpKeys) k.textContent = this.input.printed('H'); this.dial.cap.textContent = this.input.printed('N');
     for (const el of [this.dropKey, this.onwardKey]) el.replaceChildren(...{ keyboard: [key('Enter')], gamepad: [h('kbd', 'round', 'A')], touch: [] }[d]);
   }
 
@@ -813,7 +823,7 @@ export class UI {
     const without = this.absent[name] || [...this.lobby.off];
     for (const a of this.leaving) a.cancel();
     this.sign.hidden = this.sign.inert = false;
-    flag(this.sign, 'full', name === 'moves' || name === 'brief' || name === 'pause' || name === 'hall'); this.sign.dataset.on = name;
+    flag(this.sign, 'full', name === 'moves' || name === 'brief' || name === 'pause' || name === 'hall' || name === 'radio'); this.sign.dataset.on = name; flag(this.root, 'waits', this.screen === 'loading');
     for (const key in this.sheets) this.sheets[key].hidden = key !== name;
     const parts = [...this.sheets[name].children];
     for (const part of parts) {
@@ -881,6 +891,7 @@ export class UI {
   }
 
   _clear(keepPainting) {
+    flag(this.root, 'waits', false); this.dial.fold();
     this.rideHud.el.hidden = true;
     this.resultsEl.hidden = true; this.closet.close();
     if (!keepPainting) this.painting.hidden = true;
@@ -910,7 +921,7 @@ export class UI {
     flag(this.root, 'keys', true);
     if (cmd === 'back') return this._back();
     if (cmd === 'moves') return this._moves();
-    if (cmd === 'turnleft' || cmd === 'turnright') return this.screen === 'fitting' ? this.fn('turn', cmd === 'turnleft' ? -0.5 : 0.5) : undefined;
+    if (cmd === 'turnleft' || cmd === 'turnright') return this.screen === 'fitting' ? this.fn('turn', cmd === 'turnleft' ? -0.5 : 0.5) : this.aside === 'radio' ? this.fn('skip', cmd === 'turnleft' ? -1 : 1) : undefined;
     if (cmd === 'start') return this.aside ? this._return() : [...this.open.querySelectorAll('.finger')].find((b) => b.getClientRects().length)?.click(); // the yellow one, wherever the ring is
     // A click with the mouse leaves the keys with what was clicked, and nothing shows it. As long as there is no ring to be seen, the sign on
     // the yellow arrow is all there is to go by, and it says Enter.
@@ -924,23 +935,27 @@ export class UI {
     if (!seen && !across) return;
     const from = at.getBoundingClientRect(), mid = (r) => [(r.left + r.right) / 2, (r.top + r.bottom) / 2], [x, y] = mid(from);
     let best = null, least = Infinity;
-    const { rows } = this.today, list = this.runs.getBoundingClientRect(), table = rows.getBoundingClientRect(), inside = this.runs.contains(at), row = rows.contains(at);
-    if (inside && !across) best = way > 0 ? at.nextSibling : at.previousSibling; // the list scrolls: its next one can be behind what stands below
+    const { rows } = this.today, { corner, page: { programme } } = this.dial, open = this.aside === 'radio', beside = open && (this.form === 'wide' || this.form === 'short');
+    const long = open ? programme : this.runs, list = long.getBoundingClientRect(), table = rows.getBoundingClientRect(), inside = long.contains(at), row = rows.contains(at);
+    if (inside && !across && !open) best = way > 0 ? at.nextSibling : at.previousSibling; // the list scrolls: its next one can be behind what stands below
     if (row && !across) best = (way > 0 ? at.parentNode.nextSibling : at.parentNode.previousSibling)?.firstChild; // so does the one with the best of the day
+    if (cmd === 'left' && at === corner.firstChild && this.leapt?.getClientRects().length && this.open.contains(this.leapt)) best = this.leapt; // the way into the corner is a leap from most places, so the way out leads back
     // From a long list a step to the side goes to what stands beside it, at whatever height.
-    for (const strict of across && inside ? [true, false] : [true]) if (!best) for (const el of this.open.querySelectorAll('button, input, summary, [tabindex="0"]')) {
-      if (el === at || !el.getClientRects().length) continue;
-      const r = el.getBoundingClientRect(), [cx, cy] = mid(r);
-      if (!inside && el.parentNode === this.runs && (cy < list.top || cy > list.bottom)) continue;
+    // In the programme of the radio, which scrolls as well but has columns, whatever stands in it comes first. On a page that lies it stands beside the set, and nothing there is above or below it.
+    // And where nothing stands to the side of a button, there is still the corner, and from there everything else.
+    for (const [own, strict, far] of inside && open ? [[true, true], [false, !across]] : inside && across ? [[false, true], [false, false]] : across && !open ? [[false, true], [false, true, true]] : [[false, true]]) if (!best) for (const el of this.open.querySelectorAll('button, input, summary, [tabindex="0"]')) {
+      if (el === at || el.disabled || !el.getClientRects().length) continue;
+      const r = el.getBoundingClientRect(), [cx, cy] = mid(r), kin = long.contains(el);
+      if ((own && !kin) || (!inside && kin && (cy < list.top || cy > list.bottom)) || (!across && !corner.contains(at) && corner.contains(el))) continue; // the corner is beside everything, and above nothing
       if (rows.contains(el) && (row || cy < table.top || cy > table.bottom)) continue;
       const along = (across ? cx - x : cy - y) * way, off = across ? Math.max(0, r.top - from.bottom, from.top - r.bottom) : Math.max(0, r.left - from.right, from.left - r.right);
-      if (along < 6 || (across && off && strict) || (!strict && el.parentNode === this.runs)) continue;
+      if (along < 6 || (far ? corner.contains(el) === corner.contains(at) : across && off && strict) || (!strict && kin) || (beside && kin && !inside && !across)) continue;
       const cost = along + off * 4 + Math.abs(across ? cy - y : cx - x) * 0.05;
       if (cost < least) { least = cost; best = el; }
     }
     const tabs = best?.getAttribute('role') === 'tab' && best.parentNode; // tabs open as the ring comes by; and coming up to them, it goes to the open one
     if (tabs) { if (at.parentNode === tabs) best.click(); else best = tabs.querySelector('[aria-selected="true"]') || best; }
-    if (best) { best.focus({ preventScroll: false }); this.sound('hover'); }
+    if (best) { if (corner.contains(best) && !corner.contains(at)) this.leapt = at; best.focus({ preventScroll: false }); this.sound('hover'); }
   }
   _more() { flag(this.tricks, 'more', this._scrolls(this.tricks, 1) || this._scrolls(this.tally, 1)); }
   _scrolls(el, way) { return way > 0 ? el.scrollTop + el.clientHeight < el.scrollHeight - 2 : el.scrollTop > 2; }
@@ -968,7 +983,7 @@ export class UI {
     }[form]();
     // A menu may be a little larger than the ride's signs, and the two columns of the results a little smaller.
     const menu = form === 'wide' ? Math.min(h / 720, clamp(w / 1060, 0.86, 1.7)) : u, sums = form === 'wide' ? Math.min(menu, (w - 56 * u) / 988) : u;
-    this.room = (w - (form === 'tall' ? 24 : 44)) / u; this.unit = u;
+    this.room = (w - (form === 'tall' ? 24 : 44)) / u; this.unit = u; this.menu = menu;
     this.root.dataset.form = form;
     flag(this.root, 'narrow', w < 820);
     for (const [el, size] of [[this.root, u], [this.sign, menu], [this.resultsEl, sums], [this.closet.el, menu]]) el.style.setProperty('--u', `${size.toFixed(4)}px`);
@@ -978,7 +993,7 @@ export class UI {
     this.rideHud.hands.place(form, u, (w - 2 * (inset + { wide: 28 * u, pane: 22, tall: 12, short: 14 }[form])) / u);
     if (this._later) { for (const f of this._later) f(); this._later = null; } else this.letters.repaint();
     if (this.screen === 'fitting') this.closet.letter();
-    this._settle();
+    this.dial.page.fit(); this._settle();
     this._more();
     this.thumbs.place();
   }
@@ -1395,7 +1410,7 @@ class Ride {
     this.zoneCode.innerHTML = codeSvg(codeOf(name));
     this.zoneName.textContent = name; this.zoneTip.textContent = ZONES[name]?.tip || '';
     for (const a of this.zoneSign.getAnimations()) a.cancel();
-    this.signed = performance.now() + 3800; if (tall) this.ui.dial.make(this.signed); // upright they hang in the same place
+    this.signed = performance.now() + 3800; this.ui.dial.yield(); // what the radio has to say hangs in the same place
     const away = tall ? 'translateX(110%)' : 'translateY(-105%)', past = tall ? 'translateX(-3%)' : 'translateY(7%)';
     flag(this.ui.root, 'signed', true);
     this.zoneSign.animate(calm.matches ? [{ opacity: 0 }, { opacity: 1, offset: 0.08 }, { opacity: 1, offset: 0.92 }, { opacity: 0 }] : [
@@ -1406,6 +1421,7 @@ class Ride {
       { opacity: 1, transform: away },
     ], { duration: 3800 }).onfinish = () => flag(this.ui.root, 'signed', false);
   }
+  unsign() { this.signed = 0; for (const a of this.zoneSign.getAnimations()) a.cancel(); flag(this.ui.root, 'signed', false); }
 
   boostReady() {
     const [from, to] = calm.matches ? ['none', 'none'] : ['translateX(-24px)', 'translateX(20px)'];
@@ -1785,7 +1801,7 @@ class Thumbs {
     this.picks = [['tail', 'Tail'], ['indy', 'Indy'], ['mute', 'Mute'], ['melon', 'Melon']].map(([id, name]) => h('span', '', { 'data-grab': id }, name));
     this.grabs = h('div', 'grabs', ...this.picks);
     this.el = h('div', 'touch', { hidden: true }, this.stick, this.pads.grab, this.pads.boost, this.pads.jump, this.pads.talk, this.grabs,
-      h('button', 'halt', { type: 'button', 'aria-label': 'Pause' }), h('button', 'tuner', { type: 'button', 'aria-label': 'Next radio station' }, radioMark()),
+      h('button', 'halt', { type: 'button', 'aria-label': 'Pause' }),
       h('button', 'hail', { type: 'button', 'aria-label': 'Wave' }, picture('<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.6 21.5C6.4 19.4 4 17 3 15c-.6-1.3 1-2.3 2-1.300l2.2 2V7.300c0-1.7 2.500-1.7 2.5 0V5.400c0-1.7 2.500-1.7 2.5 0v1.500c0-1.7 2.500-1.7 2.5 0v1.900c0-1.6 2.400-1.6 2.4 0V15c0 3-1 4.700-2 6.500zM19.5 2.500l2-1 .8 1.600-2 1zM1.5 5.500l2-1.2 1 1.500-2 1.200z"/></svg>')));
     const on = (type, fn) => this.el.addEventListener(type, fn, { passive: false });
     on('pointerdown', (e) => this.down(e));
@@ -1837,7 +1853,6 @@ class Thumbs {
     e.preventDefault(); if (this.ui.rideHud.taken) return this.ui.input.setTouch(this.state, 'confirm'); // seen enough of it
     if (e.target.closest('.halt')) return this.ui.input.setTouch(this.state, 'pause');
     if (e.target.closest('.hail')) return this.ui.input.setTouch(this.state, 'wave');
-    if (e.target.closest('.tuner')) return this.ui.input.setTouch(this.state, 'radio');
     const kind = (this.signed(e.clientX, e.clientY) && 'back') || this.aim(e.clientX, e.clientY) || (e.clientX < this.ui.width * 0.5 ? 'stick' : null);
     if (!kind || [...this.holds.values()].includes(kind)) return;
     this.holds.set(e.pointerId, kind);

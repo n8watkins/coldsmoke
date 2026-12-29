@@ -15,7 +15,7 @@
 <div id="ui"></div>
 <script type="module">
 // Every screen and state of the interface, with made-up data over a painted stand-in for the 3D scene.
-//   ?screen=loading|title|wardrobe|settings|moves|ride|pause|results|error   &scene=dawn|bluebird|aurora   &device=keyboard|gamepad|touch
+//   ?screen=loading|title|wardrobe|settings|moves|radio|ride|pause|results|error   &scene=dawn|bluebird|aurora   &device=keyboard|gamepad|touch
 //   ride only: &state=...  (see STATES)   &live=1 plays a whole made-up run   &at=ms freezes the movement at that moment
 import { UI, mountainName } from '../js/hud.js';
 import { dayLevel } from '../js/daily.js';
@@ -32,6 +32,7 @@ import { noSlide } from '../js/avalanche.js';
 import { describeGoal, medalFor } from '../js/goals.js';
 import { Noise } from '../js/noise.js';
 import { rng, smooth, sat, lerp } from '../js/math.js';
+import { STATIONS, songsOf } from '../js/stations.js';
 
 const q = new URLSearchParams(location.search), seed = +(q.get('seed') || 7), at = +(q.get('at') || 420);
 const cond = q.get('scene') || 'dawn', root = document.getElementById('ui'), scene = document.getElementById('scene');
@@ -116,6 +117,15 @@ if (q.has('device')) { // pretend: what the media query and the last event would
 }
 if (q.has('fresh')) try { localStorage.removeItem('coldsmoke.learned'); } catch { /* no storage here */ }
 else if (!(q.get('state') || '').startsWith('coach')) try { localStorage.setItem('coldsmoke.learned', '{"steer":1,"jump":1,"spin":1,"grab":1,"boost":1}'); } catch { /* fine */ }
+// A fuller dial than there is, to see how the page of the radio copes: &dial=12 stations with 40 songs between them.
+if (q.has('dial')) {
+  const NAMES = ['Rope Drop', 'Last Chair', 'Cabin Fever', 'Whumpf', 'Corn Snow Radio', 'Two Planks Too Many', 'Frozen Zipper', 'The Long Traverse'], LINES = ['Rude drums before nine', 'One more, then really home', 'Fiddles, boots and soup', 'It moved. Everybody heard it', 'Slow until noon', 'Brass, and lots of it', 'Small bells, big coats', 'Nobody planned this route'];
+  const TITLES = ['Patrol Says Maybe', 'Lift Line Shuffle', 'Who Took My Glove', 'Wet Sock Reel', 'Settling Snow', 'Nobody on the Lift', 'Ten Below Midnight', 'Chains Required', 'Bus Left Without Us', 'Soup of the Day', 'Edge of the Car Park', 'Flat Light, No Plan', 'Thirty Bindings', 'My Other Boot', 'Return to the Queue', 'Goggles Upside Down', 'Rental Skis, One Red', 'The Tea Is for Later', 'Left at the Big Rock', 'Half a Sandwich'];
+  const real = STATIONS.filter((s) => s.songs?.some((x) => x.title)), many = +q.get('dial') - 3, R = rng(5); let k = 0;
+  for (let i = 0; real.length < many; i++) { const s = { id: `x${i}`, freq: [96.1, 105.9, 89.7, 107.3, 92.9, 101.6, 97.8, 100.3][i].toFixed(1), name: NAMES[i], about: LINES[i], songs: [] }; real.push(s); STATIONS.splice(-2, 0, s); }
+  while (songsOf('all').length < +(q.get('tunes') || 40)) { const s = real[k++ % many]; if (k > many * 2 && R() < 0.25) continue; s.songs.push({ id: `${s.id}+${s.songs.length}`, title: TITLES[songsOf('all').length % TITLES.length] }); }
+  const fixed = STATIONS.splice(0), at = (s) => (s.id === 'all' ? 0 : +s.freq || 200); STATIONS.push(...fixed.sort((a, b) => at(a) - at(b)));
+}
 const input = new Input(root), ui = new UI(root, bus, input); // What has been won: &won=5 the first five prizes, the last one of them new
 const wonNow = PRIZES.slice(0, +(q.get('won') ?? 6)), earn = { has: (k) => !k || wonNow.some((p) => p.key === k), open: (row, id) => earn.has(prizeOf(row, id)), at: (p) => (earn.has(p.key) ? p.of : Math.round(p.of * 0.4 * 10) / 10), fresh: q.has('old') ? [] : wonNow.slice(-1).map((p) => p.key) };
 ui.wardrobe(earn); ui.settings.look = readLook(q.get('look') ?? 0); ui.setSettings(q.has('gear') ? { gear: q.get('gear') } : {}); ui.lobby.offer(q.has('mates')); // &mates: there are rooms where this page comes from
@@ -240,8 +250,12 @@ ui.onAction((action, value) => {
   log.push([action, value]); console.info('action', action, value ?? '');
   if (action === 'start' && turn) eager = true; else if (action === 'start' || action === 'restart') play();
   if (action === 'resume') ui.pause(false);
-  if (action === 'station') ui.dial.turn(value);
-  if (action === 'songs') ui.dial.stock(value.length);
+  // A radio without a sound: it needs a moment to change, like the real one.
+  const list = () => songsOf(ui.dial.id === 'none' || ui.dial.id === 'own' ? 'none' : ui.dial.id), play = (station, song) => { ui.dial.turn(station, song); ui.dial.page.waits(true); setTimeout(() => ui.dial.page.waits(false), 900); ui.dial.show(); };
+  if (action === 'station') play(value, songsOf(value)[0]?.id ?? value);
+  if (action === 'song') play(value.station, value.song);
+  if (action === 'skip') { const all = list(), i = all.findIndex((s) => s.id === ui.dial.song); play(ui.dial.id, all.at((i + value) % all.length)?.id ?? ui.dial.song); }
+  if (action === 'songs') { ui.dial.stock(value.length); play('own', 'own'); ui.dial.write(value[0]?.name.replace(/\.\w+$/, '')); }
   if (action === 'next') raise(outcome().next.id);
   if (action === 'level' || action === 'reroll') raise(value || 'free', action === 'reroll' ? 1 + Math.floor(Math.random() * 9999) : undefined);
   if (action === 'beside') { today.beside = value === 'me' ? { id: 'me' } : today.board.rows.find((r) => r.id === value) || null; ui.news(today); }
@@ -256,17 +270,18 @@ try {
   if (!screen) {
     const link = (s) => `<li><a href="?${s}">${s.replace(/screen=|state=/g, '').replace(/&/g, ', ')}</a></li>`;
     const list = (name, items) => `<h2>${name}</h2><ul>${items.map(link).join('')}</ul>`;
-    document.body.insertAdjacentHTML('beforeend', `<nav>${list('Screens', ['loading', 'title', 'wardrobe', 'wardrobe&tab=jacket', 'wardrobe&tab=extras&try=cape', 'settings', 'moves', 'pause', 'results', 'error', 'error&long', 'error&long&open'].map((s) => `screen=${s}`))}${list('By night', ['title', 'ride&state=busy', 'results'].map((s) => `screen=${s}&scene=aurora`))}${list('Moving', ['screen=ride&live=1', 'screen=ride&live=1&fresh=1', 'screen=title&device=touch'])}${list('Riding', Object.keys(STATES).map((s) => `screen=ride&state=${s}&at=420`))}</nav>`);
+    document.body.insertAdjacentHTML('beforeend', `<nav>${list('Screens', ['loading', 'title', 'wardrobe', 'wardrobe&tab=jacket', 'wardrobe&tab=extras&try=cape', 'settings', 'moves', 'radio', 'radio&dial=12', 'pause', 'results', 'error', 'error&long', 'error&long&open'].map((s) => `screen=${s}`))}${list('By night', ['title', 'ride&state=busy', 'results'].map((s) => `screen=${s}&scene=aurora`))}${list('Moving', ['screen=ride&live=1', 'screen=ride&live=1&fresh=1', 'screen=title&device=touch'])}${list('Riding', Object.keys(STATES).map((s) => `screen=ride&state=${s}&at=420`))}</nav>`);
   } else {
     paint();
     await fonts;
     if (screen === 'loading') { ui.loading(0.1, 'Shaping the ridges'); ui.loading(+(q.get('p') || 0.62), q.get('label') || 'Growing the forest'); }
-    if (['title', 'settings', 'moves'].includes(screen)) ui.title(title);
+    if (['title', 'settings', 'moves', 'radio'].includes(screen)) ui.title(title);
     // &p= how far the mountain is up (ready without it), &eager pressed early
     if (screen === 'brief') { ui.brief(brief()); if (q.has('p')) { turn = 1; ui.loading(+q.get('p'), 'Planting the forest'); if (q.has('eager')) ui.dropIn.click(); } else ui.brief(brief(level.id, { plan })); }
     if (screen === 'settings') ui.sheets.title.querySelector('.row:last-child button:last-child').click();
     if (screen === 'wardrobe') { ui.title(title); ui.fitting({ look: ui.settings.look, gear: q.get('gear') }); ui.closet.turnTo(q.get('tab') || TABS[0].id); if (q.has('try')) ui.closet.rows.querySelector(`[value="${q.get('try')}"]`).click(); } // &tab=jacket &try=bear &gear=board
-    if (q.has('station')) { if (q.has('songs')) ui.dial.stock(+q.get('songs')); ui.dial.turn(q.get('station')); } // &station=thaw is on, with &songs=3 on the shelf
+    { const s = q.get('station') || 'all', on = q.get('song') || songsOf(s)[0]?.id || s; if (q.has('songs')) ui.dial.stock(+q.get('songs')); ui.dial.turn(s, on); } // &station=thaw is on, with &song=thaw, and &songs=3 on the player's own shelf
+    if (screen === 'radio') ui._radio(ui.sheets.title.querySelector('.wave')); // &dial=12 for as many stations
     if (screen === 'moves') { ui._moves(q.get('id')); ui.book.stop(); ui.book.play(+(q.get('t') || ui.book.act.best)); } // stands still at &t= seconds, or runs with &live
     if (screen === 'moves' && q.has('live')) ui.book.open(q.get('id'));
     if (screen === 'pause') { ui.title(title); drop(); ui.pause(true); }
@@ -279,7 +294,7 @@ try {
     if (screen === 'ride' && q.has('live')) play();
     else if (screen === 'ride') {
       drop(); run(1); if (!q.has('fresh')) settle(); else { bus.emit('zone', { name: plan.zones[0].name }); }
-      (STATES[q.get('state') || 'idle'])(); if (q.has('station')) ui.dial.show();
+      (STATES[q.get('state') || 'idle'])(); if (q.has('station')) ui.dial.show(); if (q.has('knobs')) ui.dial.unfold(); // &knobs: what the radio button brings up
       ui.update(R, 1 / 60);
       if (at < 5000) for (const a of document.getAnimations()) { a.pause(); a.currentTime = at; }
     } else if (!q.has('move')) settle();

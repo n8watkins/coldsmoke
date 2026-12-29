@@ -34,6 +34,7 @@ import { Ghost } from './ghost.js';
 import { Wall } from './wall.js';
 import { Crown } from './crown.js';
 import { TASTES } from './chain.js';
+import { stationOf } from './stations.js';
 import { Goals, describeGoal, medalFor, movesIn } from './goals.js';
 import { Judges } from './judges.js';
 import { Lessons } from './lessons.js';
@@ -51,6 +52,7 @@ const OFTEN = 3, WITHIN = 5 * 60e3; // so many times in so many ms the picture m
 const ELSEWHERE = new Error('The player picked another level while this one was being raised.');
 const JOIN = 5; // seconds into a run of the day in which whoever rides beside you may still turn up
 const STILL = { steer: 0, pitch: 0, jump: false, grab: null, boost: false, pressed: new Set() }; // a player doing nothing
+const RADIO = ['station', 'song', 'skip', 'songs', 'shuffle', 'listen']; // what the interface asks of it
 const TIERS = {
   high: { region: 2048, pixels: 3.7e6 },
   medium: { region: 1536, pixels: 2.1e6 },
@@ -156,16 +158,16 @@ export class Game {
     this.choose(query.has('level') ? this.named(query.get('level')) : query.has('seed') || !ui.brief ? levelOf('free') : this.up ? this.today() : this.nextUp());
     this.asked = query.has('level') || query.has('seed') ? this.level : null; // the one to have chosen on the first title
     audio.setVolume({ music: this.settings.music, sfx: this.settings.effects }); audio.setMuted(this.settings.muted);
-    this.settings.station = ui.dial.known(this.settings.station); ui.dial.turn(this.settings.station); audio.tune(this.settings.station);
-    audio.shelf.onChange = (none) => { ui.dial.write(none ? 'These files would not play' : audio.shelf.title); if (this.state === 'run' || none) ui.dial.show(); };
-    audio.onLost = () => { ui.dial.turn('front'); ui.dial.show(); };
+    const { tuner } = audio; tuner.remember(this.settings); ui.dial.turn(tuner.order.station, tuner.order.song);
+    tuner.onSong = (e) => this.playing(e); tuner.onWait = (on) => ui.dial.page.waits(on); tuner.onLost = (away) => ui.note(away ? 'No signal' : 'That one will not play', 2400);
+    audio.shelf.onChange = (none) => { ui.dial.write(none ? 'These files would not play' : audio.shelf.title); ui.dial.show(); };
     ui.wardrobe(this.earn); ui.onAction((name, value) => this.action(name, value));
     bus.on('finish', (r) => this.finished(r));
     bus.on('goal', ({ i }) => { if (this.bot) return; this.entry().done[i] = true; this.keep('levels'); }); // at once: they may never reach the finish
     bus.on('*', (name, e) => { if (this.lessons.on && !this.bot) for (const m of movesIn(name, e)) if (!this.known.includes(m)) { this.known.push(m); this.keep('moves'); } });
     bus.on('respawn', () => { this.dip = 1; });
     for (const b of [bus, this.demoBus]) b.on('brush', (e) => { if ((e.what || 'tree') === 'tree') this.forest.shake(e.x, e.y, e.z, e.strength); });
-    input.onMute = () => this.mute();
+    input.onMute = () => this.mute(); input.onRadio = (what) => this.radio(what);
     this.together = new Together(this); // with friends, see there. Alone it does nothing
     input.onTalk = (down, when) => this.together.hold(down, when);
     this.taps = [];
@@ -181,8 +183,11 @@ export class Game {
   // Whatever the storage holds, made into settings. What this version does not know stays in there.
   tidy(saved) {
     const loud = (v) => v >= 0 && v <= 1, tier = (v) => Object.hasOwn(TIERS, v);
-    const s = settingsFrom(saved, { quality: 'auto', music: 0.7, effects: 0.8, muted: false, station: 'front', gear: 'board', keys: true, seed: 7, condition: 'bluebird', taste: 'mix', talk: 'push', voices: 0.8 }, // talk: how, see voice.js. What is on is asked for anew on every visit
-      { quality: (v) => v === 'auto' || tier(v), auto: tier, music: loud, effects: loud, voices: loud, talk: (v) => v === 'push' || v === 'free', own: (v) => readyOf(readLook(v)) < 0, seed: (v) => Number.isInteger(v) && v > 0, condition: (v) => CONDITIONS.some((c) => c.id === v), taste: (v) => TASTES.some((t) => t.id === v) });
+    const names = (v) => Object.values(v || {}).every((x) => typeof x === 'string');
+    // The station is called `dial` since there are many songs. Before that it was `station`, and that said "the first" for whoever had never chosen one.
+    const s = settingsFrom(saved, { quality: 'auto', music: 0.7, effects: 0.8, muted: false, dial: 'all', heard: {}, been: [], shuffle: false, gear: 'board', keys: true, seed: 7, condition: 'bluebird', taste: 'mix', talk: 'push', voices: 0.8 }, // talk: how, see voice.js. What is on is asked for anew on every visit
+      { quality: (v) => v === 'auto' || tier(v), auto: tier, music: loud, effects: loud, voices: loud, talk: (v) => v === 'push' || v === 'free', own: (v) => readyOf(readLook(v)) < 0, seed: (v) => Number.isInteger(v) && v > 0, condition: (v) => CONDITIONS.some((c) => c.id === v), taste: (v) => TASTES.some((t) => t.id === v),
+        dial: (v) => v !== 'own' && !!stationOf(v), heard: (v) => v && !Array.isArray(v) && names(v), been: (v) => Array.isArray(v) && names(v) });
     s.look = readLook(s.look ?? s.outfit); delete s.outfit; // it used to be the number of one of four
     return s;
   }
@@ -534,7 +539,7 @@ export class Game {
 
   async action(name, value) {
     if (this.stopped) return; this.audio.unlock();
-    if (this.busy && !this.raising && !['mute', 'volume', 'keys', 'station', 'songs', 'shuffle', ...(this.together.on ? ['voice', 'ready', 'quit'] : [])].includes(name)) return; // the loading picture has no other buttons, but in a room the boards stay up, and whoever lets go of the one to talk with has let go of it
+    if (this.busy && !this.raising && !['mute', 'volume', 'keys', ...RADIO, ...(this.together.on ? ['voice', 'ready', 'quit'] : [])].includes(name)) return; // the loading picture has no other buttons, but in a room the boards stay up, and whoever lets go of the one to talk with has let go of it
     if (this.together.act(name, value)) return;
     if (name === 'start' && this.busy) this.eager = true; // drop in as soon as the mountain stands
     else if (name === 'start' || name === 'restart') {
@@ -576,12 +581,15 @@ export class Game {
     else if (name === 'keys') { this.settings.keys = value; this.save(); }
     else if (name === 'mute') { this.settings.muted = value; this.audio.setMuted(value); this.save(); }
     else if (name === 'volume') { Object.assign(this.settings, value); this.audio.setVolume({ music: value.music, sfx: value.effects }); this.save(); }
-    else if (name === 'station') this.tune(value);
-    else if (name === 'songs') { this.ui.dial.stock(this.audio.shelf.fill(value)); this.tune('own'); if (!this.ui.dial.has) this.ui.dial.write('No songs in those files'); }
+    else if (name === 'station') this.audio.tune(value);
+    else if (name === 'song') this.audio.pick(value.song, value.station);
+    else if (name === 'skip') this.audio.skip(value);
+    else if (name === 'songs') { this.ui.dial.stock(this.audio.shelf.fill(value)); this.audio.tune('own'); if (!this.ui.dial.has) this.ui.dial.write('No songs in those files'); }
+    else if (name === 'shuffle') { this.settings.shuffle = value; this.audio.mixed(value); this.save(); }
+    else if (name === 'listen') this.audio.listen(value);
     else if (name === 'beside') this.book.choose(value); // on the board of the day: who comes along, and under what name one stands on it
     else if (name === 'sign') this.book.sign(value);
     else if (name === 'rename') this.book.rename();
-    else if (name === 'shuffle') { this.audio.shelf.shuffle = value; this.audio.shelf.sort(); }
   }
 
   // Board or skis, at any moment. In a paused run the picture stands still, so the rider is posed again where they are.
@@ -593,11 +601,18 @@ export class Game {
     this.rider.mount(gear, true); this.tapped = this.rider.pose.taps || 0; this.signs.wear(gear); if (this.state === 'pause') this.rider.update(this.R, 0, this.world);
   }
 
-  // The radio. What the player brought along is gone with the page, so the station before it is the one that is remembered.
-  tune(id) {
-    const { ui, audio } = this;
-    if (id !== 'own') { this.settings.station = id; this.save(); }
-    ui.sound('click'); ui.dial.turn(id); ui.dial.show(); audio.tune(id);
+  // ---- The radio ------------------------------------------------------------------------------------
+  // The key for it, the pad or a thumb: 'station' or 'song'. At once and not with the next frame, for the same reason as the sound.
+  radio(what) {
+    const { ui, audio } = this; if (this.stopped) return;
+    audio.unlock(); ui.sound('click'); if (what === 'song') audio.skip(1); else audio.tune(ui.dial.next());
+  }
+  // A song is on, or will be in a moment. What was on last is remembered, but for what the player brought along: that is gone with the page. And
+  // the station is the one that somebody has asked for, also when there was no way to it today.
+  playing({ station, song, asked }) {
+    const { ui, audio, settings } = this;
+    ui.dial.turn(station, song); if (station === 'own') ui.dial.write(audio.shelf.title); ui.dial.show(asked);
+    Object.assign(settings, audio.tuner.memory, asked && station !== 'own' && { dial: station }); this.save();
   }
 
   // Too slow even at the lowest resolution, and allowed to do something about it.
@@ -687,7 +702,6 @@ export class Game {
   // Move everything on by dt seconds and return the camera. Draws nothing to the screen.
   advance(dt, keys = this.input.poll()) {
     const { view, ui, audio } = this, on = (k) => keys.pressed.has(k);
-    if (on('radio')) this.tune(ui.dial.next());
     if (this.recolour) { // takes a moment, so black first and the work a frame later
       if (this.dip > 0.99) { view.setCondition(this.recolour); this.recolour = null; }
       this.dip = 1 + dt * 2.6;

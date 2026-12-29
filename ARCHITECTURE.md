@@ -59,9 +59,11 @@ no per-frame garbage in hot loops, no `texture()` with implicit derivatives insi
 | `game.js` `main.js` | Loading, screens, the frame loop, the resolution governor |
 | `hud.js` `plates.js` `runmap.js` `ui.css` | Everything on top of the canvas; whatever is painted on its boards; the map in the briefing, drawn from the course itself |
 | `moves.js` `input.js` | The moves and how to do them; keyboard, gamepad, touch |
-| `audio.js` | Music and sound, all synthesised: the band, the desk, the first station's song |
-| `stations.js` `song-*.js` | The radio: which stations there are, and a song for each |
-| `radio.js` `dial.js` `strings.js` | The hiss between stations and the player's own files; choosing on the screen; plucked strings for the songs |
+| `audio.js` | Music and sound, all synthesised: the band, the desk, the very first song |
+| `stations.js` `song-*.js` | The radio: which stations there are and the songs of each; the songs, a file each, fetched when they are needed |
+| `order.js` `tuner.js` | What comes next; when and how one song gives way to another, and whose instruments are kept |
+| `receiver.js` `dial.js` | The radio page; the rest of the radio on the screen: in the corner, on a board when a song begins, under a thumb |
+| `radio.js` `strings.js` | The hiss between stations and the player's own files; plucked strings for the songs |
 
 ## The loop (`game.js`)
 
@@ -91,13 +93,35 @@ tools can ride a run without drawing it.
 
 ### The radio
 
-- `STATIONS` (`stations.js`) is the dial, in order. A station is `{ id, freq, name, about, write }`; `write` returns its song when it is first asked for, and the
-  comment at the top of `stations.js` says what is in a song. `front` is the first song and lives in `audio.js`; `none` is silence; `own` is the player's files.
-- To add a station: a `song-name.js`, a line in `STATIONS`. `tests/music.test.mjs` plays it through and says what is missing. Listen in `dev/audio.html`.
-- `audio.tune(id)` hisses, makes the instruments of that song if it is the first time (they stay), and comes in on a downbeat in the section that suits the ride.
-  Nothing of the other stations is made while loading. `Bank.own(song)` caches; `Mixer.desk(song)` builds the channels of one station and drops those of the last.
-- `game.tune(id)` is the one way in for keys, pad, thumb and settings: it saves `settings.station`, tells `ui.dial` and then the sound. `own` is never saved,
-  because the files (`audio.shelf`) are gone with the page. They are played from where they are and go through the same tape as the band.
+- `STATIONS` (`stations.js`) is the dial, in order. A station is `{ id, freq, name, about, songs: [{ id, title, write }] }`. `all` comes first, has no songs of its own and
+  plays everybody's; `none` is silence; `own` is the player's files. The first song, `front`, is written in `audio.js` and made while the mountain is, so there is
+  music at once. Every other song is a file that `write` imports the first time somebody needs it: `readSong(id)` fetches it, `songOf(id)` is for songs that have been read.
+- **A new song**: `js/song-<word>.js`, and a line in the `songs` of its station: `{ id: 'thaw-2', title: 'Up to 20 letters', write: () => import('./song-<word>.js') }`.
+  **A new station**: a line in `STATIONS` at its place on the dial, with at least one song. Order, page, thumb and tests find both by themselves. What a song consists of
+  says the comment at the top of `stations.js`. `tests/music.test.mjs` plays every song of every station through and says what is missing; listen in `dev/audio.html`.
+- `Order` (`order.js`) knows what was on, what is on and what comes next, by name only. On `all` or with `shuffle` nothing comes back before everything has been on, and
+  on `all` never two songs of one station in a row while there is another. Everywhere else songs go in the order of the list, and on from the one heard there last.
+- `Tuner` (`tuner.js`) does it: `tune(station)`, `skip(by)`, `pick(song, station)`. Another station (`through`) means hiss at once and under it the instruments. Another song of
+  the same one (`over`) means the old one plays on until the new instruments are there, then a hand stops the record and the new one drops. After three minutes a song gives way by
+  itself: `tick` names an heir, and `Band.hand` lets it in at the end of a page, on the bar line, with nothing going on that wants to hear the old one out (`Band.settled`:
+  no jump, no fall, no time standing still, not on the way home), or with a landing that brings a new tune anyway (`Band.land`), because whoever jumps all the time never plays a page to
+  its end. A run begins with another song than the last one, if that one is ready; if not, it follows as soon as it is.
+- What comes next is made beforehand (`ahead`), one recording after the other and only while frames keep coming. A recording is called `${BAND}.${name}`, so songs of one band share
+  whatever has the same name, and strummed chords go by their notes. `Bank.keep` holds on to the song that is on and the next one, 9 to 27 MB each, to the one somebody is just
+  waiting for (`wanted`), and to as many others as fit into `ROOM`. The first song's instruments and the chimes, 43 MB, always stay. With one more band in the making a phone holds up to 130 MB and
+  everything else up to 210; on a trip over 45 songs it was 122 and 184.
+- A song that cannot be had is left out and the next one tried (`lost`), and that is for a while only: twenty seconds if its file did not come within seven (`LATE`, `AWAY`),
+  five minutes if it came and would not play (`BROKEN`). After three in a row only songs that are here already get a turn. If none is left, the old one plays on, on its own station,
+  and a board says so (`onLost`). `Order.next` names the song that is on when there is no other, but never settles for it, so the others come back once their time is up. So a lost line costs a song and never the sound, and nothing in here may set `audio.dead`: that would silence the mountain and the friends as well.
+- `game.radio('station' | 'song')` is the way in for key, pad and thumb, and works like Mute without waiting for a frame. The page and the settings go through `game.action`.
+  Whatever came of it, `tuner.onSong` tells `game.playing`, and that one tells the screen and saves: `dial` (the station), `heard` (the last song of each), `been` (this round of `all`)
+  and `shuffle`. `own` is never saved, because the files (`audio.shelf`) are gone with the page. The old `station` is not looked at any more: it said `front` for everybody who had never
+  chosen, and whoever has not chosen gets `all`.
+- While the page is open the band plays out loud whatever is going on behind it (`audio.listen`), and goes back to its place when it is closed.
+- On the screen (`dial.js`): the corner on title, briefing and pause, where a page is wide enough; in an upright one, and where a low one needs the corner itself, a button in the row
+  at the bottom. On the way down a board says what begins, and phones have a button under pause, or beside it on a page of 368 px and less, that brings up both boards. Where even that
+  has no room (less than 600 px across as well) it is the pause.
+- Riding with friends, everybody has a radio of their own, and nothing of it goes over the line.
 
 ## Rider state `R`
 
@@ -147,10 +171,11 @@ R = {
   grab,                 // null | 'indy' | 'melon' | 'mute' | 'tail', held
   boost,                // held
   back,                 // held: look over the shoulder
-  pressed }             // Set of one-shot actions: 'confirm' 'pause' 'reset' 'camera' 'radio' 'wave'
+  pressed }             // Set of one-shot actions: 'confirm' 'pause' 'reset' 'camera' 'wave'
 ```
 
-Mute does not wait for a frame: `input.onMute` is called by the key itself, so it works while a mountain is loading too.
+Mute does not wait for a frame: `input.onMute` is called by the key itself, so it works while a mountain is loading too. So does the radio, `input.onRadio('station' | 'song')`:
+`T` and `N`, or the right stick pressed, where a tap is the next station and holding it the next song.
 
 ## Events (`bus.emit(name, data)`)
 
@@ -767,11 +792,12 @@ Each has a test in `tests/repairs.test.mjs` that begins with the name of the fau
 
 ## Tests and tools
 
-`node --test` checks the parts that need no graphics: the mountain, the ride, tricks and scoring, the replay, the camera, the music, the governor.
+`node --test` checks the parts that need no graphics: the mountain, the ride, tricks and scoring, the replay, the camera, the governor. The band plays there on a sound card made of paper (`tests/paper.mjs`):
+every song (`music`), what follows what and what is kept (`radio`), keys, pad and page (`dial`), and somebody who does anything at any moment (`anything`).
 
 The rest drive headless Chromium (Playwright). Its graphics are done in software, so they are slow, and nothing they time says much about a real GPU.
 
-- `node tools/flow.mjs ride|menus|endless|avalanche|gear|lessons|levels|card` uses the real page like a person: chooses a level, drops in, steers, jumps, pauses, finishes, changes everything there is to change; goes from mountain to mountain on the run that never ends, and with an avalanche behind it until that has them; rides First Tracks as a beginner who only does what the boards say; rides every level to its end.
+- `node tools/flow.mjs ride|menus|endless|avalanche|gear|radio|lessons|levels|card` uses the real page like a person: chooses a level, drops in, steers, jumps, pauses, finishes, changes everything there is to change; goes from mountain to mountain on the run that never ends, and with an avalanche behind it until that has them; goes through songs and stations with mouse, keys and thumb; rides First Tracks as a beginner who only does what the boards say; rides every level to its end.
 - `node tools/together.mjs run|end|lost|doors|open|voice|crowd [port]` needs `npx wrangler dev` running: two browsers in one room over a line that is slow and stalls, and how far what each sees of the other is from what happened; `voice` has them talk to each other through a made-up microphone and listens to what comes out; `crowd` is one browser among forty simulated riders.
 - `node tools/crowd.mjs [people] [seconds] [port] [together|spread|open]`: so many riders without browsers. How long a state is on the way by distance, and what the server has to work for it. `VOICES=8` has eight of them talk all the time.
 - `node tools/board.mjs list|hush|off|try`: the board of the day from outside. `BOARD=http://localhost:8787 node tools/board.mjs try` hands in some hundred rides to `npx wrangler dev` and says what the server had to work for them.

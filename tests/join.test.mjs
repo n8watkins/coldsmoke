@@ -31,16 +31,17 @@ const SHAPES = [
   { quality: 'auto', auto: 'medium', music: 0.7, effects: 0.8, muted: false, station: 'thaw', outfit: 1, keys: true, seed: 7, condition: 'aurora' },
   { quality: 'medium', music: 0.7, effects: 0.8, muted: false, station: 'thaw', outfit: 1, gear: 'ski', keys: true, seed: 7, condition: 'bluebird' },
   { quality: 'high', music: 0.7, effects: 0.8, muted: false, station: 'thaw', gear: 'ski', keys: true, seed: 7, condition: 'bluebird', look: MIX, own: packLook(MIX) },
+  { quality: 'high', music: 0.7, effects: 0.8, muted: false, station: 'thaw', gear: 'ski', keys: true, seed: 7, condition: 'bluebird', look: MIX, dial: 'bolts', heard: { bolts: 'bolts' }, been: ['front', 'bolts'], shuffle: true },
 ];
 test('settings of every earlier version are read, written and read again without loss', () => {
   for (const old of SHAPES) {
     const store = storage({ settings: old }), g = tab(store), want = readLook(old.look ?? old.outfit);
     const same = (s) => { for (const k in old) if (k !== 'outfit') assert.deepEqual(s[k], old[k], `${k} of ${JSON.stringify(old)}`); assert.deepEqual(s.look, want); assert(!('outfit' in s)); };
     same(g.settings); g.save(); if (old.look) same(store.all.settings); same(tab(store).settings);
-    g.settings.keys = !g.settings.keys; g.save(); g.save(); const again = tab(store).settings; assert.equal(again.keys, g.settings.keys); assert.deepEqual(again.look, want); assert.equal(again.own, old.own); assert.equal(again.gear, old.gear ?? 'board'); assert.equal(again.station, old.station ?? 'front');
+    g.settings.keys = !g.settings.keys; g.save(); g.save(); const again = tab(store).settings; assert.equal(again.keys, g.settings.keys); assert.deepEqual(again.look, want); assert.equal(again.own, old.own); assert.equal(again.gear, old.gear ?? 'board'); assert.equal(again.dial, old.dial ?? 'all');
   }
   assert.equal(readyOf(readLook(MIX)), -1);
-  for (const bad of [null, 5, 'x', [], { look: 7, own: 3, gear: 9, station: {} }, { outfit: 'red', own: packLook(READY[1].look) }]) { const s = tab(storage({ settings: bad })).settings; assert.deepEqual(s.look, readLook(s.look)); assert.equal(s.gear, 'board'); assert.equal(s.station, 'front'); assert(!('own' in s)); }
+  for (const bad of [null, 5, 'x', [], { look: 7, own: 3, gear: 9, station: {} }, { outfit: 'red', own: packLook(READY[1].look) }]) { const s = tab(storage({ settings: bad })).settings; assert.deepEqual(s.look, readLook(s.look)); assert.equal(s.gear, 'board'); assert.equal(s.dial, 'all'); assert(!('own' in s)); }
   const later = storage({ settings: { ...SHAPES[5], nickname: 'Yeti' } }), g = tab(later); g.settings.music = 0.1; g.save(); assert.equal(later.all.settings.nickname, 'Yeti'); // from a version yet to come
 });
 

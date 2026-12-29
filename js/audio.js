@@ -1,20 +1,20 @@
 // Coldsmoke's sound: music, wind, snow and every landing, synthesised here. There are no samples on disk.
 //
 //   1  Time, pitch, small tools
-//   2  The song      the first station's: chords, tunes, grooves and sections, written as little text scores
+//   2  The song      the very first one: chords, tunes, grooves and sections, written as little text scores
 //   3  Samples       recipes for instruments, drums and effects, rendered once after the first click
 //   4  Mixer         buses, ducking, echo, reverb, the master chain
 //   5  Band          plays the song just ahead of the audio clock and follows the ride
 //   6  Mountain      wind, board, rails, boost and one-shots
 //   7  GameAudio     the class the game talks to
 //
-// The other stations on the dial are in stations.js, each a song of its own for the same band.
+// All the other songs are in files of their own, see stations.js. When one of them is on, and what comes after it, is up to tuner.js.
 //
 // Sections 3 to 6 do not care whether their context is live or offline, so dev/audio.html can render a
 // whole run faster than real time and we can measure the mix instead of guessing at it.
 import { clamp, sat, lerp, smooth, damp, rng, TAU } from './math.js';
-import { stationOf } from './stations.js';
-import { hiss, Shelf } from './radio.js';
+import { songLine } from './stations.js';
+import { Tuner } from './tuner.js';
 import { SLIDE } from './avalanche.js';
 
 // ================================================================================================
@@ -70,11 +70,11 @@ const CHORDS = {
 
 // Tunes: 'D5:3 r:2 A5:11' is note:length in sixteenths. Bar lines are for the reader.
 const tune = (s) => {
-  const out = []; let at = 0;
+  const out = []; let at = 0, was = 0;
   for (const word of s.split(/[\s|]+/)) if (word) {
-    const [n, len] = word.split(':');
-    if (n !== 'r') out[at] = { note: note(n), len: +len };
-    at += +len;
+    const [n, len] = word.split(':'), m = n === 'r' ? 0 : note(n);
+    if (m) out[at] = { note: m, len: +len, slide: was && was - m }; // how far away the note is that it follows on from, for instruments that glide
+    was = m; at += +len;
   }
   return out;
 };
@@ -451,7 +451,7 @@ const PLAYLIST = {
 // All of that in one hand. The band plays whatever song it is given, so a station that brings the same things can take over at any
 // bar line: see "A song" in stations.js for what each of them means, and what else there can be.
 const SONG = {
-  STEP, BAR, SWING, TICK: STEP, CHORDS, SECTIONS, PLAYLIST, GROOVES, FILLS, NUDGE, BASS, COMPS, NEED,
+  id: 'front', STEP, BAR, SWING, TICK: STEP, CHORDS, SECTIONS, PLAYLIST, GROOVES, FILLS, NUDGE, BASS, COMPS, NEED,
   HOME: 'G', RIPE: [3, 8], TURN: 4, KEY: [1, 2, 4, 6, 7, 9, 11], SHIFT: 0,
 };
 // The words a station's song is written in. It is only read when somebody first tunes in to it.
@@ -469,12 +469,22 @@ const beat = (i) => (i % 4 === 0 ? 1 : i % 2 === 0 ? 0.88 : 0.76);
 const strum = (s) => hand(s, (c) => ({ v: c / 9 }));
 const walk = (s) => hand(s, (d, i) => ({ d, v: beat(i) }));
 const pick = (s) => hand(s, (c, i) => ({ d: parseInt(c, 12), v: beat(i) }));
-const written = {};
+const written = { [songLine('').id]: SONG };
+// Most songs are in files of their own, so the page does not have to wait for them. This one fetches what is missing.
+export async function readSong(id) {
+  const line = songLine(id); if (written[line.id]) return written[line.id];
+  const words = WORDS(), it = await line.write(words);
+  return ready(line.id, it.default ? it.default(words) : it);
+}
+// A song that has been read, by its name or that of a station, which stands for the first one there.
 export function songOf(id) {
+  const line = songLine(id); if (written[line.id]) return written[line.id];
+  const it = line.write(WORDS()); if (it.then) { it.catch(() => {}); throw new Error(`Nobody has read the song "${line.id}" yet, see readSong`); }
+  return ready(line.id, it);
+}
+function ready(id, it) {
   if (written[id]) return written[id];
-  const write = stationOf(id)?.write;
-  if (!write) return SONG;
-  const song = { TICK: 0, HOME: 'home', RIPE: [2, 4], TURN: 2, SHIFT: 0, NUDGE, ...write(WORDS()), id };
+  const song = { TICK: 0, HOME: 'home', RIPE: [2, 4], TURN: 2, SHIFT: 0, NUDGE, ...it, id };
   song.STEP = 15 / song.BPM; song.BAR = 16 * song.STEP; song.SWING = (song.LAZY || 0) * song.STEP; song.SHUFFLE = (song.ROLL || 0) * song.STEP;
   // Chimes and calls want sixteenths of about a tenth of a second, whatever the song's own are.
   song.TICK = song.STEP / Math.max(1, Math.round(song.STEP / 0.08));
@@ -1102,30 +1112,57 @@ function throat(p, { f0, a, open, rough, air }) {
 const seedOf = (name) => { let h = 7; for (const c of name) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h >>> 0; };
 
 class Bank {
-  constructor(rate) { this.rate = rate; this.raw = rawNoise(rate); this.got = {}; this.turn = {}; this.since = this.gap = 0; }
+  constructor(rate) { this.rate = rate; this.raw = rawNoise(rate); this.got = {}; this.turn = {}; this.since = this.gap = 0; this.making = {}; this.owned = {}; this.wanted = new Set(); }
 
-  // Rendered on the browser's own threads, a few at a time, in the order given.
-  async load(names, recipes = RECIPES, gently = false) {
-    const queue = [...names], worker = async () => { while (queue.length) { const n = queue.shift(); this.got[n] = await this.cook(n, recipes[n], gently); } };
-    await Promise.all(gently ? [worker(), worker()] : [worker(), worker(), worker()]);
-  }
-  // A station's own instruments, made when it is first tuned in to and kept from then on. Whatever is struck as a whole chord is
-  // recorded as one: 'chug Em', 'chug G' and so on for the chords of every section that asks for it.
-  own(song) {
-    return ((this.mine ||= {})[song.id] ||= (async () => {
-      const all = {}; song.OWN = {};
-      for (const [name, spec] of Object.entries(song.RECIPES || {})) {
-        if (!spec.strum) { all[song.OWN[name] = `${song.id}.${name}`] = spec; continue; }
-        const users = Object.values(song.SECTIONS).filter((s) => s.parts?.some((p) => song.PARTS[p].chord && song.PARTS[p].on === name));
-        for (const id of new Set(users.flatMap((s) => s.chords))) {
-          all[song.OWN[`${name} ${id}`] = `${song.id}.${name} ${id}`] = { ...spec, make: (p) => spec.make(p, song.CHORDS[id]) };
-        }
+  // Rendered on the browser's own threads, a few at a time, in the order given, until `going` says that nobody is waiting for them any more.
+  async load(names, recipes = RECIPES, { gently = false, hands = gently ? 2 : 3, going = () => true } = {}) {
+    const queue = [...names], worker = async () => {
+      while (queue.length && going()) {
+        const n = queue.shift(); if (this.got[n]) continue;
+        await (this.making[n] ||= this.cook(n, recipes[n], gently).then((all) => { this.got[n] = all; }).finally(() => { delete this.making[n]; }));
       }
-      await this.load(Object.keys(all), all, true);
-    })().catch((e) => { delete this.mine[song.id]; throw e; })); // try again next time
+    };
+    await Promise.all(Array.from({ length: hands }, worker));
+  }
+  // What a song brings along, by the names its recordings go by. A thing recorded for one song of a band is there for all of them. Whatever is
+  // struck as a whole chord is recorded as one, 'chug Em', 'chug G' and so on for the chords of every section that asks for it, and what
+  // counts there are the notes, since two songs may well call the same chord by different names.
+  list(song) {
+    const all = {}, band = song.BAND || song.id; song.OWN = {};
+    for (const [name, spec] of Object.entries(song.RECIPES || {})) {
+      if (!spec.strum) { all[song.OWN[name] = `${band}.${name}`] = spec; continue; }
+      const users = Object.values(song.SECTIONS).filter((s) => s.parts?.some((p) => song.PARTS[p].chord && song.PARTS[p].on === name));
+      for (const id of new Set(users.flatMap((s) => s.chords))) {
+        const c = song.CHORDS[id];
+        all[song.OWN[`${name} ${id}`] = `${band}.${name} ${c.bass}/${c.five} ${c.pad}`] = { ...spec, seed: `${band}.${name} ${id}`, make: (p) => spec.make(p, c) };
+      }
+    }
+    return all;
+  }
+  // Has it made, unless somebody else has already. Says whether everything is there now, which it is not if nobody waited for the end of it.
+  async own(song, how) {
+    const all = this.list(song), names = Object.keys(all);
+    for (const n of names) this.owned[n] = true;
+    this.wanted.add(names); await this.load(names, all, { gently: true, ...how }).finally(() => this.wanted.delete(names));
+    return names.every((n) => this.got[n]);
+  }
+  has(song) { return Object.keys(this.list(song)).every((n) => this.got[n]); }
+  size(names = Object.keys(this.got)) { return names.reduce((sum, n) => sum + (this.got[n] || []).reduce((s, { buf: b }) => s + b.length * b.numberOfChannels * 4, 0), 0); }
+  // Lets go of what is not needed. The first two songs of the list, the one that is on and the one that comes next, stay whatever they take, the
+  // rest for as long as there is room for them, in bytes. What a song is just being made with stays as well: somebody is waiting for the whole of it.
+  keep(songs, room) {
+    const stay = new Set(); let sum = 0;
+    for (const [i, song] of songs.entries()) {
+      const more = Object.keys(this.list(song)).filter((n) => !stay.has(n)), size = this.size(more);
+      if (i > 1 && sum + size > room) break;
+      for (const n of more) stay.add(n); sum += size;
+    }
+    for (const names of this.wanted) for (const n of names) stay.add(n);
+    for (const n of Object.keys(this.owned)) if (!stay.has(n) && !this.making[n]) { delete this.got[n]; delete this.owned[n]; }
+    return sum;
   }
   async cook(name, spec, gently) {
-    const seed = seedOf(name), takes = [];
+    const seed = seedOf(spec.seed || name), takes = [];
     if (spec.profile) {
       for (const root of spec.roots) {
         takes.push({ root, loop: true, buf: ensemble(hz(root), spec.profile, seed + root) });
@@ -1266,31 +1303,32 @@ class Mixer {
     const yields = p.amp(1, loud); this.yields = knob(yields.gain, 0.5); // the music steps back from a wall of snow
     this.music = p.amp(1, yields); this.sfx = p.amp(1, loud); this.inner = p.amp(1, this.master);
     this.hall = new Hall(p, loud); this.verb = this.hall.in;
-    // Echo: ping-pong in dotted eighths, so every bell answers itself across the beat.
-    const both = ctx.createChannelMerger(2); both.connect(this.echoes = p.amp(0.8, loud)); both.connect(p.amp(0.25, this.verb));
-    const L = ctx.createDelay(1), R = ctx.createDelay(1); L.delayTime.value = R.delayTime.value = 3 * STEP;
-    L.connect(both, 0, 0); R.connect(both, 0, 1);
-    this.echo = p.hp(420, 0.5, L);
-    L.connect(p.amp(0.62, R)); R.connect(p.amp(0.5, p.lp(3600, 0.4, L)));
-    this.mVerb = p.amp(1, this.verb); this.mEcho = p.amp(1, this.echo); this.sVerb = p.amp(1, this.verb); this.sEcho = p.amp(1, this.echo);
+    this.echoes = p.amp(0.8, loud); this.echoes2 = p.amp(0.25, this.verb);
+    this.mVerb = p.amp(1, this.verb); this.sVerb = p.amp(1, this.verb); this.sEcho = p.amp(1); this.sEcho.disconnect();
     this.wash = p.amp(1, this.mVerb); // opens up when the rider does
 
     // Music: everything with weight goes through `tape` (which can grind to a halt) and `lid` (which shuts in the air).
     this.stage = p.amp(1, this.music);
     const lid2 = p.lp(20000, 0.5, this.stage), lid1 = this.lid = p.lp(20000, 0.7, lid2);
     this.lids = [lid1.frequency, lid2.frequency];
-    this.delays = [L.delayTime, R.delayTime]; this.radio = p.amp(1, this.master); // the hiss between two stations
+    this.radio = p.amp(1, this.master); // the hiss between two stations
+    this.gone = []; this.much = 1; // desks that still ring, and how loud the music is
     this.desk(SONG);
     this.hill();
   }
 
-  // The channels a song is played on. A station that comes on brings its own, and those of the one before go out with it.
-  desk(song) {
+  // The channels a song is played on. One that comes on brings a desk of its own, and the one before it is taken down: at once, or, if there
+  // are any seconds to `fade`, it falls silent from `t` on and goes when its last echo has died away. Then it opens at `t` too.
+  desk(song, t = 0, fade = 0) {
     const { ctx, p } = this, fader = { ...FADER, ...song.FADER }, at = (name, to) => p.amp(dB(fader[name]), to);
-    for (const m of this.motors || []) m.stop();
-    this.motors = []; this.level?.disconnect();
-    for (const d of this.delays) d.value = (song.ECHO || 3) * song.STEP;
+    if (this.level) {
+      const { level, sub, ways, motors, mEcho } = this;
+      this.gone.push({ ways, motors, mEcho, end: fade ? t + fade + 6 : 0 });
+      if (fade) { sub.gain.setTargetAtTime(0, t - 0.004, 0.002); level.gain.cancelScheduledValues(t); level.gain.setTargetAtTime(0, t, fade / 5); } else this.clear(0);
+    }
+    this.motors = []; this.answer((song.ECHO || 3) * song.STEP);
     this.level = p.amp(1, song.GAIN ? p.amp(dB(song.GAIN), this.lid) : this.lid);
+    if (fade) { this.level.gain.value = 0; this.level.gain.setValueAtTime(1, t); }
     this.tape = ctx.createDelay(1); this.tape.connect(song.WOW ? this.wow(song.WOW) : this.level);
     this.drumCut = p.lp(18000, 0.6, this.tape);
     this.drums = p.amp(1, this.drumCut);
@@ -1306,10 +1344,11 @@ class Mixer {
     this.halo = at('halo', this.music); // never filtered: this is the light above the clouds
     this.breath = p.lp(900, 0.5, at('breath', this.stage)); // what goes on when the tape has stopped
     // How much of each goes to the hall and to the echo, in dB.
-    const send = (from, verb, echo, v = this.wash, e = this.mEcho) => {
-      if (verb) from.connect(p.amp(dB(verb), v));
-      if (echo) from.connect(p.amp(dB(echo), e));
+    const send = (from, verb, echo) => {
+      if (verb) { const way = p.amp(dB(verb), this.wash); from.connect(way); this.ways.push(way); }
+      if (echo) from.connect(p.amp(dB(echo), this.mEcho));
     };
+    this.ways.push(this.level, this.halo, this.breath); // whatever leads out of here
     send(this.snare, -17); send(this.ghost, -14); send(this.rim, -10, -14); send(this.crash, -14); send(this.impact, -14);
     send(this.padCut, -20); send(this.comp, -24, -26); send(this.voice, -8, -12); send(this.halo, -2, -8);
     send(this.bell, -9, -5); send(this.pluck, -12, -8); send(this.arp, -8, -4);
@@ -1323,6 +1362,23 @@ class Mixer {
     }
     if (song.SILENT) this.impact = this.crash = this.halo = this.breath = null; // nothing for landings and jumps to play on either
   }
+  // Echo: ping-pong in dotted eighths, unless the song says otherwise, so every bell answers itself across the beat. Each desk has one of its own,
+  // or the last words of a song would come back in the time of the next.
+  answer(time) {
+    const { ctx, p } = this, both = ctx.createChannelMerger(2); both.connect(this.echoes); both.connect(this.echoes2);
+    const L = ctx.createDelay(1), R = ctx.createDelay(1); L.delayTime.value = R.delayTime.value = time;
+    L.connect(both, 0, 0); R.connect(both, 0, 1);
+    const echo = p.hp(420, 0.5, L);
+    L.connect(p.amp(0.62, R)); R.connect(p.amp(0.5, p.lp(3600, 0.4, L)));
+    this.mEcho = p.amp(this.much, echo); this.sEcho.disconnect(); this.sEcho.connect(echo); this.ways = [both];
+  }
+  // Desks nobody plays on any more.
+  clear(now) {
+    for (const d of this.gone) if (d.end <= now) { for (const m of d.motors) m.stop(); for (const w of d.ways) w.disconnect(); d.off?.(); d.off = null; d.done = true; }
+    if (this.gone[0]?.done || this.gone.at(-1)?.done) this.gone = this.gone.filter((d) => !d.done);
+  }
+  // How loud the music is, with everything it leaves in the hall and the echo.
+  loud(v, t, tc) { this.much = v; for (const g of [this.music, this.mVerb, this.mEcho, ...this.gone.map((d) => d.mEcho)]) g.gain.setTargetAtTime(v, t, tc); }
   // A tape machine that has seen better days: the whole song drifts by a few cents, slowly and never quite evenly.
   wow([depth, rate]) {
     const { ctx, p } = this, d = ctx.createDelay(0.1); d.delayTime.value = 0.02; d.connect(this.level);
@@ -1378,6 +1434,7 @@ class Mixer {
 // 5. Band
 // ================================================================================================
 
+const APART = ['climb', 'glory', 'snowed', 'dig', 'summit']; // pages that no other song may follow
 const ladder = (pad, from, n) => { // chord tones upward from a note, as many as asked
   const set = new Set(pad.map((m) => m % 12)), out = [];
   for (let m = from; out.length < n; m++) if (set.has(m % 12)) out.push(m);
@@ -1415,6 +1472,8 @@ class Band {
     this.since = 0; this.landed = false; this.back = 0; // when this tune began, was there a big landing yet, where to go on after a jump
     this.still = null; this.dipped = false; // time stands still, or nearly: see `hold` and `dip`
     this.white = 0;                         // how deep in a cloud: see `veil`
+    this.heir = null; this.handing = this.slowing = this.aloft = false; // the song that takes over at the end of a page, whether this bar leads up to it and how, is the board off the snow
+    this.place = null; // where the music was before somebody began to choose by ear, see `listen`
     this.rung = 0; this.proud = 0;          // how far up the stairs the gates have come; when the last horn call is over
     this.onNote = null; // dev tools draw the piano roll from this
     // The sub is one oscillator for the whole game: it glides and never clicks.
@@ -1426,20 +1485,22 @@ class Band {
   // ---- Transport ----
   begin(name, t) { this.name = name; this.sec = this.song.SECTIONS[name]; this.pos = 0; this.t = this.began = this.since = t; this.enter(); }
   enter() { this.take = this.visits[this.name] | 0; this.visits[this.name] = this.take + 1; this.cutAt = this.sec.chords.length; }
-  // Another station. Its instruments are ready and nobody hears the old one any more, so it comes in at `t` with the music that belongs
-  // here: the same page of the story if this is one that every song has, or else a big tune for this part of the mountain.
-  tune(song, t = this.ctx.currentTime + 0.03) {
-    const { mix, floating, dipped, still, name } = this;
+  // Another song. Its instruments are ready, and it comes in at `t` with the music that belongs here: the same page of the story if this is one
+  // that every song has, or else a big tune for this part of the mountain. Between two stations nobody hears the old one any more, and it is
+  // simply cut off. With `fade` it plays up to `t`, rings on for that many seconds, and the new one answers it with a bang.
+  tune(song, t = this.ctx.currentTime + 0.03, { page, fade = 0 } = {}) {
+    const { mix, floating, dipped, still, name } = this, { sub } = mix; if (this.place) page ||= 'fall';
     this.tear(t); for (const v of [...(this.halo || []), this.dust]) if (v) this.release(v, t, 0.05);
-    for (const v of this.voices) if (!v.free && !v.held) { v.out.disconnect(); v.end = 0; } // what still rings would go on ringing in the hall
-    this.song = song; mix.desk(song); this.subAmp.disconnect(); this.subAmp.connect(mix.sub);
-    this.on = {}; this.visits = {}; this.changes = []; this.chord = null; this.turn = 0; this.back = 0; this.halo = this.fill = null;
-    const story = ['title', 'results', 'snowed', 'dig'].includes(name) ? name : name === 'summit' ? 'results' : null, next = story || this.follow(true);
-    if (!story) { this.visits[next] = 1; this.landed = true; this.heat = Math.max(this.heat, 0.62); this.cap = Math.max(this.cap, 0.62); }
-    this.begin(next, t);
+    for (const v of this.voices) if (!v.free && !v.held) { if (fade) { v.src.stop(t + fade); v.end = Math.min(v.end, t + fade); } else { v.out.disconnect(); v.end = 0; } } // or it would go on ringing in the hall
+    this.song = song; mix.desk(song, t, fade); this.subAmp.connect(mix.sub);
+    if (fade) mix.gone.at(-1).off = () => this.subAmp.disconnect(sub); else this.subAmp.disconnect(sub);
+    this.on = {}; this.visits = {}; this.turn = 0; this.back = 0; this.halo = this.fill = null; if (!fade) { this.changes = []; this.chord = null; }
+    const story = page || (['title', 'results', 'snowed', 'dig'].includes(name) ? name : name === 'summit' ? 'results' : null), next = story || this.follow(true);
+    if (!story || page === 'fall') { this.visits[next] = 1; this.landed = true; this.heat = Math.max(this.heat, 0.62); this.cap = Math.max(this.cap, 0.62); }
+    this.begin(next, t); if (fade) this.drop = true;
     this.dust = song.DUST ? this.play('dust', undefined, t, song.DUST, mix.dust, { attack: 0.4, dear: true, free: true }) : null;
     if (floating) { mix.drums.gain.value = 0.12; this.halo = this.glow(0.22, 0.5); }
-    if (still) this.hold(); else if (dipped) this.dip();
+    if (still && !page) this.hold(); else if (dipped && !page) this.dip();
   }
   // Change section at the next bar line.
   go(name) { this.pending = name === this.name ? null : name; }
@@ -1447,7 +1508,7 @@ class Band {
   run(horizon) {
     if (!this.sec) return;
     const now = this.ctx.currentTime;
-    this.reap(now);
+    this.reap(now); this.mix.clear(now);
     this.room = this.max + 16 * horizon; // notes that are only written down yet weigh next to nothing
     // After a long stall, catch up silently instead of playing everything at once.
     while (this.t < now - 0.03) { if (this.pos % 16 === 0 && !this.still) this.bar(now); this.advance(); }
@@ -1457,10 +1518,23 @@ class Band {
     const { STEP } = this.song;
     this.t += STEP * (this.floating && !this.still ? this.lean() : 1); this.pos++;
     if (this.pos % 16 || this.still) return;
+    if (this.handing && (this.pending || !this.settled || !this.heir)) this.stay(this.t);
     if (this.pending) { this.jump(this.pending); this.pending = null; }
     else if (this.floating) { if (this.pos / 16 >= this.sec.chords.length) this.pos = 0; } // what comes next is for the landing to say
-    else if (this.pos / 16 >= this.cutAt) this.jump(this.sec.then || this.follow());
+    else if (this.pos / 16 >= this.cutAt) { if (this.handing) this.hand(); else this.jump(this.sec.then || this.follow()); }
   }
+  // Is this a page that another song may follow? The end of a tune, and nothing going on that wants to hear this one to its end: a jump, a fall,
+  // a horn call, time that stands still, the climb to something big or the way home.
+  get settled() { const { sec, name } = this; return !this.floating && !this.aloft && (!sec.then || sec.then === name) && this.idle(this.t); }
+  idle(t) { return !this.still && !this.dipped && this.proud < t && !APART.includes(this.name) && !this.song.PLAYLIST[this.zone]?.includes('glory'); }
+  // The heir takes over, here and now. What led up to it has been playing for a bar, see `bar`.
+  hand() {
+    const { heir, t } = this; this.heir = null; this.handing = this.slowing = false;
+    this.tune(heir, t, { fade: this.quiet ? 2 : 0.6 }); this.onHand?.(heir, t);
+  }
+  // Or it does not after all, because somebody jumps or falls at the last moment.
+  stay(t = this.ctx.currentTime) { if (this.slowing) this.mix.unbrake(t); this.handing = this.slowing = false; }
+  get quiet() { const { groove } = this.sec; return !groove || groove === 'rest'; }
   // `drop` remembers that the last section ended in silence, which the next one has to answer with a bang.
   jump(name) {
     if (this.sec.then !== name) this.since = this.t; // a hello and its build-up are one tune
@@ -1514,7 +1588,7 @@ class Band {
       if (v.t >= t - 0.002) { v.out.disconnect(); v.end = 0; }
       else if (v.held && v.end > t) this.release(v, t, 0.05);
     }
-    this.pads.length = 0;
+    this.pads.length = 0; if (this.handing) this.stay(t);
     for (const n of [this.osc, mix.drumCut, mix.padCut, mix.reeseCut]) n.frequency.cancelScheduledValues(t);
     for (const [n, rest] of [[this.subAmp, 0], [mix.duckBass, 1], [mix.duckPad, 1]]) { n.gain.cancelScheduledValues(t); n.gain.setTargetAtTime(rest, t, 0.01); }
     this.changes = this.changes.filter((c) => c.t < t);
@@ -1531,13 +1605,15 @@ class Band {
   release(v, t, tc) { v.g.gain.cancelScheduledValues(t); v.g.gain.setTargetAtTime(0, t, tc); v.end = t + tc * 7; v.src.stop(v.end); }
 
   // One sampled note. Without `hold` it rings for as long as the sample does. `dear` notes play even when the band is
-  // at full stretch, and `free` ones are not part of the score, so tearing up the page leaves them ringing.
-  play(name, midi, t, vel, to, { hold, attack = 0, release = 0.03, dear = false, free = false, from = 0, rate = 1, pan } = {}) {
+  // at full stretch, and `free` ones are not part of the score, so tearing up the page leaves them ringing. With `glide` it sets out
+  // `slide` semitones away and gets there after so many seconds.
+  play(name, midi, t, vel, to, { hold, attack = 0, release = 0.03, dear = false, free = false, from = 0, rate = 1, pan, glide = 0, slide = 0 } = {}) {
     const s = to && this.bank.take(this.song.OWN?.[name] || name, midi);
     if (!s || (!dear && this.voices.length >= this.room)) return null;
     if (this.onNote) this.onNote(name, midi, t, hold, vel, to);
     const c = this.ctx, src = c.createBufferSource(), g = c.createGain(), k = rate * (midi === undefined ? 1 : 2 ** ((midi - s.root) / 12));
     src.buffer = s.buf; src.playbackRate.value = k;
+    if (glide && slide) { src.playbackRate.setValueAtTime(k * 2 ** (slide / 12), t); src.playbackRate.exponentialRampToValueAtTime(k, t + glide); }
     // Attacks are curves toward a target, not ramps: a cancelled ramp jumps back to where it began, and that is a click.
     if (attack) { g.gain.value = 0; g.gain.setTargetAtTime(vel, t, attack / 3); } else g.gain.value = vel;
     let out = g;
@@ -1597,7 +1673,11 @@ class Band {
     this.fill = null;
     if (g && this.on.snare && sec.groove !== 'half') this.fill = last ? FILLS[Math.floor(this.r() * FILLS.length)] : b % 4 === 3 ? { ...NUDGE } : null;
     if (b === 0 && g && this.on.kick && sec.groove !== 'rest') { this.hit('crash', t, 0.9); if (this.drop) this.play('impact', undefined, t, 0.8, mix.impact); }
-    if (sec.riser && b === sec.chords.length - sec.riser) this.sweep(t, sec.riser * BAR - 2 * STEP, 380, 5200, 0.004, 0.32);
+    this.handing = last && !!this.heir && this.settled;
+    if (this.handing && !this.quiet && !sec.gap) { // a hand on the tape, or a wave that everything holds its breath for
+      if (this.song.CALM) { this.slowing = true; mix.brake(t + 12 * STEP, 4 * STEP); } else this.sweep(t, BAR - STEP, 380, 5200, 0.004, 0.32);
+    }
+    else if (sec.riser && b === sec.chords.length - sec.riser) this.sweep(t, sec.riser * BAR - 2 * STEP, 380, 5200, 0.004, 0.32);
     else if (last && g && this.on.kick && sec.groove !== 'rest') this.sweep(t + BAR / 2, BAR / 2, 700, 4200, 0.003, 0.16);
     this.reeseBar(t);
   }
@@ -1616,8 +1696,8 @@ class Band {
   drums(s, t) {
     const { on, groove: g, fill, mix } = this;
     if (!g) return;
-    const i = (this.b % 2) * 16 + s, hush = this.sec.gap && this.b === this.sec.chords.length - 1 && s >= 8; // the held breath before a drop
-    if (hush) return;
+    const i = (this.b % 2) * 16 + s;
+    if (this.hushed(s)) return;
     const pick = (k) => (on[k] ? (fill && fill[k] ? fill[k][s] : g[k]?.[i]) || 0 : 0);
     const k = pick('kick'), sn = pick('snare'), gh = pick('ghost'), h = pick('hat'), o = pick('open'), r = pick('ride'), rim = pick('rim');
     if (k) { this.hit('kick', t, k, mix.kick, { dear: true }); mix.pump(t, k * (this.song.PUMP ?? 1)); }
@@ -1636,15 +1716,18 @@ class Band {
     if (on.brk) {
       const chop = fill?.chop;
       if (chop) { const per = 16 / chop.length; if (s % per === 0) this.slice(t, chop[s / per], per); }
-      else if (s === 0) this.slice(t, (this.b % 2) * 16, 16);
+      else if (s === 0) this.slice(t, (this.b % 2) * 16, this.holding ? 8 : 16);
     }
   }
+  // The held breath before a drop, or before another song: half a bar, and there the bass and the chords wait as well.
+  hushed(s) { return s >= 8 && ((this.sec.gap && this.b === this.sec.chords.length - 1) || this.holding); }
+  get holding() { return this.handing && !this.song.CALM && !this.quiet; }
   slice(t, from, len) { const { STEP } = this.song; this.play('brk', undefined, t, 1, this.mix.brk, { from: from * STEP, hold: len * STEP - 0.006, attack: 0.002, release: 0.003 }); }
 
   bass(s, t) {
     const { STEP, BASS } = this.song;
     const line = BASS[this.sec.bass];
-    if (!line) return;
+    if (!line || (s >= 8 && this.holding)) return;
     let at = 0;
     for (const n of line[this.b % 2]) {
       if (at === s) {
@@ -1666,6 +1749,7 @@ class Band {
     const { STEP } = this.song;
     const root = this.chord.bass, m = root + 12 > 48 ? root : root + 12, wide = (this.sec.dark ? 1.5 : 1) * (0.55 + 1.3 * this.lvl);
     const mouth = (f, step, tc) => this.mix.reeseCut.frequency.setTargetAtTime(f * wide, t + step * STEP, tc);
+    if (this.holding) { this.play('reese', m, t, 0.8, this.mix.reese, { attack: 0.02, hold: 8 * STEP - 0.03, release: 0.02 }); mouth(700, 0, 0.12); return; }
     this.play('reese', m, t, 0.8, this.mix.reese, { attack: 0.02, hold: 10 * STEP - 0.03, release: 0.02 });
     this.play('reese', m, t + 10 * STEP, 0.7, this.mix.reese, { attack: 0.012, hold: 5 * STEP, release: 0.02 });
     mouth(700, 0, 0.12); mouth(260, 5, 0.16); mouth(900, 10, 0.09); mouth(300, 13, 0.1);
@@ -1674,7 +1758,7 @@ class Band {
   keys(s, t) {
     const { STEP, COMPS } = this.song;
     const c = COMPS[this.sec.comp];
-    if (!c || !this.on.comp) return;
+    if (!c || !this.on.comp || (s >= 8 && this.holding)) return;
     const v = c[this.b % 2][s];
     const { sway = 0 } = this.sec, pan = (s < 8 ? -sway : sway) * (this.b % 2 ? -1 : 1);
     if (v) this.play('stab ' + this.sec.chords[this.b], undefined, t, v ** 1.3 * STAB, this.mix.comp, { hold: (s % 4 ? 1.6 : 2.4) * STEP, release: 0.05, pan });
@@ -1689,13 +1773,13 @@ class Band {
       // One bar takes it from left to right, the next one back again.
       const pan = l.sway && l.sway * Math.cos(Math.min(1, this.pos % 16 / 9) * Math.PI) * (this.b % 2 ? 1 : -1);
       if (l.on === 'voice') this.play('voice', m, t, accent * 0.5, this.mix.voice, { attack: 0.05, hold: n.len * STEP, release: 0.09, dear: true });
-      else this.play(l.on, m, t, accent, this.mix[l.on], { dear: true, pan, ...(l.on === 'keys' && { hold: n.len * STEP * 1.2, release: 0.1 }), ...(HOW?.[l.on] && { ...HOW[l.on], hold: n.len * STEP * HOW[l.on].hold }) });
+      else this.play(l.on, m, t, accent, this.mix[l.on], { dear: true, pan, ...(l.on === 'keys' && { hold: n.len * STEP * 1.2, release: 0.1 }), ...(HOW?.[l.on] && { ...HOW[l.on], slide: n.slide, hold: n.len * STEP * HOW[l.on].hold }) });
     }
   }
   // What the other hands of a song play: a line a bar, against whatever chord that bar has. See "Parts" in stations.js.
   parts(s, t) {
     const { parts } = this.sec, { PARTS, STEP } = this.song, c = this.chord;
-    if (!parts || (this.sec.gap && this.b === this.sec.chords.length - 1 && s >= 8)) return;
+    if (!parts || this.hushed(s)) return;
     for (const name of parts) {
       const part = PARTS[name], n = this.on[name] && part.bars[this.b % part.bars.length][s];
       if (!n) continue;
@@ -1746,7 +1830,7 @@ class Band {
   }
 
   float() {
-    const now = this.ctx.currentTime, { mix } = this;
+    const now = this.ctx.currentTime, { mix } = this; if (this.handing) this.stay(now);
     // The tune waits below. A phrase that the jump cuts short will start over, one that was nearly done gives way to the next.
     this.back = Math.round(this.heard / 32) * 32;
     this.floating = true; this.airNote = 0;
@@ -1771,18 +1855,20 @@ class Band {
     if (!this.floating) return;
     const now = this.ctx.currentTime + 0.004, beat = this.grid(2, now), t = beat - now < 0.05 ? beat : now;
     const fresh = this.ripe(t) || this.back >= this.cutAt * 16;
-    if (fresh) {
+    if (fresh && this.heir && this.idle(t)) { // a song that has been on for long enough: whoever jumps all the time may never let it come to the end of a page
+      this.tear(t); this.settle(t); this.hand(); this.drop = false;
+    } else if (fresh) {
       const next = this.follow(true);
       this.visits[next] ||= 1; // straight into the full version, tune and all
       this.rebar(t, next);
     } else { this.tear(t); this.pos = this.back; }
-    this.landed = true; this.settle(t);
+    this.landed = true; if (this.floating) this.settle(t);
     this.heat = Math.max(this.heat, quality === 'sketchy' ? 0.5 : 0.72);
     this.play('impact', undefined, t, quality === 'perfect' ? 1 : quality === 'clean' ? 0.8 : 0.5, this.mix.impact, { dear: true });
     if (!fresh && (this.pos || !this.on.kick)) this.hit('crash', t, 0.9); // the top of a page brings its own
   }
   crash() {
-    const now = this.ctx.currentTime;
+    const now = this.ctx.currentTime; if (this.handing) this.stay(now);
     if (!this.still) { this.mix.brake(now, 0.7); this.mix.rewind(now + 0.95, 0.25); }
     if (this.floating) this.settle(now + 0.9, 0.4);
     this.rebar(this.grid(4, now + 0.95), 'snowed');
@@ -1805,7 +1891,7 @@ class Band {
   // the chord it stopped on, as light, a bare fifth far below, and a slow heart for as long as it takes.
   hold() {
     if (this.still) return;
-    this.dipped = false;
+    this.dipped = false; if (this.handing) this.stay();
     const now = this.ctx.currentTime, { mix, heard: pos } = this, c = this.chordAt(now), glow = this.floating ? [] : this.glow(0.2, 0.3);
     this.tear(now + 0.25);
     this.still = { pos, glow, from: now };
@@ -1837,12 +1923,24 @@ class Band {
     if (this.pos) this.hit('crash', t, 0.9); // a new section brings its own
   }
 
-  // Drop-in. Whatever was playing, the run starts on the next beat with a clean page.
-  start() {
+  // Drop-in. Whatever was playing, the run starts on the next beat with a clean page, and with another song if there is one.
+  start(song = this.song) {
     const t = this.grid(4);
     if (this.floating) this.settle(this.ctx.currentTime, 0.1);
-    this.visits = {}; this.zone = 'other'; this.turn = 0; this.cap = 1; this.rung = 0; this.began = t; this.landed = false;
-    this.hush(t); this.rebar(t, 'intro');
+    this.visits = {}; this.zone = 'other'; this.turn = 0; this.cap = 1; this.rung = 0; this.began = t; this.landed = false; this.place = null;
+    this.hush(t); if (song === this.song) this.rebar(t, 'intro'); else { this.tune(song, t, { page: 'intro', fade: 0.5 }); this.drop = false; }
+  }
+  // Somebody chooses by ear, so they get the main tune at full strength, wherever the ride is. Afterwards the music goes back to where it belongs.
+  listen(on, t = this.ctx.currentTime + 0.03) {
+    if (on === !!this.place) return;
+    if (on) {
+      const { name, zone, floating, dipped, still, cap } = this; this.place = { name, zone, floating, dipped, still, cap };
+      if (floating) this.settle(t); this.zone = 'other'; this.cap = 1; this.heat = 0.9;
+      this.tune(this.song, t, { fade: 0.3 }); this.drop = false;
+    } else {
+      const { still, ...was } = this.place; this.place = null; Object.assign(this, was);
+      this.tune(this.song, t, { fade: 0.3 }); this.drop = false; if (still) this.hold();
+    }
   }
   // Back to the menus. A beat that is still going stops at the next one, a quiet page is played to the end of the bar, and then
   // the title opens up.
@@ -2294,10 +2392,10 @@ export class GameAudio {
     this.airborne = false; this.eta = this.clock = this.fell = this.took = 0; this.said = this.down = this.passed = null; this.full = false; this.mult = 1;
     this.held = false; this.low = 1; // see `hold` and `duck`
     this.taken = this.wild = false; this.made = null; this.back = 0; // has the avalanche got them; how far round the camera is looking at it, 0..1; is there one on this run, and its sounds
-    this.station = 'front'; this.onair = 1; this.turns = 0; this.shelf = new Shelf(); // the radio: see `tune`
+    this.onair = 1; this.tuner = new Tuner(this, readSong); // the radio. Nothing is on the air between two stations
     this.lesson = null; this.raced = 0; this.pace = 1; this.seen = 0; // what is being taught, the run clock, how fast it runs, the last frame
     const on = (name, fn) => bus.on(name, (d) => this.safe(() => { if (this.mountain && this.awake()) fn(d || {}, this.mountain, this.band); }));
-    on('start', (e, m, b) => { b.start(); this.airborne = this.taken = false; this.lesson = null; this.heat = 0.3; this.mult = 1; });
+    on('start', (e, m, b) => { this.tuner.ride(); this.airborne = this.taken = false; this.lesson = null; this.heat = 0.3; this.mult = 1; });
     on('pop', (e, m) => m.pop(e));
     on('plant', (e, m) => m.pole(e));
     on('takeoff', (e, m) => m.takeoff(e));
@@ -2371,7 +2469,8 @@ export class GameAudio {
 
   // Sound is a luxury. One bad number is shrugged off; if things keep breaking, the game carries on in silence.
   safe(fn) { if (!this.dead) try { return fn(); } catch (e) { this.fail(e, 5); } }
-  fail(e, limit = 0) { if (!this.errors++) console.warn('Audio trouble:', e); this.dead = this.errors > limit; }
+  // After too many errors nobody steers the sound any more. Then nobody could turn it off either, so rather none at all.
+  fail(e, limit = 0) { if (!this.errors++) console.warn('Audio trouble:', e); if (this.errors <= limit || this.dead) return; this.dead = true; try { this.mix?.master.disconnect(); } catch { /* there was none */ } }
   awake() { return this.offline || this.ctx.state === 'running'; }
 
   unlock() {
@@ -2406,11 +2505,11 @@ export class GameAudio {
   // Builds the engine on any context. Resolves when every sample is in.
   attach(ctx) {
     this.ctx = ctx; this.offline = ctx instanceof OfflineAudioContext;
-    const lite = !this.offline && (globalThis.matchMedia?.('(pointer: coarse)').matches || (navigator.hardwareConcurrency || 8) < 4);
+    const lite = this.lite = !this.offline && (globalThis.matchMedia?.('(pointer: coarse)').matches || (navigator.hardwareConcurrency || 8) < 4);
     const bank = this.bank = new Bank(ctx.sampleRate);
     this.mix = new Mixer(ctx, bank.raw);
     this.setVolume(this.vol); this.mix.mute.set(this.muted ? 0 : 1);
-    if (this.station !== 'front' && !this.offline) { this.onair = 0; this.setVolume(); } // whoever left another station on hears nothing of the first
+    if (!this.offline) this.tuner.open(); // whoever left another station on hears nothing of the first song
     this.ready = (async () => {
       await bank.load(FIRST);
       const rest = bank.load(THEN).then(() => bank.stabs());
@@ -2419,15 +2518,15 @@ export class GameAudio {
       band.begin(this.scene === 'run' ? 'intro' : this.scene === 'results' ? 'results' : 'title', ctx.currentTime + 0.1);
       this.mountain = new Mountain(ctx, this.mix, bank, band);
       if (this.hello) this.mountain.ui({ kind: 'start' });
-      if (!this.onair) this.tune(this.station, true);
-      await rest;
+      this.tuner.start(band);
+      await rest; this.complete = true;
     })().catch((e) => this.fail(e));
     if (this.wild) this.expect(); // they set off without any sound, and turned it on later
     return this.ready;
   }
 
   // There is an avalanche on this run: its sounds are made while they set off, once a visit. Everybody else does without the wait and the 12 MB.
-  expect() { this.wild = true; return this.made ||= this.ready?.then(() => this.bank.load(ROARS, RECIPES, true)).catch((e) => { this.made = null; this.fail(e, 5); }); }
+  expect() { this.wild = true; return this.made ||= this.ready?.then(() => this.bank.load(ROARS, RECIPES, { gently: true })).catch((e) => { this.made = null; this.fail(e, 5); }); }
 
   // On a ride the band writes 0.2 s ahead, so that it can turn on a sixpence. A menu may have a mountain to raise, which can keep the
   // page busy for a second or two at a time: there it writes further ahead, and if frames stop coming, the wind is told to settle.
@@ -2435,6 +2534,7 @@ export class GameAudio {
     const { band, ctx } = this;
     if (band) this.shelf.tick(); // it wants to know about the silence too
     if (!band || !this.awake()) return;
+    this.tuner.tick();
     band.run(this.scene === 'run' || this.scene === 'pause' ? 0.2 : 2);
     if (this.mountain && ctx.currentTime - this.seen > 0.6) { this.mountain.update(null, 0, false); this.mountain.rumble.update(null, 0.05); }
   }
@@ -2445,6 +2545,7 @@ export class GameAudio {
     this.safe(() => {
       const { band, mix, ctx } = this;
       if (!band) return;
+      if (name !== 'pause') this.tuner.listen(false);
       band.paused = name === 'pause'; // in the middle of a jump the bells wait too
       if (name === 'title') { this.airborne = this.taken = false; this.said = this.passed = null; band.leave(); return; }
       if (name === 'pause') { mix.shut(360, ctx.currentTime, 0.12); this.mountain?.hush(); }
@@ -2464,7 +2565,8 @@ export class GameAudio {
       const white = ride ? this.white || 0 : 0; this.mountain.white = white; band.veil(white); // see air() in endless.js
       this.mountain.update(R, dt, ride);
       const S = R?.slide; this.mountain.rumble.update(S?.on && (ride || (this.scene === 'results' && S.took)) ? S : null, dt, R?.zone, this.back, white); // the board has it go on down the valley; a replay is without
-      if (ride) this.follow(R, dt, band); else this.heat = 0.5;
+      band.aloft = ride && R.mode === 'air';
+      if (ride) this.follow(R, dt, band); else this.heat = band.place ? 0.9 : 0.5;
       this.speak(band);
       band.heat = this.force ?? Math.max(this.heat, band.heat > this.heat ? damp(band.heat, this.heat, 0.12, dt) : 0);
       this.tick();
@@ -2503,40 +2605,23 @@ export class GameAudio {
   }
 
   // ---- The radio ----
-  // To another station: hiss at once, and under it whatever that song needs is made. Then the band comes in with it, on a downbeat, at the right
-  // place for where the ride is by now. Somebody who turns the dial on and on is only waited for, and nothing is made for stations they pass.
-  async tune(id, quiet = false) {
-    this.station = id;
-    if (!this.band) { if (this.mix) { this.onair = +(id === 'front'); this.setVolume(); } return; } // `attach` sees to it
-    const turn = ++this.turns, since = performance.now(), { mix, ctx } = this, here = () => turn === this.turns && !this.dead;
-    const wait = (ms) => new Promise((ok) => { setTimeout(ok, Math.max(0, since + ms - performance.now())); });
-    try {
-      this.onair = 0; this.setVolume(); this.shelf.stop(); if (!quiet) this.hiss ||= hiss(mix);
-      await wait(quiet ? 0 : 320); if (!here()) return;
-      await this.bank.own(songOf(id)); await wait(quiet ? 0 : 720); if (!here()) return;
-      this.tuneNow(id);
-      this.onair = 1; this.setVolume(); this.hiss?.(); this.hiss = null;
-      // On the pause everything sounds as if from next door, and in the middle of a jump there is next to nothing to hear. Nobody can choose a
-      // station like that. So the door stays open for a while, and the bells ring.
-      if (this.scene === 'pause') {
-        const door = (open) => { this.band.paused = !open; mix.shut(open ? 12000 : 360, ctx.currentTime, open ? 0.05 : 0.5); };
-        door(true); setTimeout(() => { if (here() && this.scene === 'pause') door(false); }, 9000);
-      }
-    } catch (e) { this.fail(e, 5); if (id !== 'front' && here()) { this.onLost?.(); this.tune('front'); } }
-  }
-  tuneNow(id) {
-    this.band.tune(songOf(id));
-    if (id === 'own') { this.shelf.wire(this.ctx, this.mix.tape); this.shelf.play(); }
-  }
-  // The same without the ceremony, for the desk and the tests.
-  async tuned(id) { this.station = id; await this.bank.own(songOf(id)); this.tuneNow(id); }
+  // What the game asks of it, see tuner.js: another station, the next song or the one before, a certain song, any order, and the real thing
+  // instead of the quiet pages while somebody chooses by ear.
+  get station() { return this.tuner.order.station; }
+  get shelf() { return this.tuner.shelf; }
+  tune(id, quiet) { return this.tuner.tune(id, { quiet }); }
+  skip(by) { return this.tuner.skip(by); }
+  pick(song, station) { return this.tuner.pick(song, station); }
+  mixed(on) { this.tuner.mixed(on); }
+  listen(on) { this.safe(() => this.tuner.listen(!!on)); }
+  tuned(id) { return this.tuner.tuned(id); }
 
   setVolume({ music = this.vol.music, sfx = this.vol.sfx } = {}, tc = 0.03) {
     this.vol = { music, sfx };
     this.safe(() => {
       if (!this.mix) return;
       const { mix, ctx, low } = this, t = ctx.currentTime, away = this.held && document.hidden ? 0 : 1, m = music ** 1.5 * low * away, s = sfx ** 1.5 * (low < 0.2 ? low : 0.4 + 0.6 * low) * away; // so the sliders feel even
-      for (const g of [mix.music, mix.mVerb, mix.mEcho]) g.gain.setTargetAtTime(m * this.onair, t, tc);
+      mix.loud(m * this.onair, t, tc);
       mix.radio.gain.setTargetAtTime(m, t, tc);
       for (const g of [mix.sfx, mix.inner, mix.sVerb, mix.sEcho]) g.gain.setTargetAtTime(s, t, tc);
     });
