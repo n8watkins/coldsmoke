@@ -296,7 +296,8 @@ export class Game {
   async load() {
     const { ui } = this, say = (p, label) => this.step(p, label);
     this.busy = true; this.loaded = this.dead = false; film.wear(this.settings.look, dress(this.settings.look), this.settings.gear); // whoever rides in the loading picture is the player
-    await say(0.02, 'Waking the mountain');
+    // Out of sight before it is anything: without a graphics card the browser fetches a canvas that is to be seen from the driver, waits for all the driver has been given, and shows nothing new until then.
+    this.canvas.style.opacity = 0; await say(0.02, 'Waking the mountain');
     if (!initGL(this.canvas)) throw Object.assign(new Error('This game needs WebGL 2, and this browser did not offer it. A current Chrome, Edge, Firefox or Safari will do, with hardware acceleration on.'), { plain: true });
     this.lost = new AbortController();
     this.canvas.addEventListener('webglcontextlost', () => this.dropped(), { signal: this.lost.signal });

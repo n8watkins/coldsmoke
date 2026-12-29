@@ -468,6 +468,7 @@ Nearly all of the wait is the browser compiling shaders, and the rider's is by f
 - `Game.warm()` draws two pictures at each place, not more: a third brings no program or state that the first two have not had. It waits for the card after each one, so the picture in front goes on.
 - Whatever makes the page wait for the graphics card also stops the picture, so nothing here does. No `readPixels` into memory: `Game.drawn()` waits with a fence, `Game.survey()` hands over the mountains
   around in strips of about 20 ms, and `fetched()` in `opening-worker.js` reads through a buffer. Taking an `ImageBitmap` from a WebGL canvas counts as well: it finishes the work of everybody.
+  The game's own canvas is out of sight (`opacity`) from the first step of `load()` until the mountain stands. Without a graphics card the browser reads back whatever canvas is to be seen, and stood still for up to 3.5 s over the first shaders.
 - What is pressed while it loads must do nothing on the title. The browser may hear of it a second late, so `ui.deaf` goes by the time of the event, and starts only when the title has really been on the screen.
 - `index.html` asks for all the modules at once. After adding or removing a file in `js/`, run `node tools/preload.mjs`; a test fails until you do.
 
