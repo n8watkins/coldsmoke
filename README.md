@@ -176,3 +176,7 @@ The parts that need no graphics have tests:
 ```bash
 node --test
 ```
+
+## License
+
+[MIT](LICENSE).
